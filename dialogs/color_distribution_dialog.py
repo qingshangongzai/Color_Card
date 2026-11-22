@@ -7,6 +7,7 @@ core 引擎输出 label_key + label_args，本对话框负责翻译成文案并�
 
 from __future__ import annotations
 
+import math
 import sys
 
 import numpy as np
@@ -26,6 +27,7 @@ from core import (
     analyze_color_distribution,
     get_color_distribution_cache,
     get_config_manager,
+    get_luminance_sample_step,
 )
 from core.color_naming import hue_name
 from core.color_space import srgb_hsb_hue
@@ -44,15 +46,22 @@ from .tone_analysis_dialog import StatCard
 _GRAY_WARM_MODIFIERS = ('red', 'orange', 'yellow')
 _GRAY_COOL_MODIFIERS = ('cyan', 'blue', 'purple')
 
+# 分区固定顺序：视图与三区合计取整都按此序（并列余数也按此序分配）
+_ZONE_KEYS = ('dark', 'mid', 'bright')
+_PCT_SCALE = 10                    # 分区占比按一位小数展示，0.1% 为一个取整单位
+_PCT_UNITS = 100 * _PCT_SCALE      # 三项合计 100.0% 对应的单位数
+
 
 class AnalysisWorker(QThread):
     """色彩分布分析工作线程"""
     # 信号：结果, 原图数组, 本次分析使用的采样模式
     analysis_complete = Signal(object, object, str)
 
-    def __init__(self, img_array: np.ndarray, sampling_mode: str):
+    def __init__(self, img_array: np.ndarray, sample_step: int,
+                 sampling_mode: str):
         super().__init__()
         self._img_array = img_array
+        self._sample_step = sample_step
         self._sampling_mode = sampling_mode
         self._is_running = True
 
@@ -61,8 +70,8 @@ class AnalysisWorker(QThread):
         self._is_running = False
 
     def run(self) -> None:
-        """执行分析"""
-        result = analyze_color_distribution(self._img_array)
+        """执行分析（步长与采样模式在构造时已固定，本次分析内不再读取配置）"""
+        result = analyze_color_distribution(self._img_array, self._sample_step)
         if self._is_running:
             self.analysis_complete.emit(result, self._img_array, self._sampling_mode)
 
@@ -212,9 +221,12 @@ class ColorDistributionDialog(BaseFramelessDialog):
         if self._img_array is None:
             return
 
-        # 采样模式在本次分析内固定，避免配置中途变更导致缓存与结果错配
+        # 采样模式与步长在本次分析内固定，避免配置中途变更导致缓存与结果错配；
+        # 步长与明度分析共用同一函数，两者对同一图片取到同一步长
         config_manager = get_config_manager()
         sampling_mode = config_manager.get('settings.histogram_sampling_mode', 'fast')
+        height, width = self._img_array.shape[:2]
+        sample_step = get_luminance_sample_step(width, height, sampling_mode)
 
         if self._image_key:
             cache = get_color_distribution_cache()
@@ -223,7 +235,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
                 self._display_result(cached_result, self._img_array)
                 return
 
-        self._worker = AnalysisWorker(self._img_array, sampling_mode)
+        self._worker = AnalysisWorker(self._img_array, sample_step, sampling_mode)
         self._worker.analysis_complete.connect(self._on_analysis_complete)
         self._worker.start()
 
@@ -428,10 +440,48 @@ class ColorDistributionDialog(BaseFramelessDialog):
         return {'peaks': views, 'empty_text': tr('color_distribution.peaks_empty')}
 
     @staticmethod
+    def _rounded_zone_shares(zones: dict) -> dict[str, str] | None:
+        """三项分区硬占比按 0.1% 取整并保持合计 100.0%
+
+        最大余数法：先对 `v * 10` 向下取整，缺额按小数部分从大到小逐个补 1，
+        并列时按暗→中→亮；全零不分配余数（否则会被补成三个 0.1%）。
+        任一项缺失或为 None 时返回 None，由视图让三区统一显示空值，不做部分补数。
+
+        Args:
+            zones: 分区结果字典，读各区的 luminance_pct
+
+        Returns:
+            dict[str, str] | None: 三区一位小数文本（含 %），缺值时 None
+        """
+        raw = [zones[key].get('luminance_pct') for key in _ZONE_KEYS]
+        if any(value is None for value in raw):
+            return None
+        if not any(raw):
+            return {key: '0.0%' for key in _ZONE_KEYS}
+
+        units = [math.floor(value * _PCT_SCALE) for value in raw]
+        missing = _PCT_UNITS - sum(units)
+        # 并列按暗→中→亮：小数部分相同时下标小者优先（-i 参与降序排序）
+        order = sorted(range(len(_ZONE_KEYS)),
+                       key=lambda i: (raw[i] * _PCT_SCALE - units[i], -i),
+                       reverse=True)
+        for i in range(missing):
+            units[order[i % len(order)]] += 1
+        return {key: f'{units[i] / _PCT_SCALE:.1f}%'
+                for i, key in enumerate(_ZONE_KEYS)}
+
+    @staticmethod
     def _zones_view(zones: dict) -> list[dict]:
-        """分区调色条视图模型（文案已翻译；段内只留区间与占比，不承载色名）"""
+        """分区调色条视图模型（文案已翻译；两行标注：分区名+硬占比、可见彩+可见彩面积）
+
+        第一行数值由 _rounded_zone_shares 统一取整，保证三区合计 100.0%；
+        单区原始值为 0 或任一项缺值（三区统一）时显示空值词条。第二行的
+        visible_pct 为 None（分区无软内容）与 0.0（有软内容但无可见彩）语义
+        不同，分别显示空值词条与 0.0%。段内仍只留区间与占比，不承载色名。
+        """
+        shares = ColorDistributionDialog._rounded_zone_shares(zones)
         zone_views = []
-        for key in ('dark', 'mid', 'bright'):
+        for key in _ZONE_KEYS:
             zone = zones[key]
             composition = []
             for c in zone['composition']:
@@ -442,9 +492,13 @@ class ColorDistributionDialog(BaseFramelessDialog):
                     'start_text': ColorDistributionDialog._start_text(c['range']),
                     'rgb': c['rgb'],
                 })
+            share_label = tr(f'color_distribution.zone_{key}')
             zone_views.append({
                 'key': key,
-                'name_text': tr(f'color_distribution.zone_{key}'),
+                'share_label': share_label,
+                'share_value': ColorDistributionDialog._share_text(zone, shares, key),
+                'visible_label': tr('color_distribution.visible_color'),
+                'visible_value': ColorDistributionDialog._visible_text(zone),
                 'is_empty': zone['pixel_pct'] < 0.05,
                 'status_text': ColorDistributionDialog._zone_status_text(zone),
                 'composition': composition,
@@ -452,8 +506,23 @@ class ColorDistributionDialog(BaseFramelessDialog):
         return zone_views
 
     @staticmethod
+    def _share_text(zone: dict, shares: dict[str, str] | None, key: str) -> str:
+        """第一行数值：三区统一缺值或单区原始占比为 0 时用空值词条"""
+        if shares is None or not zone.get('luminance_pct'):
+            return tr('color_distribution.zone_value_empty')
+        return shares[key]
+
+    @staticmethod
+    def _visible_text(zone: dict) -> str:
+        """第二行数值：无软内容（None）用空值词条，0.0 与非零值同样按一位小数"""
+        visible_pct = zone.get('visible_pct')
+        if visible_pct is None:
+            return tr('color_distribution.zone_value_empty')
+        return f'{visible_pct:.1f}%'
+
+    @staticmethod
     def _zone_status_text(zone: dict) -> str:
-        """无构成分区的状态词（不含分区名，块下已单独标注分区名）"""
+        """无构成分区的状态词（不含分区名：分区名由第一行标注显示）"""
         return tr(f'color_distribution.{zone["label_key"]}')
 
     @staticmethod

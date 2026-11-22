@@ -6,7 +6,8 @@
 设计原则：
 - 用 OKLab / OKLCH 取代 HSV，暗部噪点的 chroma 天然趋近 0，无需防御代码
 - 用 chroma 加权取代硬阈值过滤，用环形合矢量长度 R 取代人为置信度
-- 纯 NumPy 向量化，无逐像素 Python 循环，不依赖任何 Qt
+- 纯 NumPy 向量化，无逐像素 Python 循环；明度分区与采样步长复用 core.color
+  的同一套实现（该模块另供界面使用，因此本模块间接依赖 PySide6）
 - 结论输出 label_key + label_args（色名/档名均为 id），成品文案由 UI 层
   经 locales 词条翻译，引擎不内嵌任何语言的成品文案
 
@@ -21,6 +22,11 @@ import numpy as np
 from PIL import Image
 
 from .cache_base import BaseCache
+from .color import (
+    calculate_luminance_from_array,
+    get_luminance_sample_step,
+    luminance_zone_pcts,
+)
 from .color_naming import (
     PERCEPT_COOL_NAMES,
     PERCEPT_WARM_NAMES,
@@ -337,6 +343,13 @@ def analyze_zones(L: np.ndarray, C: np.ndarray, h_ok: np.ndarray,
     半宽 ZONE_TRANSITION，三区隶属度和恒为 1），隶属度×chroma 双重加权；
     环形统计在 OKLCH 色相轴上做（感知均匀），展示角度/色名换算 HSB；
     构成统计直接在 HSB 轴上按 12 色名区域切分。
+
+    每个分区另带两个规模字段：
+    - visible_pct：可见彩面积占比，分母为分区内软隶属度之和（不是像素数、
+      全图或硬分区），分子为其中 chroma 达 COMP_VISIBLE_CHROMA 的软隶属度
+      之和；无软内容时为 None。不受构成阈值与 COMP_MAX 截断影响。
+    - luminance_pct：硬分区占比占位，恒为 None；只有 analyze_color_distribution()
+      在完整图上按 Rec.709 明度重算后替换，直接调用本函数的路径保留占位。
     """
     total = L.shape[0]
     w_bright = _smoothstep(L, ZONE_BRIGHT_MIN - ZONE_TRANSITION,
@@ -353,8 +366,14 @@ def analyze_zones(L: np.ndarray, C: np.ndarray, h_ok: np.ndarray,
     for key, w_zone in memberships.items():
         pixel_pct = float(w_zone.sum()) / total * 100.0 if total else 0.0
         sel = w_zone > ZONE_MEMBER_MIN
+        denom = float(w_zone[sel].sum())
+        visible = sel & (C >= COMP_VISIBLE_CHROMA)
+        visible_pct = (
+            float(w_zone[visible].sum()) / denom * 100.0
+            if denom > 0.0 else None
+        )
         if not sel.any():
-            zones[key] = _empty_zone(key, pixel_pct)
+            zones[key] = _empty_zone(key, pixel_pct, visible_pct)
             continue
 
         wz = w_zone[sel]
@@ -365,7 +384,8 @@ def analyze_zones(L: np.ndarray, C: np.ndarray, h_ok: np.ndarray,
         mean_hue_hsb, _ = circular_stats(hsb_h[sel], weight)
         zone_chroma = float(weight.sum() / wz.sum())
 
-        zones[key] = _zone_result(key, mean_hue_hsb, R, zone_chroma, pixel_pct)
+        zones[key] = _zone_result(key, mean_hue_hsb, R, zone_chroma,
+                                  pixel_pct, visible_pct)
         # 分区内部色彩构成（HSB 轴按色名区域统计，含 8.6 感知色名）
         if zone_chroma >= ZONE_NEUTRAL_CHROMA:
             zones[key]['composition'] = analyze_hue_composition(
@@ -384,17 +404,19 @@ def analyze_zones(L: np.ndarray, C: np.ndarray, h_ok: np.ndarray,
     return zones
 
 
-def _empty_zone(key: str, pixel_pct: float) -> dict:
+def _empty_zone(key: str, pixel_pct: float, visible_pct: float | None) -> dict:
     """隶属度全为 0 的空分区（如无暗部像素的高调图）"""
     return {
         'hue': None, 'hue_name': None, 'R': 0.0, 'chroma': 0.0,
-        'pixel_pct': pixel_pct, 'label_key': 'zone_no_pixels',
+        'pixel_pct': pixel_pct, 'visible_pct': visible_pct,
+        'luminance_pct': None,
+        'label_key': 'zone_no_pixels',
         'label_args': {'zone': key}, 'mix': False, 'composition': [],
     }
 
 
-def _zone_result(key: str, hue_hsb: float, R: float,
-                 chroma: float, pixel_pct: float) -> dict:
+def _zone_result(key: str, hue_hsb: float, R: float, chroma: float,
+                 pixel_pct: float, visible_pct: float | None) -> dict:
     """单分区结论判定（hue_hsb 为展示角）"""
     hsb = hue_hsb if not math.isnan(hue_hsb) else None
     if pixel_pct < ZONE_MIN_PCT:
@@ -403,6 +425,7 @@ def _zone_result(key: str, hue_hsb: float, R: float,
             'hue': hsb if valid else None,
             'hue_name': hue_name(hsb) if valid else None,
             'R': R, 'chroma': chroma, 'pixel_pct': pixel_pct,
+            'visible_pct': visible_pct, 'luminance_pct': None,
             'label_key': 'zone_scarce', 'label_args': {'zone': key}, 'mix': False,
         }
 
@@ -410,18 +433,21 @@ def _zone_result(key: str, hue_hsb: float, R: float,
         return {
             'hue': None, 'hue_name': None, 'R': R, 'chroma': chroma,
             'pixel_pct': pixel_pct,
+            'visible_pct': visible_pct, 'luminance_pct': None,
             'label_key': 'zone_neutral', 'label_args': {'zone': key}, 'mix': False,
         }
     if R < ZONE_MIN_R:
         return {
             'hue': None, 'hue_name': None, 'R': R, 'chroma': chroma,
             'pixel_pct': pixel_pct,
+            'visible_pct': visible_pct, 'luminance_pct': None,
             'label_key': 'zone_scattered', 'label_args': {'zone': key}, 'mix': False,
         }
     cn = hue_name(hsb)
     return {
         'hue': hsb, 'hue_name': cn, 'R': R, 'chroma': chroma,
         'pixel_pct': pixel_pct,
+        'visible_pct': visible_pct, 'luminance_pct': None,
         'label_key': 'zone_tinted', 'label_args': {'zone': key, 'hue': cn}, 'mix': False,
     }
 
@@ -1063,18 +1089,32 @@ def analyze_lab(lab: np.ndarray) -> dict:
     }
 
 
-def analyze_color_distribution(img_array: np.ndarray) -> dict:
+def analyze_color_distribution(
+    img_array: np.ndarray,
+    sample_step: int | None = None,
+) -> dict:
     """分析一张图片的色彩分布（core 公开 API）
 
     Args:
         img_array: RGB uint8 数组 (H, W, 3)，已由图片加载层完成 ICC→sRGB 归一
+        sample_step: 硬分区占比的采样步长；None 按 fast 自适应，与明度分析
+            共用 get_luminance_sample_step()，避免调用方漏传时对 24MP 全图逐像素计算
 
     Returns:
         结果字典，另附可视化字段：
         wheel（72 角度 × 24 半径的 chroma 直方图，色轮密度图用）、
-        image_size（原始宽高 (w, h)）。整个 dict 可直接进缓存，命中零计算。
+        image_size（原始宽高 (w, h)）。zones[*]['luminance_pct'] 为 Rec.709 明度
+        硬分区占比（三区合计 100），与明度分析同图同步长结果一致；其余分区字段
+        仍来自降采样后的 1024 数组。整个 dict 可直接进缓存，命中零计算。
     """
     h0, w0 = img_array.shape[:2]
+    if sample_step is None:
+        sample_step = get_luminance_sample_step(w0, h0, 'fast')
+    # 硬占比在长边降到 1024 之前、按调用方传入的完整图采样计算：口径与明度
+    # 分析相同，同图同步长下三区占比逐值一致
+    hard = luminance_zone_pcts(
+        calculate_luminance_from_array(img_array[::sample_step, ::sample_step]))
+
     if max(h0, w0) > MAX_DIM:
         # 长边降采样到 MAX_DIM（BILINEAR），统计结果几乎无差别
         scale = MAX_DIM / max(h0, w0)
@@ -1084,6 +1124,8 @@ def analyze_color_distribution(img_array: np.ndarray) -> dict:
         img_array = np.asarray(img, dtype=np.uint8)
 
     result = analyze_lab(srgb_to_oklab(img_array.reshape(-1, 3)))
+    for key in ('dark', 'mid', 'bright'):
+        result['zones'][key]['luminance_pct'] = hard[key]
     result['image_size'] = (w0, h0)
     return result
 

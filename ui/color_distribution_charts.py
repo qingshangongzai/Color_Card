@@ -298,13 +298,16 @@ class HuePeaksWidget(_ChartBase):
 
 
 class ZoneToningBarWidget(_ChartBase):
-    """分区调色条：分区色块 + 分区名，底部无风格行
+    """分区调色条：分区色块 + 块下两行客观数据
 
     视图模型（对话框注入，文案已翻译）：
-        [{'key','name_text','is_empty','status_text',
+        [{'key','share_label','share_value','visible_label','visible_value',
+          'is_empty','status_text',
           'composition':[{'weight_pct','rgb',
                           'line1'（色相区间）,'line2'（占比）,
                           'start_text'（起始角，单行放不下完整区间时用）}]}, ...]
+    第一行为分区名与分区占全图硬占比，第二行为可见彩与区内可见彩面积；
+    两行各自决定显示数值还是空值词条，不受块是否空心影响。
     条目色块直出段真实代表色 rgb（与感知色名同源），不再按色相区间渐变。
     段内只画区间与占比这两个可测量量，不承载感知名：段代表色是合成平均色，
     且段身份来自 30° 技术分箱，与分区级单一主导色的命名不是同一粒度。
@@ -312,6 +315,9 @@ class ZoneToningBarWidget(_ChartBase):
 
     _ZONE_V: ClassVar[dict[str, float]] = {'dark': 0.45, 'mid': 0.68, 'bright': 0.9}
     _TEXT_INSET: ClassVar[int] = 2    # 段内文字左右内缩（像素），太贴边影响可读
+    _ANNOTATION_H: ClassVar[int] = 36        # 块下两行标注区总高
+    _ANNOTATION_LINE_H: ClassVar[int] = 18   # 单行标注行高
+    _ANNOTATION_GAP_X: ClassVar[int] = 2     # 标注区左右留白，相邻文本区间隔 4px
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -333,20 +339,46 @@ class ZoneToningBarWidget(_ChartBase):
         chart_rect = self.rect().adjusted(margin, margin, -margin, -margin)
         spacing = chart_rect.width() / len(zones)
         block_w = spacing * 0.86
+        block_h = chart_rect.height() - self._ANNOTATION_H
+        text_w = int(spacing - 2 * self._ANNOTATION_GAP_X)
 
         font = QFont()
         for i, zone in enumerate(zones):
             x = chart_rect.left() + i * spacing + (spacing - block_w) / 2
-            block_rect = QRect(int(x), chart_rect.top(),
-                               int(block_w), chart_rect.height() - 22)
+            block_rect = QRect(int(x), chart_rect.top(), int(block_w), block_h)
             self._paint_zone_block(painter, font, block_rect, zone)
+            text_x = int(chart_rect.left() + i * spacing + self._ANNOTATION_GAP_X)
+            self._paint_annotations(painter, font, block_rect, zone, text_x, text_w)
 
-            painter.setPen(QPen(self._text_color()))
-            font.setPointSize(9)
-            font.setBold(False)
-            painter.setFont(font)
-            painter.drawText(QRect(int(x), block_rect.bottom() + 3, int(block_w), 18),
-                             Qt.AlignmentFlag.AlignCenter, zone['name_text'])
+    def _paint_annotations(self, painter: QPainter, font: QFont, block_rect: QRect,
+                           zone: dict, text_x: int, text_w: int) -> None:
+        """色块下两行标注：分区名+硬占比、可见彩+可见彩面积
+
+        段内标注会把字号与粗细改成 9pt（单行加粗、两行第二行常规），
+        这里必须重新设为 8pt 常规再写标注；标注可越过色块在格间距内居中，
+        数值永不省略。
+
+        Args:
+            painter: 当前绘制器
+            font: 复用字体对象，本方法会改写为标注样式
+            block_rect: 对应色块矩形（标注自其下沿起）
+            zone: 分区视图模型（读两对标签与数值）
+            text_x: 标注文本区左边界
+            text_w: 标注文本区宽度（像素）
+        """
+        font.setPointSize(8)
+        font.setBold(False)
+        painter.setFont(font)
+        painter.setPen(QPen(self._text_color()))
+        metrics = QFontMetrics(font)
+        lines = ((zone['share_label'], zone['share_value']),
+                 (zone['visible_label'], zone['visible_value']))
+        for line, (label, value) in enumerate(lines):
+            text = self._fit_label_value(label, value, text_w, metrics)
+            rect = QRect(text_x,
+                         block_rect.bottom() + 1 + line * self._ANNOTATION_LINE_H,
+                         text_w, self._ANNOTATION_LINE_H)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_zone_block(self, painter: QPainter, font: QFont,
                           block_rect: QRect, zone: dict) -> None:
@@ -449,6 +481,31 @@ class ZoneToningBarWidget(_ChartBase):
             if metrics.horizontalAdvance(text) <= available:
                 return text
         return candidates[-1]
+
+    @staticmethod
+    def _fit_label_value(label: str, value: str, width: int,
+                         metrics: QFontMetrics) -> str:
+        """拼一行「标签 数值」，整行超宽时只省略标签前缀
+
+        数值承载规模信息，不得省略；宽度连数值都放不下时退化为只画数值。
+
+        Args:
+            label: 已翻译的标签前缀
+            value: 已格式化的数值文本（含百分号或空值词条）
+            width: 文本区宽度（像素）
+            metrics: 绘制字体的度量
+
+        Returns:
+            str: 可直接绘制的一行文本
+        """
+        text = f'{label} {value}'
+        if metrics.horizontalAdvance(text) <= width:
+            return text
+        available = max(0, width - metrics.horizontalAdvance(f' {value}'))
+        if available == 0:
+            return value
+        elided = metrics.elidedText(label, Qt.TextElideMode.ElideRight, available)
+        return f'{elided} {value}'
 
 
 class DominantColorsBarWidget(_ChartBase):
