@@ -222,6 +222,65 @@ DEFAULT_BRIGHTNESS_STEPS = [100.0, 90.0, 80.0, 70.0]
 ZONE_WIDTH = 255 / 9
 
 
+# 明度三分区（暗/中/亮）的唯一边界来源，供明度分析与色彩分布共同使用
+def get_luminance_zone_bounds() -> tuple[int, int, int, int]:
+    """返回三分区的闭区间边界：(暗部上界, 中部下界, 中部上界, 亮部下界)
+
+    Returns:
+        tuple[int, int, int, int]: 四个边界值，由 ZONE_WIDTH 派生
+    """
+    dark_max = round(3 * ZONE_WIDTH)
+    mid_max = round(6 * ZONE_WIDTH)
+    return (dark_max, dark_max + 1, mid_max, mid_max + 1)
+
+
+def luminance_zone_pcts(gray: np.ndarray) -> dict[str, float]:
+    """统计 0~255 灰度的暗/中/亮百分比，三区合计 100
+
+    Args:
+        gray: 灰度数组，值为 0-255
+
+    Returns:
+        dict[str, float]: 键固定为 dark/mid/bright，空数组返回三个 0.0
+    """
+    dark_max, mid_min, mid_max, bright_min = get_luminance_zone_bounds()
+    total = gray.size
+    if total == 0:
+        return {'dark': 0.0, 'mid': 0.0, 'bright': 0.0}
+
+    return {
+        'dark': float(np.count_nonzero(gray <= dark_max) / total * 100),
+        'mid': float(np.count_nonzero((gray >= mid_min) & (gray <= mid_max)) / total * 100),
+        'bright': float(np.count_nonzero(gray >= bright_min) / total * 100),
+    }
+
+
+def get_luminance_sample_step(width: int, height: int, sampling_mode: str) -> int:
+    """按图片像素数与采样模式返回明度采样步长
+
+    Args:
+        width: 图片宽度（像素）
+        height: 图片高度（像素）
+        sampling_mode: 采样模式，'fine' 返回 1，其余按 fast 规则
+
+    Returns:
+        int: 采样步长，fine 为 1，fast 为 2/3/4/5/6
+    """
+    if sampling_mode == 'fine':
+        return 1
+
+    pixel_count = width * height
+    if pixel_count > 20_000_000:
+        return 6
+    if pixel_count > 8_000_000:
+        return 5
+    if pixel_count > 4_000_000:
+        return 4
+    if pixel_count > 1_000_000:
+        return 3
+    return 2
+
+
 def _generate_saturation_steps(base_saturation: float, count: int) -> list[float]:
     """生成饱和度递减序列
 

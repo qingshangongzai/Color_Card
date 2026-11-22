@@ -18,7 +18,7 @@ from qfluentwidgets import CardWidget, qconfig, StrongBodyLabel, BodyLabel
 
 from core import (
     ToneAnalysisService, ToneAnalysisResult, get_tone_analysis_cache, get_config_manager,
-    get_histogram_cache
+    get_histogram_cache, get_luminance_sample_step
 )
 from dialogs import BaseFramelessDialog
 from utils import tr
@@ -32,19 +32,22 @@ from utils.theme_colors import (
 
 class AnalysisWorker(QThread):
     """分析工作线程"""
-    analysis_complete = Signal(object, object, object)  # result, gray, img_array
+    # 信号：结果, 灰度数组, 原图数组, 本次分析使用的采样模式
+    analysis_complete = Signal(object, object, object, str)
 
-    def __init__(self, img_array: np.ndarray, service: ToneAnalysisService, sample_step: int = 2):
+    def __init__(self, img_array: np.ndarray, service: ToneAnalysisService,
+                 sample_step: int, sampling_mode: str):
         super().__init__()
         self._img_array = img_array
         self._service = service
         self._sample_step = sample_step
+        self._sampling_mode = sampling_mode
 
     def run(self):
         """执行分析"""
         result = self._service.analyze_from_array(self._img_array, self._sample_step)
         gray = self._service.get_gray_image(self._img_array)
-        self.analysis_complete.emit(result, gray, self._img_array)
+        self.analysis_complete.emit(result, gray, self._img_array, self._sampling_mode)
 
 
 class ImageDisplayWidget(QWidget):
@@ -820,16 +823,17 @@ class ToneAnalysisDialog(BaseFramelessDialog):
         if self._img_array is None:
             return
 
-        # 获取采样模式设置
+        # 采样模式在本次分析内固定，避免配置中途变更导致缓存与结果错配
         config_manager = get_config_manager()
         sampling_mode = config_manager.get('settings.histogram_sampling_mode', 'fast')
-        sample_step = 1 if sampling_mode == 'fine' else 2
+        height, width = self._img_array.shape[:2]
+        sample_step = get_luminance_sample_step(width, height, sampling_mode)
 
         # 如果有缓存键，先尝试从缓存获取
         if self._image_key:
             # 首先尝试从 ToneAnalysisCache 获取完整结果
             cache = get_tone_analysis_cache()
-            cached_result = cache.get(self._image_key)
+            cached_result = cache.get(self._image_key, sampling_mode)
             if cached_result is not None:
                 # 使用缓存结果直接显示
                 gray = self._service.get_gray_image(self._img_array)
@@ -842,15 +846,16 @@ class ToneAnalysisDialog(BaseFramelessDialog):
             histogram_key = f"{self._image_key}_{sampling_mode}"
             cached_data = histogram_cache.get_with_metadata(histogram_key, "luminance")
             if cached_data is not None and 'mean' in cached_data['metadata']:
-                self._quick_analysis_from_histogram(cached_data)
+                self._quick_analysis_from_histogram(cached_data, sampling_mode)
                 return
 
         # 没有缓存，启动线程计算
-        self._worker = AnalysisWorker(self._img_array, self._service, sample_step)
+        self._worker = AnalysisWorker(
+            self._img_array, self._service, sample_step, sampling_mode)
         self._worker.analysis_complete.connect(self._on_analysis_complete)
         self._worker.start()
 
-    def _quick_analysis_from_histogram(self, cached_data: dict) -> None:
+    def _quick_analysis_from_histogram(self, cached_data: dict, sampling_mode: str) -> None:
         """从直方图缓存快速分析
 
         利用 HistogramCache 中的直方图和统计信息快速构建分析结果，
@@ -858,6 +863,7 @@ class ToneAnalysisDialog(BaseFramelessDialog):
 
         Args:
             cached_data: 缓存数据，包含 histogram 和 metadata
+            sampling_mode: 本次分析使用的采样模式
         """
         image_key = self._image_key
         img_array = self._img_array
@@ -889,23 +895,25 @@ class ToneAnalysisDialog(BaseFramelessDialog):
 
         # 存入 ToneAnalysisCache 供下次使用
         cache = get_tone_analysis_cache()
-        cache.set(image_key, result)
+        cache.set(image_key, result, sampling_mode)
 
         # 显示结果
         self._display_result(result, gray, img_array)
 
-    def _on_analysis_complete(self, result: ToneAnalysisResult, gray: np.ndarray, img_array: np.ndarray) -> None:
+    def _on_analysis_complete(self, result: ToneAnalysisResult, gray: np.ndarray,
+                              img_array: np.ndarray, sampling_mode: str) -> None:
         """分析完成回调
 
         Args:
             result: 分析结果
             gray: 灰度数组
             img_array: 图片数组
+            sampling_mode: 本次分析使用的采样模式
         """
         # 存入缓存
         if self._image_key:
             cache = get_tone_analysis_cache()
-            cache.set(self._image_key, result)
+            cache.set(self._image_key, result, sampling_mode)
 
         self._display_result(result, gray, img_array)
 

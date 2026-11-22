@@ -22,7 +22,11 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import BodyLabel, qconfig
 
-from core import analyze_color_distribution, get_color_distribution_cache
+from core import (
+    analyze_color_distribution,
+    get_color_distribution_cache,
+    get_config_manager,
+)
 from core.color_naming import hue_name
 from core.color_space import srgb_hsb_hue
 from ui.color_distribution_charts import (
@@ -43,11 +47,13 @@ _GRAY_COOL_MODIFIERS = ('cyan', 'blue', 'purple')
 
 class AnalysisWorker(QThread):
     """色彩分布分析工作线程"""
-    analysis_complete = Signal(object, object)  # result, img_array
+    # 信号：结果, 原图数组, 本次分析使用的采样模式
+    analysis_complete = Signal(object, object, str)
 
-    def __init__(self, img_array: np.ndarray):
+    def __init__(self, img_array: np.ndarray, sampling_mode: str):
         super().__init__()
         self._img_array = img_array
+        self._sampling_mode = sampling_mode
         self._is_running = True
 
     def stop(self) -> None:
@@ -58,7 +64,7 @@ class AnalysisWorker(QThread):
         """执行分析"""
         result = analyze_color_distribution(self._img_array)
         if self._is_running:
-            self.analysis_complete.emit(result, self._img_array)
+            self.analysis_complete.emit(result, self._img_array, self._sampling_mode)
 
 
 class ImagePreviewWidget(QWidget):
@@ -206,21 +212,32 @@ class ColorDistributionDialog(BaseFramelessDialog):
         if self._img_array is None:
             return
 
+        # 采样模式在本次分析内固定，避免配置中途变更导致缓存与结果错配
+        config_manager = get_config_manager()
+        sampling_mode = config_manager.get('settings.histogram_sampling_mode', 'fast')
+
         if self._image_key:
             cache = get_color_distribution_cache()
-            cached_result = cache.get(self._image_key)
+            cached_result = cache.get(self._image_key, sampling_mode)
             if cached_result is not None:
                 self._display_result(cached_result, self._img_array)
                 return
 
-        self._worker = AnalysisWorker(self._img_array)
+        self._worker = AnalysisWorker(self._img_array, sampling_mode)
         self._worker.analysis_complete.connect(self._on_analysis_complete)
         self._worker.start()
 
-    def _on_analysis_complete(self, result: dict, img_array: np.ndarray) -> None:
-        """分析完成回调"""
+    def _on_analysis_complete(self, result: dict, img_array: np.ndarray,
+                              sampling_mode: str) -> None:
+        """分析完成回调
+
+        Args:
+            result: 分析结果
+            img_array: 图片数组
+            sampling_mode: 本次分析使用的采样模式
+        """
         if self._image_key:
-            get_color_distribution_cache().set(self._image_key, result)
+            get_color_distribution_cache().set(self._image_key, result, sampling_mode)
 
         self._display_result(result, img_array)
 

@@ -91,10 +91,10 @@ def test_cache_key_includes_naming_model_version(monkeypatch):
     """缓存键含模型版本：更换模型版本后旧分析结果不再命中"""
     cache = e.ColorDistributionCache(max_size=2)
     monkeypatch.setattr(e, 'get_naming_model_version', lambda: 'v1')
-    cache.set('img', {'palette': []})
-    assert cache.get('img') == {'palette': []}
+    cache.set('img', {'palette': []}, 'fast')
+    assert cache.get('img', 'fast') == {'palette': []}
     monkeypatch.setattr(e, 'get_naming_model_version', lambda: 'v2')
-    assert cache.get('img') is None
+    assert cache.get('img', 'fast') is None
 
 
 # ==================== 8.6 近中性分区冷暖混合 ====================

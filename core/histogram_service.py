@@ -7,7 +7,12 @@ from PySide6.QtCore import QObject, QThread, Signal, QTimer, Qt
 from PySide6.QtGui import QImage
 
 # 项目模块导入
-from .color import calculate_histogram, calculate_rgb_histogram, calculate_hue_histogram
+from .color import (
+    calculate_histogram,
+    calculate_hue_histogram,
+    calculate_rgb_histogram,
+    get_luminance_sample_step,
+)
 from .histogram_cache import get_histogram_cache, generate_image_fingerprint
 from .image_service import ColorSpaceInfo
 from .logger import get_logger, log_performance
@@ -230,20 +235,7 @@ class HistogramService(QObject):
         Returns:
             int: 采样步长
         """
-        if self._sampling_mode == "fine":
-            return 1
-
-        pixel_count = image.width() * image.height()
-        if pixel_count > 20000000:
-            return 6
-        elif pixel_count > 8000000:
-            return 5
-        elif pixel_count > 4000000:
-            return 4
-        elif pixel_count > 1000000:
-            return 3
-        else:
-            return 2
+        return get_luminance_sample_step(image.width(), image.height(), self._sampling_mode)
 
     def calculate_luminance_async(self, image: QImage, delay_ms: int = 100) -> None:
         """异步计算明度直方图

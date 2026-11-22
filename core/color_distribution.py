@@ -1095,7 +1095,7 @@ class ColorDistributionCache(BaseCache):
 
     使用LRU策略管理分析结果缓存，避免重复计算同一张图片的色彩分布。
 
-    缓存键格式: (image_fingerprint, naming_model_version)
+    缓存键格式: (image_fingerprint, naming_model_version, sampling_mode)
     """
 
     def __init__(self, max_size: int = 20):
@@ -1106,38 +1106,41 @@ class ColorDistributionCache(BaseCache):
         """
         super().__init__(max_size)
 
-    def get(self, image_key: str) -> dict | None:
+    def get(self, image_key: str, sampling_mode: str) -> dict | None:
         """获取缓存的分析结果
 
         Args:
             image_key: 图片指纹键
+            sampling_mode: 采样模式，'fast' 或 'fine'
 
         Returns:
             dict | None: 缓存的分析结果，未命中返回None
         """
-        key = self._get_key(image_key)
+        key = self._get_key(image_key, sampling_mode)
         return self._get_from_cache(key)
 
-    def set(self, image_key: str, result: dict) -> None:
+    def set(self, image_key: str, result: dict, sampling_mode: str) -> None:
         """存储分析结果到缓存
 
         Args:
             image_key: 图片指纹键
             result: 分析结果
+            sampling_mode: 采样模式，'fast' 或 'fine'
         """
-        key = self._get_key(image_key)
+        key = self._get_key(image_key, sampling_mode)
         self._set_to_cache(key, result)
 
-    def _get_key(self, image_key: str) -> tuple:
-        """生成缓存键（含色名模型版本，模型文件更换后旧结果不命中）
+    def _get_key(self, image_key: str, sampling_mode: str) -> tuple:
+        """生成缓存键（含色名模型版本与采样模式，任一变化即不命中）
 
         Args:
             image_key: 图片指纹键
+            sampling_mode: 采样模式，'fast' 或 'fine'
 
         Returns:
             tuple: 缓存键元组
         """
-        return (image_key, get_naming_model_version())
+        return (image_key, get_naming_model_version(), sampling_mode)
 
 
 # 全局缓存实例

@@ -7,8 +7,16 @@ from enum import Enum
 import numpy as np
 
 # 项目模块导入
-from .color import calculate_luminance_from_array
+from .color import (
+    calculate_luminance_from_array,
+    get_luminance_zone_bounds,
+    luminance_zone_pcts,
+)
 from .cache_base import BaseCache
+
+# 三分区闭区间边界，与明度占比、直方图切片共用同一来源。
+# 中部上界在本模块用不到（中部区间一律用 [_MID_MIN, _BRIGHT_MIN) 表达），故以 _ 占位不命名。
+_DARK_MAX, _MID_MIN, _, _BRIGHT_MIN = get_luminance_zone_bounds()
 
 
 class ToneKey(str, Enum):
@@ -49,8 +57,8 @@ class ToneAnalysisService:
     """影调分析服务"""
 
     # 基调判断阈值（与分区一致：暗部0-85，中间调86-170，亮部171-255）
-    KEY_HIGH_MIN = 171  # 亮部起始
-    KEY_LOW_MAX = 85    # 暗部结束
+    KEY_HIGH_MIN = _BRIGHT_MIN  # 亮部起始
+    KEY_LOW_MAX = _DARK_MAX    # 暗部结束
 
     # 全长调判断阈值
     MIN_ZONE_PERCENTAGE = 15
@@ -82,9 +90,10 @@ class ToneAnalysisService:
         min_val = int(np.min(gray))
         max_val = int(np.max(gray))
 
-        shadows = float(np.sum(gray <= 85) / gray.size * 100)
-        midtones = float(np.sum((gray >= 86) & (gray <= 170)) / gray.size * 100)
-        highlights = float(np.sum(gray >= 171) / gray.size * 100)
+        zone_pcts = luminance_zone_pcts(gray)
+        shadows = zone_pcts['dark']
+        midtones = zone_pcts['mid']
+        highlights = zone_pcts['bright']
 
         hist, _ = np.histogram(gray, bins=256, range=(0, 256))
         peak_position = self._calc_peak_position(hist)
@@ -137,9 +146,9 @@ class ToneAnalysisService:
         # 从直方图计算区域占比
         total_pixels = np.sum(histogram)
         if total_pixels > 0:
-            shadows = float(np.sum(histogram[:86]) / total_pixels * 100)
-            midtones = float(np.sum(histogram[86:171]) / total_pixels * 100)
-            highlights = float(np.sum(histogram[171:]) / total_pixels * 100)
+            shadows = float(np.sum(histogram[:_MID_MIN]) / total_pixels * 100)
+            midtones = float(np.sum(histogram[_MID_MIN:_BRIGHT_MIN]) / total_pixels * 100)
+            highlights = float(np.sum(histogram[_BRIGHT_MIN:]) / total_pixels * 100)
         else:
             shadows = midtones = highlights = 0.0
 
@@ -283,7 +292,7 @@ class ToneAnalysisService:
             return False, 0.0
 
         # U型分布判断（基于新分区：暗部0-85，中间调86-170，亮部171-255）
-        mid_avg = np.mean(hist[86:171])
+        mid_avg = np.mean(hist[_MID_MIN:_BRIGHT_MIN])
         edge_avg = np.mean(np.concatenate([hist[:43], hist[213:]]))
 
         if mid_avg >= edge_avg * self.U_SHAPE_RATIO:
@@ -387,9 +396,9 @@ class ToneAnalysisService:
             significant_zones += 1
 
         # 计算各区域的分布连续性
-        shadow_continuity = self._calc_distribution_continuity(hist, 0, 86)
-        midtone_continuity = self._calc_distribution_continuity(hist, 86, 171)
-        highlight_continuity = self._calc_distribution_continuity(hist, 171, 256)
+        shadow_continuity = self._calc_distribution_continuity(hist, 0, _MID_MIN)
+        midtone_continuity = self._calc_distribution_continuity(hist, _MID_MIN, _BRIGHT_MIN)
+        highlight_continuity = self._calc_distribution_continuity(hist, _BRIGHT_MIN, 256)
 
         # 长调：三个区域都有明显分布
         if significant_zones >= 3:
@@ -457,7 +466,7 @@ class ToneAnalysisCache(BaseCache):
 
     使用LRU策略管理影调分析结果缓存，避免重复计算同一张图片的明度分析。
 
-    缓存键格式: (image_fingerprint,)
+    缓存键格式: (image_fingerprint, sampling_mode)
     """
 
     def __init__(self, max_size: int = 20):
@@ -468,38 +477,41 @@ class ToneAnalysisCache(BaseCache):
         """
         super().__init__(max_size)
 
-    def get(self, image_key: str) -> ToneAnalysisResult | None:
+    def get(self, image_key: str, sampling_mode: str) -> ToneAnalysisResult | None:
         """获取缓存的分析结果
 
         Args:
             image_key: 图片指纹键
+            sampling_mode: 采样模式，'fast' 或 'fine'
 
         Returns:
             ToneAnalysisResult | None: 缓存的分析结果，未命中返回None
         """
-        key = self._get_key(image_key)
+        key = self._get_key(image_key, sampling_mode)
         return self._get_from_cache(key)
 
-    def set(self, image_key: str, result: ToneAnalysisResult) -> None:
+    def set(self, image_key: str, result: ToneAnalysisResult, sampling_mode: str) -> None:
         """存储分析结果到缓存
 
         Args:
             image_key: 图片指纹键
             result: 分析结果
+            sampling_mode: 采样模式，'fast' 或 'fine'
         """
-        key = self._get_key(image_key)
+        key = self._get_key(image_key, sampling_mode)
         self._set_to_cache(key, result)
 
-    def _get_key(self, image_key: str) -> tuple:
-        """生成缓存键
+    def _get_key(self, image_key: str, sampling_mode: str) -> tuple:
+        """生成缓存键（含采样模式，不同步长的占比不可互换）
 
         Args:
             image_key: 图片指纹键
+            sampling_mode: 采样模式，'fast' 或 'fine'
 
         Returns:
             tuple: 缓存键元组
         """
-        return (image_key,)
+        return (image_key, sampling_mode)
 
 
 # 全局缓存实例
