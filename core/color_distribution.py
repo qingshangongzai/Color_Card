@@ -88,6 +88,19 @@ HUE_PEAK_MINOR_MIN_PCT = 3.0      # 次峰权重占比下限（%），低于此�
 HUE_PEAK_MERGE_DIST = 30.0        # 相距小于此的峰合并（度）
 HUE_PEAK_MAX = 3                  # 最多输出峰数
 
+# 色相群（固定种子分层抽样 + 固定格命名估算；口径版本整体冻结）
+HUE_GROUP_SAMPLE_LONG_EDGE = 1024        # 分层抽样长边预算（原像素坐标网格）
+HUE_GROUP_SAMPLE_SEED = 0                # 空间分层抽样固定种子
+HUE_GROUP_NEUTRAL_CHROMA = 0.02          # 可见彩色 chroma 下限（含边界）
+HUE_GROUP_DARK_L = 0.08                  # 可见彩色明度下限（含边界）
+HUE_GROUP_MAX_DISTANCE = 60.0            # 成员距所属峰中心的最大 OKLCH 角距（度）
+HUE_GROUP_GRID_STEP = 0.03               # 固定格绝对 OKLab 步长（构成估算）
+HUE_GROUP_MIN_AREA_PCT = 2.0             # 群／类别保留面积下限（%）
+HUE_GROUP_MIN_CHROMA_PCT = 3.0           # 群／类别保留 chroma 下限（%）
+HUE_GROUP_DIRECTION_MIN_RESULTANT = 0.1  # 方向段合成向量长度下限
+HUE_GROUP_NEUTRAL_L_GROUPS = 5           # 近中性及极暗内容的明度等距组数
+HUE_GROUP_ALGORITHM_VERSION = 1          # 口径版本，参与结果缓存键
+
 # 配色结构（Matsuda 模板拟合，验证集标定项）
 HARMONY_FIT_GOOD = 14.5           # 拟合达标基线（度）：各模板达标线按覆盖宽度折减
                                   # line = GOOD * (1 - 扇区总宽/360)，宽模板须拟合得
@@ -1036,6 +1049,518 @@ def _merge_centers(centers: np.ndarray, weights: np.ndarray) -> list[tuple[np.nd
         else:
             merged.append([centers[i].copy(), float(weights[i])])
     return [(c, mw) for c, mw in merged]
+
+
+# ==================== 色相群（固定抽样 + 固定格构成） ====================
+
+def sample_hue_group_pixels(
+        img_array: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """固定种子空间分层抽样
+
+    长边不超过预算时取全部原像素（权重 1）；否则按长边预算切成整数网格，
+    每层用 `default_rng(seed)` 独立选一个实际原像素，层权重为宽×高。
+    权重和恒等于原图像素数，不做插值、不生成平均色，避免混出原图没有的颜色。
+    """
+    h, w = img_array.shape[:2]
+    if max(h, w) <= HUE_GROUP_SAMPLE_LONG_EDGE:
+        rgb = np.ascontiguousarray(img_array.reshape(-1, 3), dtype=np.uint8)
+        return rgb, np.ones(rgb.shape[0], dtype=np.float64)
+
+    scale = HUE_GROUP_SAMPLE_LONG_EDGE / max(h, w)
+    nx = max(1, math.ceil(w * scale))
+    ny = max(1, math.ceil(h * scale))
+    x_edges = np.round(np.linspace(0.0, w, nx + 1)).astype(np.int64)
+    y_edges = np.round(np.linspace(0.0, h, ny + 1)).astype(np.int64)
+    widths = x_edges[1:] - x_edges[:-1]
+    heights = y_edges[1:] - y_edges[:-1]
+
+    rng = np.random.default_rng(HUE_GROUP_SAMPLE_SEED)
+    x_off = (rng.random((ny, nx)) * widths[None, :]).astype(np.int64)
+    y_off = (rng.random((ny, nx)) * heights[:, None]).astype(np.int64)
+    xs = x_edges[:-1][None, :] + x_off
+    ys = y_edges[:-1][:, None] + y_off
+    rgb = np.ascontiguousarray(img_array[ys, xs].reshape(-1, 3), dtype=np.uint8)
+    weights = (widths[None, :] * heights[:, None]).astype(np.float64)
+    return rgb, weights.reshape(-1)
+
+
+def _hue_group_visible(C: np.ndarray, L: np.ndarray) -> np.ndarray:
+    """可见彩色掩码：C >= 0.02 且 L >= 0.08（边界值属于可见彩色）"""
+    return (C >= HUE_GROUP_NEUTRAL_CHROMA) & (L >= HUE_GROUP_DARK_L)
+
+
+def _hue_group_bin_index(h_deg: np.ndarray) -> np.ndarray:
+    """色相角 → 72 bin 下标（越界裁到边界 bin）"""
+    return np.clip((h_deg / (360.0 / HUE_BINS)).astype(int), 0, HUE_BINS - 1)
+
+
+def _hue_group_density(C: np.ndarray, weights: np.ndarray,
+                       idx: np.ndarray, visible: np.ndarray) -> np.ndarray | None:
+    """面积密度与 chroma 密度各归一化后各占 50%，再环形高斯平滑
+
+    无可见样本时返回 None（无集中方向可言）；可见样本保证
+    C >= 0.02 且权重为正，两个密度总量必大于零。
+    """
+    if not visible.any():
+        return None
+    w = weights[visible]
+    area = np.bincount(idx[visible], weights=w, minlength=HUE_BINS)
+    chroma = np.bincount(idx[visible], weights=w * C[visible],
+                         minlength=HUE_BINS)
+    density = 0.5 * area / area.sum() + 0.5 * chroma / chroma.sum()
+    return _circular_gaussian_smooth(density, HUE_SMOOTH_SIGMA / (360.0 / HUE_BINS))
+
+
+def _hue_group_valley_bin(smoothed: np.ndarray, p: int, q: int) -> int:
+    """峰 p→q 之间的谷底 bin：密度最低，并列取近角距中点者，再取较小下标"""
+    n = len(smoothed)
+    forward = (q - p) % n
+    midpoint = p + forward / 2.0
+    best_bin, best_key = p, None
+    for step in range(1, forward):
+        b = (p + step) % n
+        distance = abs(((b - midpoint + n / 2.0) % n) - n / 2.0)
+        key = (float(smoothed[b]), distance, b)
+        if best_key is None or key < best_key:
+            best_bin, best_key = b, key
+    return best_bin
+
+
+def _hue_group_valleys(smoothed: np.ndarray, peaks: list[int]) -> list[int]:
+    """相邻峰之间的谷底 bin 列表（第 k 项位于 peaks[k] 与下一峰之间）"""
+    if len(peaks) < 2:
+        return []
+    return [_hue_group_valley_bin(smoothed, p, peaks[(k + 1) % len(peaks)])
+            for k, p in enumerate(peaks)]
+
+
+def _hue_group_bin_owner(peaks: list[int], valleys: list[int]) -> np.ndarray:
+    """每个 bin 归属的峰区域下标；区域为「上一谷底后一 bin 至下一谷底（含）」"""
+    owner = np.zeros(HUE_BINS, dtype=np.int64)
+    if len(peaks) < 2:
+        return owner
+    for k in range(len(peaks)):
+        b = (valleys[k - 1] + 1) % HUE_BINS
+        end = valleys[k]
+        while True:
+            owner[b] = k
+            if b == end:
+                break
+            b = (b + 1) % HUE_BINS
+    return owner
+
+
+def _hue_group_keep(h_deg: np.ndarray, peak_center: float) -> np.ndarray:
+    """距峰中心的 OKLCH 环形角距 <= 60°（恰为 60° 保留）"""
+    distance = np.abs((h_deg - peak_center + 180.0) % 360.0 - 180.0)
+    return distance <= HUE_GROUP_MAX_DISTANCE
+
+
+def _hue_group_retention(area_pct: float,
+                         chroma_pct: float | None) -> str | None:
+    """保留原因：面积 >=2% 或 chroma >=3%；均不满足返回 None"""
+    area_ok = area_pct >= HUE_GROUP_MIN_AREA_PCT
+    chroma_ok = (chroma_pct is not None
+                 and chroma_pct >= HUE_GROUP_MIN_CHROMA_PCT)
+    if area_ok and chroma_ok:
+        return 'both'
+    if area_ok:
+        return 'area'
+    if chroma_ok:
+        return 'chroma'
+    return None
+
+
+def _hue_group_area_chroma(weights: np.ndarray, C: np.ndarray,
+                           total_area: float,
+                           total_chroma: float) -> tuple[float, float | None]:
+    """成员集的全图面积百分比与全图 chroma 百分比（零 chroma 分母 None）"""
+    area_pct = float(weights.sum()) / total_area * 100.0
+    chroma_pct = (float(np.sum(weights * C)) / total_chroma * 100.0
+                  if total_chroma > 0 else None)
+    return area_pct, chroma_pct
+
+
+def _hue_group_components(occupied: np.ndarray) -> list[list[int]]:
+    """环形占用 bin 的连通分量，每项按环形顺序排列；全占用只返回一个分量"""
+    if not occupied.any():
+        return []
+    n = len(occupied)
+    if occupied.all():
+        return [list(range(n))]
+    start = int(np.argmin(occupied))
+    components: list[list[int]] = []
+    current: list[int] = []
+    for step in range(1, n + 1):
+        b = (start + step) % n
+        if occupied[b]:
+            current.append(b)
+        elif current:
+            components.append(current)
+            current = []
+    if current:
+        components.append(current)
+    return components
+
+
+def _hue_group_coverage_ranges(hsb_h: np.ndarray,
+                               weights: np.ndarray) -> list[dict]:
+    """HSB 轴总覆盖：相邻占用段输出成员实际最小/最大角与跨零标记"""
+    nonzero = weights > 0.0
+    if not nonzero.any():
+        return []
+    hsb_h = hsb_h[nonzero]
+    bins = _hue_group_bin_index(hsb_h)
+    occupied = np.zeros(HUE_BINS, dtype=bool)
+    occupied[np.unique(bins)] = True
+    ranges: list[dict] = []
+    for component in _hue_group_components(occupied):
+        first, last = component[0], component[-1]
+        first_vals = hsb_h[bins == first]
+        last_vals = hsb_h[bins == last]
+        ranges.append({
+            'start': float(first_vals.min()),
+            'end': float(last_vals.max()),
+            'wraps': bool(last < first),
+        })
+    ranges.sort(key=lambda item: item['start'])
+    return ranges
+
+
+def _hue_group_concentrated_range(hsb_h: np.ndarray, weights: np.ndarray,
+                                  direction: float) -> dict:
+    """以主方向为中心的 HSB 面积加权 P10~P90 集中范围"""
+    rel = (hsb_h - direction + 180.0) % 360.0 - 180.0
+    q10, q90 = _weighted_quantile(rel, weights, (0.10, 0.90))
+    start = (direction + q10) % 360.0
+    end = (direction + q90) % 360.0
+    return {'start': float(start), 'end': float(end),
+            'wraps': bool(start > end)}
+
+
+def _hue_group_grid_cells(lab: np.ndarray, C: np.ndarray, weights: np.ndarray,
+                          sel: np.ndarray) -> tuple[np.ndarray, np.ndarray,
+                                                   np.ndarray, np.ndarray]:
+    """固定格聚合：绝对 OKLab 格索引、(格心最终 RGB, 面积, chroma)"""
+    grid = np.floor(lab[sel] / HUE_GROUP_GRID_STEP).astype(np.int64)
+    cells, inverse = np.unique(grid, axis=0, return_inverse=True)
+    w = weights[sel]
+    area = np.bincount(inverse, weights=w, minlength=len(cells))
+    chroma = np.bincount(inverse, weights=w * C[sel], minlength=len(cells))
+    centers = (cells + 0.5) * HUE_GROUP_GRID_STEP
+    rgb = (oklab_to_srgb_float(centers) * 255.0).round().astype(int)
+    return cells, rgb, area, chroma
+
+
+def _hue_group_named_categories(cells: np.ndarray, cell_rgb: np.ndarray,
+                                cell_area: np.ndarray, cell_chroma: np.ndarray,
+                                name_cache: dict) -> dict:
+    """按四字段类别键汇总格面积/chroma，代表格取面积最大（并列 chroma、格序）"""
+    categories: dict[tuple, dict] = {}
+    for i in range(len(cells)):
+        rgb = (int(cell_rgb[i][0]), int(cell_rgb[i][1]), int(cell_rgb[i][2]))
+        name = name_cache.get(rgb)
+        if name is None:
+            name = classify_color_name(rgb)
+            name_cache[rgb] = name
+        key = (name['family_id'], name['secondary_family_id'],
+               name['tone_id'], name['hue_modifier_id'])
+        entry = categories.get(key)
+        if entry is None:
+            entry = {'name': name, 'rgb': rgb, 'area': 0.0, 'chroma': 0.0,
+                     'best': (-1.0, -1.0, 0)}
+            categories[key] = entry
+        entry['area'] += float(cell_area[i])
+        entry['chroma'] += float(cell_chroma[i])
+        candidate = (float(cell_area[i]), float(cell_chroma[i]), -i)
+        if candidate > entry['best']:
+            entry['best'] = candidate
+            entry['rgb'] = rgb
+            entry['name'] = name
+    return categories
+
+
+def _hue_group_composition_sort_key(item: dict) -> tuple:
+    """构成排序：面积降序，chroma 降序（None 排后），再按代表色稳定决胜"""
+    cp = item['chroma_pct']
+    return (-item['area_pct'], cp is None, -(cp or 0.0), str(item['rgb']))
+
+
+def _hue_group_other_item(merged: list[dict],
+                          parent_chroma: float) -> dict:
+    """被合并类别汇总为 `其他` 条目（无代表色块），明细保留父内百分比与代表色"""
+    chroma = (sum(item['chroma_pct'] for item in merged)
+              if parent_chroma > 0 else None)
+    return {
+        'kind': 'other', 'color_name': None, 'neutral_L_id': None,
+        'rgb': None, 'area_pct': sum(item['area_pct'] for item in merged),
+        'chroma_pct': chroma, 'retention_reason': None, 'details': merged,
+    }
+
+
+def _hue_group_split_retained(items: list[dict],
+                              parent_chroma: float) -> list[dict]:
+    """按保留门槛拆分条目，未保留的合并为 `其他` 条目（排最后）"""
+    kept: list[dict] = []
+    merged: list[dict] = []
+    for item in items:
+        reason = _hue_group_retention(item['area_pct'], item['chroma_pct'])
+        if reason is None:
+            merged.append(item)
+        else:
+            item['retention_reason'] = reason
+            kept.append(item)
+    kept.sort(key=_hue_group_composition_sort_key)
+    merged.sort(key=_hue_group_composition_sort_key)
+    if merged:
+        kept.append(_hue_group_other_item(merged, parent_chroma))
+    return kept
+
+
+def _hue_group_grid_composition(lab: np.ndarray, C: np.ndarray,
+                                weights: np.ndarray, sel: np.ndarray,
+                                name_cache: dict) -> list[dict]:
+    """固定格命名估算：格心命名后按类别汇总（父集合为分母）"""
+    parent_area = float(weights[sel].sum())
+    if parent_area <= 0.0:
+        return []
+    parent_chroma = float(np.sum(weights[sel] * C[sel]))
+    cells, cell_rgb, cell_area, cell_chroma = _hue_group_grid_cells(
+        lab, C, weights, sel)
+    categories = _hue_group_named_categories(cells, cell_rgb, cell_area,
+                                             cell_chroma, name_cache)
+    items: list[dict] = []
+    for entry in categories.values():
+        area_pct = entry['area'] / parent_area * 100.0
+        chroma_pct = (entry['chroma'] / parent_chroma * 100.0
+                      if parent_chroma > 0 else None)
+        items.append({
+            'kind': 'category', 'color_name': entry['name'],
+            'neutral_L_id': None, 'rgb': entry['rgb'],
+            'area_pct': area_pct, 'chroma_pct': chroma_pct,
+            'retention_reason': None, 'details': [],
+        })
+    return _hue_group_split_retained(items, parent_chroma)
+
+
+def _hue_group_neutral_composition(lab: np.ndarray, C: np.ndarray,
+                                   weights: np.ndarray,
+                                   sel: np.ndarray) -> list[dict]:
+    """近中性及极暗内容：按固定 L 组汇总，代表色取组内 OKLab 面积均值
+
+    不调用共享命名模型，名称只由固定 L 组决定。
+    """
+    parent_area = float(weights[sel].sum())
+    if parent_area <= 0.0:
+        return []
+    member_lab = lab[sel]
+    member_c = C[sel]
+    member_w = weights[sel]
+    parent_chroma = float(np.sum(member_w * member_c))
+    group_ids = np.minimum(
+        np.floor(member_lab[:, 0] * HUE_GROUP_NEUTRAL_L_GROUPS).astype(np.int64),
+        HUE_GROUP_NEUTRAL_L_GROUPS - 1)
+    items: list[dict] = []
+    for group in range(HUE_GROUP_NEUTRAL_L_GROUPS):
+        mask = group_ids == group
+        if not mask.any():
+            continue
+        w = member_w[mask]
+        area_pct = float(w.sum()) / parent_area * 100.0
+        chroma_pct = (float(np.sum(w * member_c[mask])) / parent_chroma * 100.0
+                      if parent_chroma > 0 else None)
+        mean_lab = np.average(member_lab[mask], axis=0, weights=w)
+        rgb = tuple(int(v) for v in
+                    (oklab_to_srgb_float(mean_lab) * 255.0).round())
+        items.append({
+            'kind': 'category', 'color_name': None,
+            'neutral_L_id': f'neutral_{group}', 'rgb': rgb,
+            'area_pct': area_pct, 'chroma_pct': chroma_pct,
+            'retention_reason': None, 'details': [],
+        })
+    return _hue_group_split_retained(items, parent_chroma)
+
+
+def _hue_group_build_entry(lab: np.ndarray, C: np.ndarray, h: np.ndarray,
+                           hsb_h: np.ndarray, weights: np.ndarray,
+                           members: np.ndarray, peak_bin: int,
+                           total_area: float, total_chroma: float,
+                           name_cache: dict) -> dict:
+    """单个独立群的摘要、范围、保留原因与固定格构成"""
+    area_pct, chroma_pct = _hue_group_area_chroma(
+        weights[members], C[members], total_area, total_chroma)
+    in_peak = members[_hue_group_bin_index(h[members]) == peak_bin]
+    direction, _ = circular_stats(hsb_h[in_peak], weights[in_peak])
+    if math.isnan(direction):
+        direction, _ = circular_stats(hsb_h[members], weights[members])
+    return {
+        'direction_hue': float(direction),
+        'direction_name': hue_name(direction),
+        'area_pct': area_pct,
+        'chroma_pct': chroma_pct,
+        'retention_reason': _hue_group_retention(area_pct, chroma_pct),
+        'coverage_ranges': _hue_group_coverage_ranges(
+            hsb_h[members], weights[members]),
+        'concentrated_range': _hue_group_concentrated_range(
+            hsb_h[members], weights[members], direction),
+        'composition': _hue_group_grid_composition(
+            lab, C, weights, members, name_cache),
+    }
+
+
+def _hue_group_group_sort_key(group: dict) -> tuple:
+    """独立群排序：面积降序、chroma 降序（None 排后）、主方向角升序"""
+    cp = group['chroma_pct']
+    return (-group['area_pct'], cp is None, -(cp or 0.0),
+            group['direction_hue'])
+
+
+def _hue_group_decompose(lab: np.ndarray, C: np.ndarray, h: np.ndarray,
+                         hsb_h: np.ndarray, weights: np.ndarray,
+                         visible: np.ndarray, total_area: float,
+                         total_chroma: float,
+                         name_cache: dict) -> tuple[list[dict], np.ndarray]:
+    """找峰、归属、远距剔除与保留判定；返回 (独立群, 其他彩色样本下标)"""
+    idx = _hue_group_bin_index(h)
+    smoothed = _hue_group_density(C, weights, idx, visible)
+    if smoothed is None:
+        return [], np.flatnonzero(visible)
+    peaks = _find_circular_peaks(smoothed)
+    if not peaks:
+        return [], np.flatnonzero(visible)
+
+    owner = _hue_group_bin_owner(peaks, _hue_group_valleys(smoothed, peaks))
+    bin_width = 360.0 / HUE_BINS
+    groups: list[dict] = []
+    residual_parts: list[np.ndarray] = []
+    for k, peak in enumerate(peaks):
+        region = np.flatnonzero(visible & (owner[idx] == k))
+        if region.size == 0:
+            continue
+        keep = _hue_group_keep(h[region], peak * bin_width + bin_width / 2.0)
+        residual_parts.append(region[~keep])
+        members = region[keep]
+        if members.size == 0:
+            continue
+        area_pct, chroma_pct = _hue_group_area_chroma(
+            weights[members], C[members], total_area, total_chroma)
+        if _hue_group_retention(area_pct, chroma_pct) is None:
+            residual_parts.append(members)
+            continue
+        groups.append(_hue_group_build_entry(
+            lab, C, h, hsb_h, weights, members, peak,
+            total_area, total_chroma, name_cache))
+    groups.sort(key=_hue_group_group_sort_key)
+    residual = (np.concatenate(residual_parts) if residual_parts
+                else np.array([], dtype=np.int64))
+    return groups, residual
+
+
+def _hue_group_segment_sort_key(segment: dict) -> tuple:
+    """方向段排序：面积降序、chroma 降序（None 排后）、方向角升序（None 排后）"""
+    cp = segment['chroma_pct']
+    direction = segment['direction_hue']
+    return (-segment['area_pct'], cp is None, -(cp or 0.0),
+            direction is None, direction or 0.0)
+
+
+def _hue_group_segment_direction(hsb_h: np.ndarray, weights: np.ndarray
+                                 ) -> tuple[float | None, str | None]:
+    """方向段平均方向与色名；合成向量长度不足时二者均为 None（方向分散）"""
+    direction, resultant = circular_stats(hsb_h, weights)
+    if resultant < HUE_GROUP_DIRECTION_MIN_RESULTANT:
+        return None, None
+    return float(direction), hue_name(direction)
+
+
+def _hue_group_other_segments(h: np.ndarray, hsb_h: np.ndarray,
+                              C: np.ndarray, weights: np.ndarray,
+                              members: np.ndarray, total_area: float,
+                              total_chroma: float) -> list[dict]:
+    """其他彩色按 OKLCH 邻接关系重算方向段；近似均匀时方向为 None"""
+    bins = _hue_group_bin_index(h[members])
+    occupied = np.zeros(HUE_BINS, dtype=bool)
+    occupied[np.unique(bins)] = True
+    components = _hue_group_components(occupied)
+    bin_owner = np.full(HUE_BINS, -1, dtype=np.int64)
+    for index, component in enumerate(components):
+        bin_owner[component] = index
+    sample_component = bin_owner[bins]
+    segments: list[dict] = []
+    for index in range(len(components)):
+        seg_members = members[sample_component == index]
+        area_pct, chroma_pct = _hue_group_area_chroma(
+            weights[seg_members], C[seg_members], total_area, total_chroma)
+        direction, direction_name = _hue_group_segment_direction(
+            hsb_h[seg_members], weights[seg_members])
+        segments.append({
+            'direction_hue': direction,
+            'direction_name': direction_name,
+            'area_pct': area_pct,
+            'chroma_pct': chroma_pct,
+            'coverage_ranges': _hue_group_coverage_ranges(
+                hsb_h[seg_members], weights[seg_members]),
+        })
+    segments.sort(key=_hue_group_segment_sort_key)
+    return segments
+
+
+def _hue_group_other_entry(lab: np.ndarray, C: np.ndarray, h: np.ndarray,
+                           hsb_h: np.ndarray, weights: np.ndarray,
+                           members: np.ndarray, total_area: float,
+                           total_chroma: float,
+                           name_cache: dict) -> dict:
+    """其他彩色父级：面积/chroma、固定格构成与方向段（不输出统一方向）"""
+    area_pct, chroma_pct = _hue_group_area_chroma(
+        weights[members], C[members], total_area, total_chroma)
+    return {
+        'area_pct': area_pct,
+        'chroma_pct': chroma_pct,
+        'composition': _hue_group_grid_composition(
+            lab, C, weights, members, name_cache),
+        'segments': _hue_group_other_segments(
+            h, hsb_h, C, weights, members, total_area, total_chroma),
+    }
+
+
+def analyze_hue_groups(img_array: np.ndarray) -> dict:
+    """从完整 sRGB RGB uint8 数组返回完整色相群分解
+
+    面积口径以固定种子分层抽样估计；找峰与归属在 OKLCH 轴，范围与主方向
+    展示在 HSB 轴。原始等通道样本的 a/b 规范化为 0，消除浮点误差造成的
+    近中性残差 chroma。近中性及极暗内容单列，不计入群数。
+    """
+    rgb, weights = sample_hue_group_pixels(img_array)
+    rgb01 = rgb.astype(np.float64) / 255.0
+    lab = srgb_to_oklab(rgb01)
+    equal = (rgb[:, 0] == rgb[:, 1]) & (rgb[:, 1] == rgb[:, 2])
+    lab[equal, 1] = 0.0
+    lab[equal, 2] = 0.0
+    L, C, h = oklab_to_lch(lab)
+    hsb_h = srgb_hsb_hue(rgb01)
+    total_area = float(weights.sum())
+    total_chroma = float(np.sum(weights * C))
+    visible = _hue_group_visible(C, L)
+    name_cache: dict = {}
+    groups, other_members = _hue_group_decompose(
+        lab, C, h, hsb_h, weights, visible, total_area, total_chroma,
+        name_cache)
+    other = (_hue_group_other_entry(
+        lab, C, h, hsb_h, weights, other_members, total_area, total_chroma,
+        name_cache) if other_members.size else None)
+    neutral = None
+    neutral_mask = ~visible
+    if neutral_mask.any():
+        area_pct, chroma_pct = _hue_group_area_chroma(
+            weights[neutral_mask], C[neutral_mask], total_area, total_chroma)
+        neutral = {
+            'area_pct': area_pct,
+            'chroma_pct': chroma_pct,
+            'composition': _hue_group_neutral_composition(
+                lab, C, weights, neutral_mask),
+        }
+    return {'groups': groups, 'other_colored': other,
+            'neutral_and_dark': neutral}
 
 
 # ==================== 主入口 ====================
