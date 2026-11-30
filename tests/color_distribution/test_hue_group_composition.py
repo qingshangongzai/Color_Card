@@ -1,7 +1,7 @@
 """固定格命名估算：保留门槛、代表色同源、零分母与分类边界
 
 全部输入由 NumPy 代码构造；直接消费新引擎的构成辅助函数与
-`analyze_hue_groups()`。模式参照 test_peak_composition.py 的合成信号用例。
+`analyze_hue_groups()`。模式参照 test_hue_composition.py 的合成信号用例。
 """
 
 import colorsys

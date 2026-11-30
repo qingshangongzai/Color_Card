@@ -394,3 +394,21 @@ def test_group_results_are_stable_across_seeds(monkeypatch):
             tops.append(next(item['area_pct'] for item in composition
                              if item['kind'] == 'category'))
         assert max(tops) - min(tops) <= 1.0
+
+
+# ==================== 主入口接入 ====================
+
+def _high_frequency_image() -> np.ndarray:
+    """2px 棋盘：1024 双线性缩图会混出原图没有的颜色"""
+    yy, xx = np.indices((100, 1100))
+    mask = ((yy // 2 + xx // 2) % 2 == 0)[..., None]
+    return np.where(mask, np.array((255, 0, 0), dtype=np.uint8),
+                    np.array((0, 0, 255), dtype=np.uint8))
+
+
+def test_distribution_result_carries_hue_groups_from_original_pixels():
+    """主入口的 hue_groups 由缩图前的原图抽样，旧 hue_peaks 字段已删除"""
+    img = _high_frequency_image()
+    result = e.analyze_color_distribution(img, 1)
+    assert 'hue_peaks' not in result
+    assert result['hue_groups'] == e.analyze_hue_groups(img)

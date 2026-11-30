@@ -1,13 +1,8 @@
-"""合成信号单测（阶段三：峰内构成）
+"""色名构成单测（分区调色条路径）
 
 不依赖图片：直接构造标量/OKLab 数组验证 max_results 截断参数、
-rep_weight 代表值口径与 analyze_hue_peaks 的 composition 字段，
-参照 test_25d_upgrades.py 的合成信号模式。
-峰级"不截断"的端到端行为由 25a 验证集红裙 golden 固化
-（yellow_green 峰 5 条 > COMP_MAX）。
-
-已裁决口径（2026-09-06）：峰内构成的段代表 L/C 用 chroma 权重
-（与峰的 chroma 加权归属同源），分区构成默认 'area' 零回归。
+rep_weight 代表值口径与真实代表色往返。色相群内部的固定格构成见
+test_hue_group_composition.py。
 """
 
 import numpy as np
@@ -36,7 +31,7 @@ def test_composition_max_results_default_is_comp_max():
 
 
 def test_composition_max_results_none_expands_all():
-    """max_results=None 不截断（峰调用点口径）：5 段全展开"""
+    """max_results=None 不截断：5 段全展开"""
     C, h = _five_seg_C_h()
     comp = e.analyze_hue_composition(C, h, max_results=None)
     assert len(comp) == 5
@@ -107,49 +102,7 @@ def test_zone_composition_carries_rgb():
     assert comp[0]['color_name'] == naming.classify_color_name(comp[0]['rgb'])
 
 
-# ==================== analyze_hue_peaks 每峰 composition ====================
-
-def test_peak_composition_carries_l():
-    """analyze_hue_peaks 加 L 形参：峰内构成名称由 L 与 h_ok 合成 RGB 计算
-
-    h 是 OKLCH 角（红约 29°），hsb_h 是展示轴角（红约 5°）；两轴不可混用。
-    L 缺省时代表明度回退 0.6，RGB 与名称随之改变。
-    """
-    n1, n2 = 2000, 1000
-    C = np.full(n1 + n2, 0.09)
-    h = np.full(n1 + n2, 29.0)
-    hsb_h = np.full(n1 + n2, 5.0)
-    L = np.concatenate([np.full(n1, 0.30), np.full(n2, 0.70)])
-
-    peaks = e.analyze_hue_peaks(C, h, hsb_h, L)
-    assert len(peaks) == 1
-    comp = peaks[0]['composition']
-    assert comp and comp[0]['name'] == 'red'
-    assert comp[0]['color_name'] == naming.classify_color_name(comp[0]['rgb'])
-
-    peaks_no_l = e.analyze_hue_peaks(C, h, hsb_h)
-    no_l_item = peaks_no_l[0]['composition'][0]
-    assert no_l_item['color_name'] == naming.classify_color_name(no_l_item['rgb'])
-    assert no_l_item['rgb'] != comp[0]['rgb']
-
-
-def test_peak_composition_structure():
-    """峰 dict 的 composition 为条目列表，字段与分区构成一致（含 rep_c/rgb）"""
-    n = 3000
-    C = np.full(n, 0.09)
-    h = np.full(n, 5.0)
-    hsb_h = np.full(n, 5.0)
-    peaks = e.analyze_hue_peaks(C, h, hsb_h)
-    comp = peaks[0]['composition']
-    assert comp
-    for item in comp:
-        assert {'name', 'color_name', 'hue', 'weight_pct', 'area_pct', 'range',
-                'rep_c', 'rgb'} <= set(item)
-        assert isinstance(item['rgb'], tuple) and len(item['rgb']) == 3
-        assert all(isinstance(v, int) and 0 <= v <= 255 for v in item['rgb'])
-
-
-def test_peak_composition_rgb_roundtrip():
+def test_composition_rgb_roundtrip():
     """段真实代表色往返：任意 sRGB 经 OKLab→LCH→_rep_rgb 应回到原色（±2）"""
     for rgb0 in ((255, 0, 0), (30, 144, 255), (200, 160, 134), (91, 37, 28)):
         arr = np.array([rgb0], dtype=np.uint8)
@@ -158,50 +111,22 @@ def test_peak_composition_rgb_roundtrip():
         assert all(abs(a - b) <= 2 for a, b in zip(rgb0, rgb1)), f'{rgb0} -> {rgb1}'
 
 
-def test_peak_composition_low_chroma_gray_fallback():
-    """整段成员均不可见（C < 0.02）时 rgb 兜底中性灰、名称取 gray
+# ==================== 分区构成门槛 ====================
 
-    回归：低彩图（mean_chroma 高于灰调线但全图无可见彩度成员）曾输出
-    rgb=None，UI 端 QColor.fromRgb(*None) 抛 TypeError 绘制中断。
+def _two_segment_input(n_second: int) -> tuple[np.ndarray, np.ndarray]:
+    """两段可见彩度像素，第二段占 n_second/1000"""
+    n_first = 1000 - n_second
+    C = np.full(1000, 0.1)
+    h = np.concatenate([np.full(n_first, 5.0), np.full(n_second, 35.0)])
+    return C, h
+
+
+def test_composition_drops_segment_below_area_and_weight_threshold():
+    """第二段 0.9% 低于 COMP_MIN_PCT 与可见面积门槛被丢弃，1.1% 保留
+
+    分区调色条仍使用该门槛，删除旧峰视图时须保留这一行为覆盖。
     """
-    img = np.full((64, 64, 3), (133, 128, 125), dtype=np.uint8)
-    result = e.analyze_color_distribution(img)
-    peaks = result['hue_peaks']
-    assert peaks, '低彩图仍应有峰（高于 ACHROMATIC_EPS）'
-    for peak in peaks:
-        assert peak['composition'], '低彩峰仍应有构成条目'
-        for item in peak['composition']:
-            assert item['rgb'] is not None, 'rgb 不得为 None（UI 崩溃回归）'
-            r, g, b = item['rgb']
-            assert max(r, g, b) - min(r, g, b) <= 2, '无可见成员段应为中性灰'
-            assert item['color_name']['family_id'] == 'gray', \
-                '中性兜底色不得命名为有彩色系'
-
-
-def test_peak_composition_low_chroma_fallback_is_gray():
-    """低彩蓝峰的兜底中性灰不得沿用段色相判成有彩色系"""
-    n = 3000
-    peaks = e.analyze_hue_peaks(
-        np.full(n, 0.012), np.full(n, 240.0), np.full(n, 240.0), np.full(n, 0.5))
-    item = peaks[0]['composition'][0]
-    assert item['rgb'] == (128, 128, 128)
-    assert item['color_name']['family_id'] == 'gray'
-
-
-def test_peak_composition_uses_hsb_axis():
-    """段归属传 HSB 展示轴（双轴偏移修复核心）：纯红图 OKLCH h≈29° 落
-    orange_red bin，但峰内构成必须按 hsb_h=0° 归 red 段；
-    若误传 OKLCH 的 h 将判 orange_red（红裙机理回归）"""
-    img = np.full((8, 8, 3), (255, 0, 0), dtype=np.uint8)
-    result = e.analyze_color_distribution(img)
-    peaks = result['hue_peaks']
-    assert len(peaks) == 1
-    assert peaks[0]['name'] == 'red'
-    assert peaks[0]['composition'][0]['name'] == 'red'
-
-
-def test_achromatic_image_no_peaks():
-    """全局灰调：peaks 为空，无峰内构成"""
-    img = np.full((8, 8, 3), 128, dtype=np.uint8)
-    result = e.analyze_color_distribution(img)
-    assert result['hue_peaks'] == []
+    C, h = _two_segment_input(9)
+    assert len(e.analyze_hue_composition(C, h, max_results=None)) == 1
+    C, h = _two_segment_input(11)
+    assert len(e.analyze_hue_composition(C, h, max_results=None)) == 2

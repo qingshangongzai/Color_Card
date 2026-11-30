@@ -11,7 +11,7 @@ import math
 import sys
 
 import numpy as np
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -33,7 +33,7 @@ from core.color_naming import hue_name
 from core.color_space import srgb_hsb_hue
 from ui.color_distribution_charts import (
     DominantColorsBarWidget,
-    HuePeaksWidget,
+    HueGroupsWidget,
     HueWheelWidget,
     ZoneToningBarWidget,
 )
@@ -48,8 +48,11 @@ _GRAY_COOL_MODIFIERS = ('cyan', 'blue', 'purple')
 
 # 分区固定顺序：视图与三区合计取整都按此序（并列余数也按此序分配）
 _ZONE_KEYS = ('dark', 'mid', 'bright')
-_PCT_SCALE = 10                    # 分区占比按一位小数展示，0.1% 为一个取整单位
-_PCT_UNITS = 100 * _PCT_SCALE      # 三项合计 100.0% 对应的单位数
+
+# 分析中关闭但线程尚未结束的对话框：模态 exec() 在 hide() 时立即返回，
+# 调用方局部引用随之释放；这里暂持引用到 worker 自然结束，避免 QThread
+# 在运行中被销毁。仅存放关闭挂起的实例，收尾后立即移除。
+_PENDING_DIALOGS: set[ColorDistributionDialog] = set()
 
 
 class AnalysisWorker(QThread):
@@ -128,6 +131,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
         self._img_array = img_array
         self._image_key = image_key
         self._worker: AnalysisWorker | None = None
+        self._close_pending = False
         self._stat_cards: list[StatCard] = []
 
         self.setWindowTitle(tr('color_distribution.dialog_title'))
@@ -181,17 +185,17 @@ class ColorDistributionDialog(BaseFramelessDialog):
         charts_layout.setContentsMargins(0, 0, 0, 0)
         charts_layout.setSpacing(10)
 
-        # 顶部行：原图预览 + 色轮密度图 + 色相峰列表
+        # 顶部行：原图预览 + 色轮密度图 + 色相群列表
         top_widget = QWidget()
         top_layout = QHBoxLayout(top_widget)
         top_layout.setContentsMargins(0, 0, 0, 0)
         top_layout.setSpacing(10)
         self._preview = ImagePreviewWidget()
         self._wheel_chart = HueWheelWidget()
-        self._peaks_chart = HuePeaksWidget()
+        self._groups_chart = HueGroupsWidget()
         top_layout.addWidget(self._preview, stretch=1)
         top_layout.addWidget(self._wheel_chart, stretch=1)
-        top_layout.addWidget(self._peaks_chart, stretch=1)
+        top_layout.addWidget(self._groups_chart, stretch=1)
         charts_layout.addWidget(top_widget, stretch=4)
 
         # 中部行：分区调色条 + 主色卡条
@@ -237,25 +241,46 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
         self._worker = AnalysisWorker(self._img_array, sample_step, sampling_mode)
         self._worker.analysis_complete.connect(self._on_analysis_complete)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
     def _on_analysis_complete(self, result: dict, img_array: np.ndarray,
                               sampling_mode: str) -> None:
         """分析完成回调
 
+        关闭挂起时丢弃本次结果：不写缓存、不更新界面。worker 的释放统一
+        由 finished 收尾槽负责，避免与关闭路径重复销毁。
+
         Args:
             result: 分析结果
             img_array: 图片数组
             sampling_mode: 本次分析使用的采样模式
         """
+        if self._close_pending:
+            return
         if self._image_key:
             get_color_distribution_cache().set(self._image_key, result, sampling_mode)
 
         self._display_result(result, img_array)
 
-        if self._worker:
-            self._worker.deleteLater()
-            self._worker = None
+    def _on_worker_finished(self) -> None:
+        """线程结束收尾：释放 worker；关闭挂起时在此时真正关闭（幂等）
+
+        finished 发出时线程未必已完全退出，仍在运行则延后一次再收尾；
+        重复进入时引用已清空，直接返回。
+        """
+        worker = self._worker
+        if worker is None:
+            return
+        if worker.isRunning():
+            QTimer.singleShot(0, self._on_worker_finished)
+            return
+        self._worker = None
+        worker.deleteLater()
+        _PENDING_DIALOGS.discard(self)
+        if self._close_pending:
+            self._close_pending = False
+            self.close()
 
     def _display_result(self, result: dict, img_array: np.ndarray) -> None:
         """显示分析结果"""
@@ -263,7 +288,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
         self._preview.set_image(img_array)
         self._wheel_chart.update_data(result['wheel'], self._wheel_axis_labels())
-        self._peaks_chart.update_data(self._peaks_view(result['hue_peaks']))
+        self._groups_chart.update_data(self._hue_groups_view(result['hue_groups']))
         self._zone_chart.update_data(self._zones_view(result['zones']))
         self._palette_chart.update_data(self._palette_view(result['palette']))
         self._charts_widget.show()
@@ -399,53 +424,347 @@ class ColorDistributionDialog(BaseFramelessDialog):
             return tr('color_distribution.area', pct=round(comp['area_pct']))
         return f'{comp["weight_pct"]:.0f}%'
 
-    @staticmethod
-    def _peaks_view(peaks: list[dict]) -> dict:
-        """色相峰列表视图模型（文案已翻译；条目不截断，全量注入）
+    # ==================== 色相群视图模型 ====================
 
-        峰标题按有效构成项数量分两种语义：只有单一构成时显示该构成项
-        名称与纯色块（主导色），区间和权重仍取峰级；多构成或空构成只
-        显示峰序号、峰级区间与权重，不借用某个子项的名称或代表色。
-        峰序号按传入顺序（权重降序）从 1 开始，视图层不得二次排序。
+    @staticmethod
+    def _hue_groups_view(hue_groups: dict) -> dict:
+        """色相群视图模型（文案已翻译；全部底层条目注入，不按数量截断）
+
+        `groups` 是唯一计入群数的集合；其他彩色与近中性及极暗内容作为独立
+        补充块。缺少顶层集合时返回对应空状态文案，不伪造群数。
         """
-        views = []
-        for index, p in enumerate(peaks, 1):
-            minor = tr('color_distribution.peak_minor') if p['minor'] else ''
-            range_text = ColorDistributionDialog._range_text(p['range'])
-            weight_text = f'{p["weight_pct"]:.1f}%'
-            items = []
-            for c in p['composition']:
-                items.append({
-                    'rgb': c['rgb'],
-                    'text': (f'{ColorDistributionDialog._color_name_text(c["color_name"])} '
-                             f'{ColorDistributionDialog._range_text(c["range"])} '
-                             f'{ColorDistributionDialog._weight_text(c)}'),
-                })
-            if len(p['composition']) == 1:
-                item = p['composition'][0]
-                title = tr('color_distribution.peak_title_single', index=index,
-                           range=range_text, weight=weight_text, minor=minor,
-                           name=ColorDistributionDialog._color_name_text(item['color_name']))
-                swatch_rgb = item['rgb']
-            else:
-                title = tr('color_distribution.peak_title_multi', index=index,
-                           range=range_text, weight=weight_text, minor=minor)
-                swatch_rgb = None
-            views.append({
-                'title_text': title,
-                'show_swatch': swatch_rgb is not None,
-                'swatch_rgb': swatch_rgb,
-                'items': items,
-            })
-        return {'peaks': views, 'empty_text': tr('color_distribution.peaks_empty')}
+        groups = hue_groups['groups']
+        other = hue_groups['other_colored']
+        neutral = hue_groups['neutral_and_dark']
+        raws = [group['area_pct'] for group in groups]
+        raws += [entry['area_pct'] for entry in (other, neutral) if entry]
+        texts = ColorDistributionDialog._area_texts(raws)
+        state = {'chroma_none_shown': False}
+        blocks = []
+        for index, group in enumerate(groups, 1):
+            blocks.append(ColorDistributionDialog._group_block(
+                group, index, texts[index - 1], state))
+        offset = len(groups)
+        if other is not None:
+            blocks.append(ColorDistributionDialog._other_block(
+                other, texts[offset], state))
+            offset += 1
+        if neutral is not None:
+            blocks.append(ColorDistributionDialog._neutral_block(
+                neutral, texts[offset], state))
+        return {
+            'header': ColorDistributionDialog._hue_groups_header(groups, other),
+            'blocks': blocks,
+            'labels': {
+                'detail': tr('color_distribution.hue_group_detail'),
+                'collapse': tr('color_distribution.hue_group_collapse'),
+                'expand_remaining': tr(
+                    'color_distribution.hue_group_expand_remaining'),
+            },
+        }
+
+    @staticmethod
+    def _hue_groups_header(groups: list[dict], other: dict | None) -> dict:
+        """区域标题与群数摘要：群数只计独立色相群，其他彩色不计数"""
+        if groups:
+            count_text = tr('color_distribution.hue_group_count', n=len(groups))
+        elif other is not None:
+            count_text = tr('color_distribution.hue_group_count_zero_direction')
+        else:
+            count_text = tr('color_distribution.hue_group_count_zero_neutral')
+        return {
+            'title': tr('color_distribution.hue_groups_title'),
+            'estimate_tag': tr('color_distribution.hue_group_estimate_tag'),
+            'count_text': count_text,
+            'estimate_note': tr('color_distribution.hue_group_estimate_note'),
+        }
+
+    @staticmethod
+    def _group_block(group: dict, index: int, area_text: str,
+                     state: dict) -> dict:
+        """独立群块：主方向、集中范围、总覆盖段数与详细口径"""
+        concentrated = ColorDistributionDialog._range_text(
+            (group['concentrated_range']['start'],
+             group['concentrated_range']['end']))
+        details = [
+            ColorDistributionDialog._area_detail(group['area_pct']),
+            ColorDistributionDialog._detail_text(
+                'hue_group_detail_coverage',
+                ColorDistributionDialog._ranges_text(group['coverage_ranges'])),
+            ColorDistributionDialog._detail_text(
+                'hue_group_detail_concentrated', concentrated),
+            ColorDistributionDialog._detail_text(
+                'hue_group_detail_chroma',
+                ColorDistributionDialog._chroma_value(group['chroma_pct'], state)),
+            ColorDistributionDialog._detail_text(
+                'hue_group_detail_retention',
+                tr(f'color_distribution.hue_group_retention_'
+                   f'{group["retention_reason"]}')),
+            ColorDistributionDialog._detail_text(
+                'hue_group_detail_method',
+                tr('color_distribution.hue_group_method_text')),
+        ]
+        return {
+            'kind': 'group',
+            'title': tr('color_distribution.hue_group_title', index=index,
+                        direction=tr(f'color_wheel.hue_'
+                                     f'{group["direction_name"]}')),
+            'summary': tr(
+                'color_distribution.hue_group_summary', range=concentrated,
+                segments=len(group['coverage_ranges']), area=area_text),
+            'badge': (tr('color_distribution.hue_group_chroma_only')
+                      if group['retention_reason'] == 'chroma' else ''),
+            'details': details,
+            'sections': [ColorDistributionDialog._composition_section(
+                group['composition'], state)],
+        }
+
+    @staticmethod
+    def _other_block(other: dict, area_text: str, state: dict) -> dict:
+        """其他彩色块：不输出父级方向或范围，展开后给方向段与构成"""
+        return {
+            'kind': 'other',
+            'title': tr('color_distribution.hue_group_other_title'),
+            'summary': tr('color_distribution.hue_group_other_summary',
+                          area=area_text),
+            'badge': '',
+            'details': [ColorDistributionDialog._area_detail(other['area_pct']),
+                        ColorDistributionDialog._detail_text(
+                            'hue_group_detail_chroma',
+                            ColorDistributionDialog._chroma_value(
+                                other['chroma_pct'], state))],
+            'sections': [
+                ColorDistributionDialog._composition_section(
+                    other['composition'], state),
+                ColorDistributionDialog._segment_section(
+                    other['segments'], state),
+            ],
+        }
+
+    @staticmethod
+    def _neutral_block(neutral: dict, area_text: str, state: dict) -> dict:
+        """近中性及极暗内容块：五个固定明度组，不经过模型命名"""
+        return {
+            'kind': 'neutral',
+            'title': tr('color_distribution.hue_group_neutral_title'),
+            'summary': tr('color_distribution.hue_group_neutral_summary',
+                          area=area_text),
+            'badge': '',
+            'details': [ColorDistributionDialog._area_detail(
+                            neutral['area_pct']),
+                        ColorDistributionDialog._detail_text(
+                            'hue_group_detail_chroma',
+                            ColorDistributionDialog._chroma_value(
+                                neutral['chroma_pct'], state))],
+            'sections': [ColorDistributionDialog._composition_section(
+                neutral['composition'], state,
+                title_key='hue_group_neutral_composition_title',
+                note_key='hue_group_neutral_composition_note')],
+        }
+
+    @staticmethod
+    def _composition_section(composition: list[dict], state: dict,
+                             title_key: str = 'hue_group_composition_title',
+                             note_key: str = 'hue_group_composition_note') -> dict:
+        """构成小节：面积整数同层合计 100%，chroma 只在详情
+
+        Args:
+            composition: 引擎构成条目（含合并后的其他条目）
+            state: 本次视图的彩度说明首次出现状态
+            title_key: 小节标题词条名（固定格命名或固定明度组）
+            note_key: 小节说明词条名
+        """
+        texts = ColorDistributionDialog._area_texts(
+            [item['area_pct'] for item in composition])
+        return {
+            'title': tr(f'color_distribution.{title_key}'),
+            'note': tr(f'color_distribution.{note_key}'),
+            'items': [ColorDistributionDialog._composition_item(item, text, state)
+                      for item, text in zip(composition, texts)],
+            'collapsed': False,
+        }
+
+    @staticmethod
+    def _composition_item(item: dict, area_text: str, state: dict) -> dict:
+        """构成条目：色块与名称同源，高彩小面积标记，详情给彩度与保留依据"""
+        if item['kind'] == 'other':
+            return {
+                'text': tr('color_distribution.hue_group_item_line',
+                           name=tr('color_distribution.hue_group_composition_other'),
+                           area=area_text),
+                'rgb': None,
+                'badge': '',
+                'details': [
+                    ColorDistributionDialog._area_detail(item['area_pct']),
+                    ColorDistributionDialog._detail_text(
+                        'hue_group_detail_chroma',
+                        ColorDistributionDialog._chroma_value(
+                            item['chroma_pct'], state)),
+                ],
+                'children': [ColorDistributionDialog._merged_item(child)
+                             for child in item['details']],
+            }
+        details = [ColorDistributionDialog._area_detail(item['area_pct']),
+                   ColorDistributionDialog._detail_text(
+                       'hue_group_detail_chroma',
+                       ColorDistributionDialog._chroma_value(
+                           item['chroma_pct'], state))]
+        if item['retention_reason']:
+            details.append(ColorDistributionDialog._detail_text(
+                'hue_group_detail_retention',
+                tr(f'color_distribution.hue_group_retention_'
+                   f'{item["retention_reason"]}')))
+        return {
+            'text': tr('color_distribution.hue_group_item_line',
+                       name=ColorDistributionDialog._composition_name(item),
+                       area=area_text),
+            'rgb': item['rgb'],
+            'badge': (tr('color_distribution.hue_group_chroma_only')
+                      if item['retention_reason'] == 'chroma' else ''),
+            'details': details,
+            'children': [],
+        }
+
+    @staticmethod
+    def _merged_item(item: dict) -> dict:
+        """被合并类别明细：详情口径保留一位小数，无进一步展开"""
+        return {
+            'text': tr('color_distribution.hue_group_item_line',
+                       name=ColorDistributionDialog._composition_name(item),
+                       area=f'{item["area_pct"]:.1f}%'),
+            'rgb': item['rgb'],
+            'badge': '',
+            'details': [],
+            'children': [],
+        }
+
+    @staticmethod
+    def _composition_name(item: dict) -> str:
+        """构成条目名称：固定格模型色名或固定明度组词条"""
+        if item['color_name'] is not None:
+            return ColorDistributionDialog._color_name_text(item['color_name'])
+        return tr(f'color_distribution.hue_group_{item["neutral_L_id"]}')
+
+    @staticmethod
+    def _segment_section(segments: list[dict], state: dict) -> dict:
+        """其他彩色的 OKLCH 邻接方向段小节（默认收起，随块展开）"""
+        return {
+            'title': tr('color_distribution.hue_group_segments_title'),
+            'note': '',
+            'items': [ColorDistributionDialog._segment_item(segment, state)
+                      for segment in segments],
+            'collapsed': True,
+        }
+
+    @staticmethod
+    def _segment_item(segment: dict, state: dict) -> dict:
+        """方向段：段内平均方向（分散时明示）、多段范围与彩度"""
+        if segment['direction_name'] is None:
+            direction = tr('color_distribution.hue_group_direction_scattered')
+        else:
+            direction = tr(
+                'color_distribution.hue_group_segment_direction',
+                hue=tr(f'color_wheel.hue_{segment["direction_name"]}'))
+        return {
+            'text': tr('color_distribution.hue_group_item_line', name=direction,
+                       area=f'{segment["area_pct"]:.1f}%'),
+            'rgb': None,
+            'badge': '',
+            'details': [
+                ColorDistributionDialog._detail_text(
+                    'hue_group_detail_coverage',
+                    ColorDistributionDialog._ranges_text(
+                        segment['coverage_ranges'])),
+                ColorDistributionDialog._detail_text(
+                    'hue_group_detail_chroma',
+                    ColorDistributionDialog._chroma_value(
+                        segment['chroma_pct'], state)),
+            ],
+            'children': [],
+        }
+
+    @staticmethod
+    def _detail_text(label_key: str, value: str) -> str:
+        """详情行文案：标签与数值由词条模板拼装，避免 Python 硬拼语序"""
+        return tr('color_distribution.hue_group_detail_line',
+                  label=tr(f'color_distribution.{label_key}'), value=value)
+
+    @staticmethod
+    def _area_detail(area_pct: float) -> str:
+        """详情面积：保留一位小数，与摘要整数取整互为核对"""
+        return ColorDistributionDialog._detail_text(
+            'hue_group_detail_area', f'{area_pct:.1f}%')
+
+    @staticmethod
+    def _ranges_text(ranges: list[dict]) -> str:
+        """多段覆盖范围：每段实际起止角，跨零段附标记"""
+        if not ranges:
+            return tr('color_distribution.hue_group_chroma_none')
+        separator = tr('color_distribution.hue_group_range_separator')
+        parts = []
+        for item in ranges:
+            text = f'{item["start"]:.0f}°~{item["end"] % 360:.0f}°'
+            if item['wraps']:
+                text += tr('color_distribution.hue_group_range_wraps')
+            parts.append(text)
+        return separator.join(parts)
+
+    @staticmethod
+    def _chroma_value(chroma_pct: float | None, state: dict) -> str:
+        """彩度贡献：零分母显示 —，首次出现附总彩度为零说明"""
+        if chroma_pct is not None:
+            return f'{chroma_pct:.1f}%'
+        key = ('color_distribution.hue_group_chroma_none_first'
+               if not state['chroma_none_shown']
+               else 'color_distribution.hue_group_chroma_none')
+        state['chroma_none_shown'] = True
+        return tr(key)
+
+    @staticmethod
+    def _area_texts(values: list[float]) -> list[str]:
+        """同层面积取整到整数：小比例非零保留项显示 <1%，合计恒为 100%"""
+        rounded = ColorDistributionDialog._largest_remainder(values, 0)
+        return [ColorDistributionDialog._area_text(raw, unit)
+                for raw, unit in zip(values, rounded)]
+
+    @staticmethod
+    def _area_text(raw: float, rounded: float) -> str:
+        """单个面积文案：0<原始值<1 且取整为 0 时输出 <1%"""
+        if 0.0 < raw < 1.0 and rounded == 0:
+            return tr('color_distribution.hue_group_less_than_one')
+        return f'{rounded:.0f}%'
+
+    @staticmethod
+    def _largest_remainder(values: list[float], decimals: int) -> list[float]:
+        """最大余数法：把同层合计 100 的原始百分比取整到指定小数位
+
+        先按精度向下取整，缺额按小数余数降序逐个补一；余数并列时按输入
+        顺序，调用方据此固定同层并列决胜顺序。
+
+        Args:
+            values: 同层原始面积百分比（非负，合计 100）
+            decimals: 保留小数位（0 或 1）
+
+        Returns:
+            list[float]: 与输入等长的取整结果，合计恰为 100
+        """
+        scale = 10 ** decimals
+        units = [math.floor(value * scale) for value in values]
+        missing = 100 * scale - sum(units)
+        order = sorted(range(len(values)),
+                       key=lambda i: (values[i] * scale - units[i], -i),
+                       reverse=True)
+        for i in range(missing):
+            units[order[i % len(order)]] += 1
+        return [unit / scale for unit in units]
 
     @staticmethod
     def _rounded_zone_shares(zones: dict) -> dict[str, str] | None:
         """三项分区硬占比按 0.1% 取整并保持合计 100.0%
 
-        最大余数法：先对 `v * 10` 向下取整，缺额按小数部分从大到小逐个补 1，
-        并列时按暗→中→亮；全零不分配余数（否则会被补成三个 0.1%）。
-        任一项缺失或为 None 时返回 None，由视图让三区统一显示空值，不做部分补数。
+        输入顺序固定暗→中→亮，并列余数按此序分配；全零不分配余数（否则
+        会被补成三个 0.1%）。任一项缺失或为 None 时返回 None，由视图让
+        三区统一显示空值，不做部分补数。
 
         Args:
             zones: 分区结果字典，读各区的 luminance_pct
@@ -458,17 +777,8 @@ class ColorDistributionDialog(BaseFramelessDialog):
             return None
         if not any(raw):
             return {key: '0.0%' for key in _ZONE_KEYS}
-
-        units = [math.floor(value * _PCT_SCALE) for value in raw]
-        missing = _PCT_UNITS - sum(units)
-        # 并列按暗→中→亮：小数部分相同时下标小者优先（-i 参与降序排序）
-        order = sorted(range(len(_ZONE_KEYS)),
-                       key=lambda i: (raw[i] * _PCT_SCALE - units[i], -i),
-                       reverse=True)
-        for i in range(missing):
-            units[order[i % len(order)]] += 1
-        return {key: f'{units[i] / _PCT_SCALE:.1f}%'
-                for i, key in enumerate(_ZONE_KEYS)}
+        rounded = ColorDistributionDialog._largest_remainder(raw, 1)
+        return {key: f'{rounded[i]:.1f}%' for i, key in enumerate(_ZONE_KEYS)}
 
     @staticmethod
     def _zones_view(zones: dict) -> list[dict]:
@@ -584,7 +894,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
         """主题变化回调"""
         self._update_styles()
         self._wheel_chart.update_theme()
-        self._peaks_chart.update_theme()
+        self._groups_chart.update_theme()
         self._zone_chart.update_theme()
         self._palette_chart.update_theme()
         for card in self._stat_cards:
@@ -595,9 +905,20 @@ class ColorDistributionDialog(BaseFramelessDialog):
         super()._update_styles()
 
     def closeEvent(self, event) -> None:
-        """关闭事件"""
-        if self._worker and self._worker.isRunning():
-            self._worker.stop()
-            self._worker.quit()
-            self._worker.wait(1000)
+        """关闭事件：分析中先隐藏窗口，线程自然结束后再真正关闭
+
+        不调用 quit()/wait() 阻塞 UI，也不强杀线程；分析完成信号在此断开，
+        配合 _close_pending 保证关闭后不再回传结果或写缓存。重复关闭时
+        直接再次隐藏并忽略，收尾由 finished 收尾槽幂等完成。
+        """
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            if not self._close_pending:
+                worker.stop()
+                worker.analysis_complete.disconnect(self._on_analysis_complete)
+                self._close_pending = True
+            _PENDING_DIALOGS.add(self)
+            self.hide()
+            event.ignore()
+            return
         super().closeEvent(event)

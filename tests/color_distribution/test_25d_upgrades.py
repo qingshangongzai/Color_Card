@@ -97,6 +97,27 @@ def test_cache_key_includes_naming_model_version(monkeypatch):
     assert cache.get('img', 'fast') is None
 
 
+# 与 core.color_distribution._hue_group_token() 同源：新增口径常量须同步此表
+_HUE_GROUP_TOKEN_CONSTANTS = (
+    'HUE_GROUP_ALGORITHM_VERSION', 'HUE_GROUP_SAMPLE_SEED',
+    'HUE_GROUP_SAMPLE_LONG_EDGE', 'HUE_BINS', 'HUE_SMOOTH_SIGMA',
+    'HUE_GROUP_NEUTRAL_CHROMA', 'HUE_GROUP_DARK_L', 'HUE_GROUP_MAX_DISTANCE',
+    'HUE_GROUP_GRID_STEP', 'HUE_GROUP_MIN_AREA_PCT', 'HUE_GROUP_MIN_CHROMA_PCT',
+    'HUE_GROUP_DIRECTION_MIN_RESULTANT', 'HUE_GROUP_NEUTRAL_L_GROUPS',
+)
+
+
+def test_cache_key_covers_every_hue_group_constant(monkeypatch):
+    """色相群口径常量逐项参与缓存键：任一变化后旧结果不命中"""
+    assert len(e._hue_group_token()) == len(_HUE_GROUP_TOKEN_CONSTANTS)
+    for name in _HUE_GROUP_TOKEN_CONSTANTS:
+        cache = e.ColorDistributionCache(max_size=2)
+        cache.set('img', {'marker': name}, 'fast')
+        with monkeypatch.context() as patch:
+            patch.setattr(e, name, getattr(e, name) + 1)
+            assert cache.get('img', 'fast') is None, name
+
+
 # ==================== 8.6 近中性分区冷暖混合 ====================
 
 def test_neutral_zone_mix_bidirectional():
@@ -214,16 +235,6 @@ def test_composition_color_name_none_without_rgb():
         np.full(n, 0.10), np.full(n, 30.0), None, np.full(n, 0.40))
     assert comp and comp[0]['rgb'] is None
     assert comp[0]['color_name'] is None
-
-
-def test_peak_composition_color_name_same_source():
-    """峰内构成名称与绘制 RGB 同源"""
-    n = 3000
-    peaks = e.analyze_hue_peaks(
-        np.full(n, 0.09), np.full(n, 29.0), np.full(n, 0.0), np.full(n, 0.34))
-    assert peaks
-    for item in peaks[0]['composition']:
-        assert item['color_name'] == naming.classify_color_name(item['rgb'])
 
 
 # ==================== 8.7 冷暖五档阈值（校准后冻结） ====================

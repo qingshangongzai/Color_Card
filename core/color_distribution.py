@@ -79,14 +79,9 @@ ZONE_NEUTRAL_CHROMA = 0.02        # 低于此加权彩度视为无染色
 ZONE_MIN_R = 0.4                  # 环形合矢量长度低于此视为色相分散
 ZONE_MIN_PCT = 2.0                # 分区占比低于此标"内容极少"
 
-# 色相峰检测
+# 色相直方图与找峰（色相群与配色结构共用）
 HUE_BINS = 72                     # 色相直方图 bin 数（每 bin 5°）
 HUE_SMOOTH_SIGMA = 10.0           # 环形高斯平滑标准差（度）
-HUE_PEAK_MIN_RATIO = 0.20         # 主峰高度下限（相对最高峰），参与和谐判定
-HUE_PEAK_MINOR_RATIO = 0.05       # 次峰高度下限（相对最高峰），仅列入构成展示
-HUE_PEAK_MINOR_MIN_PCT = 3.0      # 次峰权重占比下限（%），低于此值丢弃
-HUE_PEAK_MERGE_DIST = 30.0        # 相距小于此的峰合并（度）
-HUE_PEAK_MAX = 3                  # 最多输出峰数
 
 # 色相群（固定种子分层抽样 + 固定格命名估算；口径版本整体冻结）
 HUE_GROUP_SAMPLE_LONG_EDGE = 1024        # 分层抽样长边预算（原像素坐标网格）
@@ -465,132 +460,6 @@ def _zone_result(key: str, hue_hsb: float, R: float, chroma: float,
     }
 
 
-def analyze_hue_peaks(C: np.ndarray, h: np.ndarray, hsb_h: np.ndarray,
-                      L: np.ndarray | None = None) -> list[dict]:
-    """色相峰检测：加权直方图 + 环形平滑 + 找峰
-
-    找峰与和谐判定在 OKLCH 轴（感知均匀）；对外展示的角度/色名取
-    归属像素的 HSB 加权环形均值（与主项目色环及拾色器一致）。
-    高度 >= 最高峰 20% 的为主峰（参与和谐判定）；5%~20% 之间且权重占比
-    >= 3% 的为次峰（minor=True，仅展示色彩构成）。
-    每峰附带 composition 字段：峰成员按 HSB 12 段展开的色名构成
-    （段归属传 HSB 展示轴，修复双轴偏移；代表 L/C 按 chroma 权重，
-    不按 COMP_MAX 截断）——只为最终保留的峰计算。
-    """
-    bin_width = 360.0 / HUE_BINS
-    idx = np.clip((h / bin_width).astype(int), 0, HUE_BINS - 1)
-    hist = np.bincount(idx, weights=C, minlength=HUE_BINS).astype(np.float64)
-
-    smoothed = _circular_gaussian_smooth(hist, HUE_SMOOTH_SIGMA / bin_width)
-    total_weight = float(smoothed.sum())
-    if total_weight <= 0:
-        return []
-
-    peaks = _find_circular_peaks(smoothed)
-    if not peaks:
-        return []
-
-    max_height = max(smoothed[i] for i in peaks)
-    peaks = [i for i in peaks if smoothed[i] >= max_height * HUE_PEAK_MINOR_RATIO]
-    peaks = _merge_close_peaks(peaks, smoothed, bin_width)
-
-    pixel = (C, hsb_h, idx)
-    results = _peak_results(smoothed, peaks, bin_width, max_height, total_weight, pixel)
-    # 权重占比不足的次峰丢弃后重新归属，保证各峰占比合计 100%
-    kept = [r for r in results
-            if not r['minor'] or r['weight_pct'] >= HUE_PEAK_MINOR_MIN_PCT]
-    if len(kept) < len(results):
-        results = _peak_results(smoothed, [r['_bin'] for r in kept],
-                                bin_width, max_height, total_weight, pixel)
-
-    # 归属区间沿用重归属后的峰集合（与峰权重口径一致），
-    # composition 只给最终保留的峰计算，避免无谓的 12 段统计开销
-    final_bins = [r['_bin'] for r in results]
-    results.sort(key=lambda r: r['weight_pct'], reverse=True)
-    results = results[:HUE_PEAK_MAX]
-    _attach_peak_compositions(results, final_bins, smoothed, bin_width,
-                              (C, h, hsb_h, idx, L))
-    for r in results:
-        del r['_bin']
-    return results
-
-
-def _bin_assignment(smoothed: np.ndarray, bins: list[int], bin_width: float
-                    ) -> tuple[np.ndarray, list[float]]:
-    """各 bin 归属色相最近的峰，返回 (每 bin 的峰下标, 每峰权重和)"""
-    peak_hues = np.array([i * bin_width + bin_width / 2 for i in bins])
-    bin_centers = np.arange(len(smoothed)) * bin_width + bin_width / 2
-    assign = np.array([
-        int(np.argmin([circular_diff(bc, ph) for ph in peak_hues]))
-        for bc in bin_centers
-    ])
-    weights = [float(smoothed[assign == pi].sum()) for pi in range(len(bins))]
-    return assign, weights
-
-
-def _attach_peak_compositions(results: list[dict], bins: list[int],
-                              smoothed: np.ndarray, bin_width: float,
-                              pixel: tuple[np.ndarray, np.ndarray, np.ndarray,
-                                           np.ndarray, np.ndarray | None]
-                              ) -> None:
-    """为最终保留的峰附加 composition 字段（results 与 bins 均非空）
-
-    bins 为重归属后的完整峰 bin 集合，决定各 bin 的归属区间（与峰权
-    重口径一致）；只为 results 中的峰做 12 段统计，被丢弃/截断的峰不
-    承担这部分开销。段归属传 HSB 展示轴、代表 L/C 用 chroma 权重、
-    不按 COMP_MAX 截断。
-    """
-    C, h_ok, hsb_h, idx, L = pixel
-    assign, _ = _bin_assignment(smoothed, bins, bin_width)
-    for r in results:
-        pmask = assign[idx] == bins.index(r['_bin'])
-        r['composition'] = analyze_hue_composition(
-            C[pmask], hsb_h[pmask], None,
-            L[pmask] if L is not None else None, h_ok[pmask],
-            max_results=None, rep_weight='chroma')
-
-
-def _peak_results(smoothed: np.ndarray, peaks: list[int], bin_width: float,
-                  max_height: float, total_weight: float,
-                  pixel: tuple[np.ndarray, np.ndarray, np.ndarray]) -> list[dict]:
-    """按 bin 归属最近峰计算各峰权重占比，展示角/区间取归属像素的 HSB 统计
-
-    composition 不在此计算：峰集合可能被重归属/截断，由
-    _attach_peak_compositions 在最终峰集合上附加。
-    """
-    C, hsb_h, idx = pixel
-    assign, weights = _bin_assignment(smoothed, peaks, bin_width)
-
-    results: list[dict] = []
-    for pi, bin_i in enumerate(peaks):
-        weight = weights[pi]
-        hue_ok = float(bin_i * bin_width + bin_width / 2)
-
-        pmask = assign[idx] == pi
-        w = C[pmask]
-        hh = hsb_h[pmask]
-        if w.sum() > 0:
-            disp_hue, _ = circular_stats(hh, w)
-            # 环形展开到均值±180° 后取加权 P10~P90 作为展示区间
-            rel = (hh - disp_hue + 180.0) % 360.0 - 180.0
-            q10, q90 = _weighted_quantile(rel, w, (0.10, 0.90))
-            rng = ((disp_hue + q10) % 360.0, disp_hue + q90)
-        else:
-            disp_hue = hue_ok
-            rng = (hue_ok, hue_ok)
-
-        results.append({
-            'hue': disp_hue,                 # 对外展示：HSB 角
-            'hue_ok': hue_ok,                # 内部：OKLCH 角（和谐判定用）
-            'name': hue_name(disp_hue),
-            'weight_pct': weight / total_weight * 100.0,
-            'range': rng,
-            'minor': bool(smoothed[bin_i] < max_height * HUE_PEAK_MIN_RATIO),
-            '_bin': bin_i,
-        })
-    return results
-
-
 def _circular_gaussian_smooth(hist: np.ndarray, sigma_bins: float) -> np.ndarray:
     """首尾相接的环形高斯平滑"""
     radius = max(1, math.ceil(sigma_bins * 3))
@@ -616,20 +485,6 @@ def _find_circular_peaks(arr: np.ndarray) -> list[int]:
     return peaks
 
 
-def _merge_close_peaks(peaks: list[int], arr: np.ndarray, bin_width: float) -> list[int]:
-    """相距小于 HUE_PEAK_MERGE_DIST 的峰合并，保留更高的"""
-    if not peaks:
-        return []
-    peaks = sorted(peaks, key=lambda i: arr[i], reverse=True)
-    kept: list[int] = []
-    for p in peaks:
-        ph = p * bin_width + bin_width / 2
-        if all(circular_diff(ph, k * bin_width + bin_width / 2) >= HUE_PEAK_MERGE_DIST
-               for k in kept):
-            kept.append(p)
-    return kept
-
-
 def _rep_rgb(rep_l: float, rep_c: float, rep_h_ok: float) -> tuple[int, int, int]:
     """段代表 OKLCH → sRGB 0~255 三元组（超界由 oklab_to_srgb_float 裁剪）"""
     a = rep_c * math.cos(math.radians(rep_h_ok))
@@ -645,7 +500,7 @@ def _segment_rep(C: np.ndarray, L: np.ndarray | None, h_ok: np.ndarray | None,
     """段代表彩度/真实代表色（与感知色名同权重口径、同源合成）
 
     rep_sel 为参与代表值计算的成员掩码（'chroma' 口径限定可见彩度成员），
-    rep_w 为对应权重。rep_w_sum=0（如峰内整段均为不可见低彩成员）时
+    rep_w 为对应权重。rep_w_sum=0（如分区内整段均为不可见低彩成员）时
     L/C 走灰族回退 (0.6, 0.0)、rgb 输出对应中性灰——保证 UI 端恒有有效
     色值且名称与色块一致。h_ok=None 时 rgb 为 None（仅供不关心代表色的
     直调方）。
@@ -701,11 +556,11 @@ def analyze_hue_composition(C: np.ndarray, h: np.ndarray,
         h_ok: 逐像素 OKLCH 色相（度），段真实代表色合成用；None 时
             条目不携带 rgb。
         max_results: 返回条目上限，None 不截断；默认 COMP_MAX 为分区调色
-            条固定 4 槽 UI 沿革，峰内构成等列表式展示传 None（控噪由
-            COMP_MIN_PCT / COMP_MIN_AREA_PCT 门槛承担）。
+            条固定 4 槽 UI 沿革（控噪由 COMP_MIN_PCT / COMP_MIN_AREA_PCT
+            门槛承担）。
         rep_weight: 段代表 L/C 的权重口径，'area' 按面积权重（与分区构成
-            一致），'chroma' 按 C*area_w 权重（与 chroma 加权归属同源，
-            防止高彩成员被峰内大量低彩像素稀释判成灰族）；两者同口径切换。
+            一致），'chroma' 按 C*area_w 权重（防止高彩成员被分区内大量
+            低彩像素稀释判成灰族）；两者同口径切换。
             'chroma' 口径的代表值只在可见彩度成员（C >= COMP_VISIBLE_CHROMA）
             上计算——不可见像素（近白高光/深黑阴影）的 HSB 色相无感知意义，
             且面积口径本就不计它们。
@@ -1580,14 +1435,9 @@ def analyze_lab(lab: np.ndarray) -> dict:
     mean_chroma = float(C.mean())
 
     # 全局灰调边界分支：整图彩度趋近 0 时视为黑白/灰调，
-    # 色相无意义，色相峰与冷暖统一置空/中性，保证所有色相输出为空
-    achromatic = mean_chroma < ACHROMATIC_EPS
-    if achromatic:
-        peaks: list[dict] = []
-        warmth = {'value': 0.0, 'label_key': 'warmth_neutral'}
-    else:
-        peaks = analyze_hue_peaks(C, h, hsb_h, L)
-        warmth = analyze_warmth(C, h)
+    # 色相无意义，冷暖统一置中性（配色结构另有同名判定）
+    warmth = ({'value': 0.0, 'label_key': 'warmth_neutral'}
+              if mean_chroma < ACHROMATIC_EPS else analyze_warmth(C, h))
 
     harmony_key, harmony_fit = analyze_harmony_fit(C, h, mean_chroma)
 
@@ -1604,7 +1454,6 @@ def analyze_lab(lab: np.ndarray) -> dict:
     return {
         'cast': analyze_cast(a, b, C, L),
         'zones': analyze_zones(L, C, h, hsb_h),
-        'hue_peaks': peaks,
         'harmony': harmony_key,
         'harmony_fit': harmony_fit,
         'palette': analyze_palette(lab),
@@ -1628,9 +1477,11 @@ def analyze_color_distribution(
     Returns:
         结果字典，另附可视化字段：
         wheel（72 角度 × 24 半径的 chroma 直方图，色轮密度图用）、
-        image_size（原始宽高 (w, h)）。zones[*]['luminance_pct'] 为 Rec.709 明度
-        硬分区占比（三区合计 100），与明度分析同图同步长结果一致；其余分区字段
-        仍来自降采样后的 1024 数组。整个 dict 可直接进缓存，命中零计算。
+        hue_groups（按原图像素分层抽样得到的色相群、其他彩色与近中性及极暗
+        内容完整分解）、image_size（原始宽高 (w, h)）。zones[*]['luminance_pct']
+        为 Rec.709 明度硬分区占比（三区合计 100），与明度分析同图同步长结果
+        一致；其余分区字段仍来自降采样后的 1024 数组。整个 dict 可直接进缓存，
+        命中零计算。
     """
     h0, w0 = img_array.shape[:2]
     if sample_step is None:
@@ -1640,6 +1491,8 @@ def analyze_color_distribution(
     hard = luminance_zone_pcts(
         calculate_luminance_from_array(img_array[::sample_step, ::sample_step]))
 
+    # 色相群必须从原像素抽样：双线性缩图会把细密纹理混成原图不存在的颜色
+    hue_groups = analyze_hue_groups(img_array)
     if max(h0, w0) > MAX_DIM:
         # 长边降采样到 MAX_DIM（BILINEAR），统计结果几乎无差别
         scale = MAX_DIM / max(h0, w0)
@@ -1651,18 +1504,42 @@ def analyze_color_distribution(
     result = analyze_lab(srgb_to_oklab(img_array.reshape(-1, 3)))
     for key in ('dark', 'mid', 'bright'):
         result['zones'][key]['luminance_pct'] = hard[key]
+    result['hue_groups'] = hue_groups
     result['image_size'] = (w0, h0)
     return result
 
 
 # ==================== 结果缓存 ====================
 
+def _hue_group_token() -> tuple:
+    """色相群口径标识：任一常量变化都会换键，旧结果不再命中
+
+    每次取键时读取当前常量，便于测试逐项替换后验证隔离。
+    """
+    return (
+        HUE_GROUP_ALGORITHM_VERSION,
+        HUE_GROUP_SAMPLE_SEED,
+        HUE_GROUP_SAMPLE_LONG_EDGE,
+        HUE_BINS,
+        HUE_SMOOTH_SIGMA,
+        HUE_GROUP_NEUTRAL_CHROMA,
+        HUE_GROUP_DARK_L,
+        HUE_GROUP_MAX_DISTANCE,
+        HUE_GROUP_GRID_STEP,
+        HUE_GROUP_MIN_AREA_PCT,
+        HUE_GROUP_MIN_CHROMA_PCT,
+        HUE_GROUP_DIRECTION_MIN_RESULTANT,
+        HUE_GROUP_NEUTRAL_L_GROUPS,
+    )
+
+
 class ColorDistributionCache(BaseCache):
     """色彩分布分析缓存管理器
 
     使用LRU策略管理分析结果缓存，避免重复计算同一张图片的色彩分布。
 
-    缓存键格式: (image_fingerprint, naming_model_version, sampling_mode)
+    缓存键格式: (image_fingerprint, naming_model_version, sampling_mode,
+    hue_group_token)
     """
 
     def __init__(self, max_size: int = 20):
@@ -1698,7 +1575,7 @@ class ColorDistributionCache(BaseCache):
         self._set_to_cache(key, result)
 
     def _get_key(self, image_key: str, sampling_mode: str) -> tuple:
-        """生成缓存键（含色名模型版本与采样模式，任一变化即不命中）
+        """生成缓存键（含色名模型版本、采样模式与色相群口径，任一变化即不命中）
 
         Args:
             image_key: 图片指纹键
@@ -1707,7 +1584,8 @@ class ColorDistributionCache(BaseCache):
         Returns:
             tuple: 缓存键元组
         """
-        return (image_key, get_naming_model_version(), sampling_mode)
+        return (image_key, get_naming_model_version(), sampling_mode,
+                _hue_group_token())
 
 
 # 全局缓存实例

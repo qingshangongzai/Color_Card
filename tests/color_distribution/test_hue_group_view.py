@@ -1,0 +1,441 @@
+"""色相群视图模型：面积取整与合计、空状态、详情内容与六语言
+
+不构造对话框：`_hue_groups_view` 是静态方法，只依赖 hue_groups 字典与词条。
+引擎真值用合成图构造；特殊分支（多段覆盖、零分母、高彩小面积类别）用手工
+字典精确构造，避免依赖真实图片与数值 golden。
+"""
+
+import colorsys
+import re
+
+import numpy as np
+import pytest
+
+import ui.color_distribution_charts  # noqa: F401  先加载 ui 子模块，绕开 ui/dialogs 包初始化互引
+from core import color_distribution as e
+from core.color_naming import classify_color_name
+from dialogs.color_distribution_dialog import ColorDistributionDialog
+from utils import get_locale_manager, tr
+
+LOCALES = ('EN_US', 'FR_FR', 'HY_FT', 'HY_JT', 'JA_JP', 'RU_RU')
+
+
+@pytest.fixture(autouse=True)
+def _load_locale():
+    """加载简体中文词条，测试结束后恢复原语言，避免污染其他测试"""
+    manager = get_locale_manager()
+    previous = manager.get_current_language()
+    manager.load_language('HY_JT')
+    yield
+    manager.load_language(previous)
+
+
+# ==================== 合成图与手工视图字典 ====================
+
+def _blocks(view: dict, kind: str) -> list[dict]:
+    return [block for block in view['blocks'] if block['kind'] == kind]
+
+
+def _area_of(text: str) -> int:
+    """取文案中的整数面积；<1% 按 0 个单位计"""
+    if '<1%' in text:
+        return 0
+    return int(re.search(r'(\d+)%', text).group(1))
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
+
+
+def _range(start: float, end: float, wraps: bool = False) -> dict:
+    return {'start': start, 'end': end, 'wraps': wraps}
+
+
+def _category(area: float, chroma: float | None = 10.0,
+              reason: str | None = 'area',
+              rgb: tuple[int, int, int] = (200, 30, 30)) -> dict:
+    return {
+        'kind': 'category', 'color_name': classify_color_name(rgb),
+        'neutral_L_id': None, 'rgb': rgb, 'area_pct': area,
+        'chroma_pct': chroma, 'retention_reason': reason, 'details': [],
+    }
+
+
+def _other_category(area: float, chroma: float | None,
+                    rgb: tuple[int, int, int] = (0, 60, 200)) -> dict:
+    return {
+        'kind': 'category', 'color_name': classify_color_name(rgb),
+        'neutral_L_id': None, 'rgb': rgb, 'area_pct': area,
+        'chroma_pct': chroma, 'retention_reason': None, 'details': [],
+    }
+
+
+def _neutral_category(group: int, area: float,
+                      chroma: float | None) -> dict:
+    return {
+        'kind': 'category', 'color_name': None,
+        'neutral_L_id': f'neutral_{group}', 'rgb': (40, 40, 40),
+        'area_pct': area, 'chroma_pct': chroma, 'retention_reason': 'area',
+        'details': [],
+    }
+
+
+def _group(area: float = 50.0, chroma: float | None = 50.0,
+           reason: str = 'area', direction: float = 10.0,
+           name: str = 'red', coverage: list[dict] | None = None,
+           concentrated: dict | None = None,
+           composition: list[dict] | None = None) -> dict:
+    return {
+        'direction_hue': direction, 'direction_name': name,
+        'area_pct': area, 'chroma_pct': chroma, 'retention_reason': reason,
+        'coverage_ranges': coverage if coverage is not None else [_range(2.0, 18.0)],
+        'concentrated_range': concentrated if concentrated is not None
+        else _range(4.0, 16.0),
+        'composition': composition if composition is not None else [_category(100.0)],
+    }
+
+
+def _other(area: float = 20.0, chroma: float | None = 30.0,
+           composition: list[dict] | None = None,
+           segments: list[dict] | None = None) -> dict:
+    return {
+        'area_pct': area, 'chroma_pct': chroma,
+        'composition': composition if composition is not None
+        else [_category(100.0)],
+        'segments': segments if segments is not None else [{
+            'direction_hue': 200.0, 'direction_name': 'blue',
+            'area_pct': area, 'chroma_pct': 30.0,
+            'coverage_ranges': [_range(190.0, 210.0)],
+        }],
+    }
+
+
+def _neutral(area: float = 30.0, chroma: float | None = 20.0,
+             composition: list[dict] | None = None) -> dict:
+    return {
+        'area_pct': area, 'chroma_pct': chroma,
+        'composition': composition if composition is not None
+        else [_neutral_category(1, 100.0, 20.0)],
+    }
+
+
+def _hue_groups(groups: list[dict], other: dict | None = None,
+                neutral: dict | None = None) -> dict:
+    return {'groups': groups, 'other_colored': other,
+            'neutral_and_dark': neutral}
+
+
+def _rgb(hue: float, saturation: float = 0.8, value: float = 0.9
+         ) -> tuple[int, int, int]:
+    r, g, b = colorsys.hsv_to_rgb((hue % 360.0) / 360.0, saturation, value)
+    return (round(r * 255), round(g * 255), round(b * 255))
+
+
+def _five_hue_image() -> np.ndarray:
+    """五色等距：五个独立群，面积各 20%，用于验证不截断"""
+    img = np.zeros((100, 100, 3), dtype=np.uint8)
+    for index, hue in enumerate((0.0, 72.0, 144.0, 216.0, 288.0)):
+        img[index * 20:(index + 1) * 20] = _rgb(hue)
+    return img
+
+
+# ==================== 面积取整与合计 ====================
+
+def test_largest_remainder_keeps_hundred():
+    """最大余数法：整数合计恰为 100，并列按输入顺序"""
+    assert ColorDistributionDialog._largest_remainder([33.333, 33.333, 33.334], 0) \
+        == [33.0, 33.0, 34.0]
+    assert sum(ColorDistributionDialog._largest_remainder(
+        [33.333, 33.333, 33.334], 0)) == 100.0
+    assert ColorDistributionDialog._largest_remainder([50.0, 50.0], 0) == [50.0, 50.0]
+
+
+def test_top_level_and_parent_area_sums():
+    """顶层面积整数合计 100，每个父集合内构成面积整数合计 100"""
+    view = ColorDistributionDialog._hue_groups_view(
+        e.analyze_hue_groups(_five_hue_image()))
+    assert len(_blocks(view, 'group')) == 5
+    top = sum(_area_of(block['summary']) for block in view['blocks'])
+    assert top == 100
+    for block in view['blocks']:
+        for section in block['sections']:
+            total = sum(_area_of(item['text']) for item in section['items'])
+            assert total == 100, (block['kind'], section['title'], total)
+
+
+def test_small_retained_group_shows_less_than_one():
+    """0.4% 面积但 chroma 达标的群显示 <1% 与高彩小面积标记，不显示 0%"""
+    img = np.full((100, 100, 3), (128, 128, 128), dtype=np.uint8)
+    flat = img.reshape(-1, 3)
+    flat[:3000] = (120, 60, 60)      # 30% 低彩暖色群
+    flat[3000:3040] = (0, 0, 255)    # 0.4% 高彩蓝群，凭 chroma 独立保留
+    view = ColorDistributionDialog._hue_groups_view(e.analyze_hue_groups(img))
+    groups = _blocks(view, 'group')
+    assert len(groups) == 2
+    small = min(groups, key=lambda block: _area_of(block['summary']))
+    assert small['badge'] == tr('color_distribution.hue_group_chroma_only')
+    assert '<1%' in small['summary']
+    assert '0.4%' in ' '.join(small['details'])
+    assert sum(_area_of(block['summary']) for block in view['blocks']) == 100
+
+
+def test_chroma_only_category_badge_and_detail_value():
+    """类别仅凭 chroma 保留时摘要带标记，详情保留实际 chroma 一位小数"""
+    group = _group(area=100.0, composition=[
+        _category(98.0, 1.0, 'area'),
+        _category(1.0, 60.0, 'chroma', rgb=(0, 0, 255)),
+    ])
+    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
+    items = view['blocks'][0]['sections'][0]['items']
+    assert len(items) == 2
+    assert items[0]['badge'] == ''
+    assert items[1]['badge'] == tr('color_distribution.hue_group_chroma_only')
+    assert '60.0%' in ' '.join(items[1]['details'])
+    assert tr('color_distribution.hue_group_retention_chroma') in ' '.join(
+        items[1]['details'])
+
+
+def test_chroma_detail_keeps_one_decimal():
+    """彩度贡献在详情保留一位小数，不参与面积取整"""
+    group = _group(area=100.0, chroma=12.3456,
+                   composition=[_category(100.0, 12.3456)])
+    details = _blocks(ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group])), 'group')[0]['details']
+    assert '12.3%' in ' '.join(details)
+
+
+# ==================== 空状态与零分母 ====================
+
+def test_zero_groups_reports_no_direction_and_other_block():
+    """零峰结果：0 个主要色相群，其他彩色另列且不计入群数"""
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([], other=_other(area=100.0, chroma=100.0)))
+    header = view['header']
+    assert header['count_text'] == tr(
+        'color_distribution.hue_group_count_zero_direction')
+    assert _blocks(view, 'group') == []
+    other = _blocks(view, 'other')
+    assert len(other) == 1
+    assert tr('color_distribution.hue_group_other_title') == other[0]['title']
+    segment_section = [section for section in other[0]['sections']
+                       if section['collapsed']]
+    assert segment_section, '其他彩色必须有可展开的方向段'
+    assert segment_section[0]['items']
+
+
+def test_all_neutral_shows_dash_without_nan():
+    """全灰图：群数为 0，零分母显示 — 与无彩度贡献说明，无 NaN/None"""
+    view = ColorDistributionDialog._hue_groups_view(
+        e.analyze_hue_groups(np.full((32, 32, 3), 128, dtype=np.uint8)))
+    assert view['header']['count_text'] == tr(
+        'color_distribution.hue_group_count_zero_neutral')
+    assert _blocks(view, 'group') == []
+    neutral_blocks = _blocks(view, 'neutral')
+    assert len(neutral_blocks) == 1
+    section = neutral_blocks[0]['sections'][0]
+    assert section['title'] == tr(
+        'color_distribution.hue_group_neutral_composition_title')
+    assert section['note'] == tr(
+        'color_distribution.hue_group_neutral_composition_note')
+    texts = list(_strings(view))
+    joined = '\n'.join(texts)
+    assert '—' in joined
+    assert tr('color_distribution.hue_group_chroma_none_first') in joined
+    assert 'nan' not in joined.lower()
+    assert 'None' not in joined
+
+
+def test_other_parent_has_no_direction_or_swatch():
+    """其他彩色父级不显示统一方向、范围或父级色块"""
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([_group(area=60.0)], other=_other(area=40.0)))
+    other = _blocks(view, 'other')[0]
+    assert other['badge'] == ''
+    assert 'rgb' not in other
+    assert tr('color_distribution.hue_group_other_summary',
+              area='40%') == other['summary']
+
+
+# ==================== 摘要与详情分工 ====================
+
+def test_summary_shows_concentrated_range_and_coverage_count():
+    """摘要显示集中范围与总覆盖段数，完整多段范围只在详情"""
+    coverage = [_range(350.0, 15.0, wraps=True), _range(100.0, 120.0)]
+    group = _group(area=100.0, coverage=coverage,
+                   concentrated=_range(355.0, 10.0, wraps=True))
+    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
+    block = _blocks(view, 'group')[0]
+    assert block['summary'] == tr(
+        'color_distribution.hue_group_summary', range='355°~10°',
+        segments=2, area='100%')
+    full_range = ColorDistributionDialog._ranges_text(coverage)
+    assert full_range not in block['summary']
+    assert any(full_range in line for line in block['details'])
+
+
+def test_block_details_cover_retention_chroma_and_method():
+    """群详情含面积、完整覆盖、集中范围、彩度、保留依据与口径"""
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([_group(area=100.0, chroma=12.5, reason='both')]))
+    details = ' '.join(_blocks(view, 'group')[0]['details'])
+    for key in ('hue_group_detail_area', 'hue_group_detail_coverage',
+                'hue_group_detail_concentrated', 'hue_group_detail_chroma',
+                'hue_group_detail_retention', 'hue_group_detail_method'):
+        assert tr(f'color_distribution.{key}') in details
+    assert tr('color_distribution.hue_group_retention_both') in details
+    assert '12.5%' in details
+
+
+def test_detail_area_keeps_one_decimal():
+    """详情面积保留一位小数，摘要仍为同层整数"""
+    group = _group(area=42.42, composition=[
+        _category(42.42), _category(57.58, rgb=(0, 0, 255))])
+    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
+    block = _blocks(view, 'group')[0]
+    assert block['summary'].endswith('面积 100%')
+    group_details = ' '.join(block['details'])
+    assert tr('color_distribution.hue_group_detail_area') in group_details
+    assert '42.4%' in group_details
+    item_details = ' '.join(block['sections'][0]['items'][0]['details'])
+    assert '42.4%' in item_details
+
+
+def test_estimate_and_gray_name_notes_are_visible():
+    """区域摘要带估算标记与口径说明，构成标题解释模型灰名与统计分类的区别"""
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([_group(area=100.0)]))
+    header = view['header']
+    assert header['estimate_tag'] == tr(
+        'color_distribution.hue_group_estimate_tag')
+    assert header['estimate_note'] == tr(
+        'color_distribution.hue_group_estimate_note')
+    section = view['blocks'][0]['sections'][0]
+    assert section['title'] == tr(
+        'color_distribution.hue_group_composition_title')
+    assert section['note'] == tr(
+        'color_distribution.hue_group_composition_note')
+    assert '灰' in section['note']
+
+
+def test_merged_categories_expandable_with_one_decimal_areas():
+    """类别「其他」可展开被合并类别，明细面积保留一位小数"""
+    merged = [_other_category(0.6, 2.0), _other_category(0.4, 1.0)]
+    other_item = {
+        'kind': 'other', 'color_name': None, 'neutral_L_id': None,
+        'rgb': None, 'area_pct': 1.0, 'chroma_pct': 3.0,
+        'retention_reason': None, 'details': merged,
+    }
+    group = _group(area=100.0, composition=[_category(99.0), other_item])
+    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
+    items = view['blocks'][0]['sections'][0]['items']
+    merged_row = items[-1]
+    assert merged_row['text'].startswith(
+        tr('color_distribution.hue_group_composition_other'))
+    assert len(merged_row['children']) == 2
+    assert merged_row['children'][0]['text'].endswith('0.6%')
+    assert merged_row['children'][0]['rgb'] is not None
+
+
+# ==================== 六语言 ====================
+
+def _full_view() -> dict:
+    """涵盖普通群、其他彩色方向段与近中性零分母的完整视图"""
+    outside = _range(200.0, 210.0)
+    segments = [{'direction_hue': None, 'direction_name': None,
+                 'area_pct': 30.0, 'chroma_pct': None,
+                 'coverage_ranges': [outside]}]
+    return _hue_groups(
+        [_group(area=50.0, reason='both')],
+        other=_other(area=20.0, chroma=None, segments=segments),
+        neutral=_neutral(area=30.0, chroma=None,
+                         composition=[_neutral_category(2, 100.0, None)]))
+
+
+@pytest.mark.parametrize('lang', LOCALES)
+def test_view_renders_in_all_locales(lang):
+    """六语言离屏（无对话框）渲染：无裸 key、无未替换占位符、无 NaN"""
+    manager = get_locale_manager()
+    previous = manager.get_current_language()
+    manager.load_language(lang)
+    try:
+        view = ColorDistributionDialog._hue_groups_view(_full_view())
+        joined = '\n'.join(_strings({'header': view['header'],
+                                     'blocks': view['blocks']}))
+        assert 'color_distribution.' not in joined
+        assert 'color_wheel.' not in joined
+        assert '{' not in joined
+        assert 'nan' not in joined.lower()
+        assert view['header']['count_text']
+        expand_text = view['labels']['expand_remaining'].format(n=3)
+        assert '{' not in expand_text and '3' in expand_text
+        detail_text = view['labels']['detail']
+        assert detail_text and '{' not in detail_text
+    finally:
+        manager.load_language(previous)
+
+
+# ==================== 色名文案模板（原峰视图用例保留部分） ====================
+
+def _color(family: str, tone: str = 'none', modifier: str | None = None,
+           secondary: str | None = None) -> dict:
+    return {
+        'family_id': family, 'secondary_family_id': secondary, 'tone_id': tone,
+        'hue_modifier_id': modifier, 'confidence': 0.8, 'technical_hue_id': 'red',
+    }
+
+
+def _name(family: str, tone: str = 'none', modifier: str | None = None,
+          secondary: str | None = None) -> str:
+    """视图层期望的色名文案（与对话框同模板，但参数字面量独立给出）"""
+    return ColorDistributionDialog._color_name_text(
+        _color(family, tone, modifier, secondary))
+
+
+def test_gray_tone_name_from_model_keeps_lightness():
+    """真实模型锚点：暗蓝灰/浅蓝灰保留明暗修饰，不退化为单一“冷灰”"""
+    dark = classify_color_name((31, 59, 77))
+    light = classify_color_name((183, 201, 226))
+    assert dark['family_id'] == 'gray' and dark['tone_id'] == 'dark'
+    assert light['family_id'] == 'gray' and light['tone_id'] == 'light'
+    assert ColorDistributionDialog._color_name_text(dark) == '暗冷灰'
+    assert ColorDistributionDialog._color_name_text(light) == '浅冷灰'
+
+
+def test_color_name_text_covers_tone_modifier_and_gray():
+    """单名称模板：明暗/细色相修饰与灰族冷暖路径均按词条拼装"""
+    assert _name('red', 'deep', 'orange') == '深橙红'
+    assert _name('blue', 'vivid') == '鲜蓝'
+    assert _name('green', 'muted') == '浊绿'
+    assert _name('gray', modifier='blue') == '冷灰'
+    assert _name('gray', 'dark', 'blue') == '暗冷灰'
+    assert _name('gray', 'light', 'blue') == '浅冷灰'
+    assert _name('gray', modifier='red') == '暖灰'
+    assert _name('gray', 'dark', 'red') == '暗暖灰'
+    assert _name('gray', 'light', 'red') == '浅暖灰'
+    assert _name('gray', modifier='green') == '绿灰'
+    assert _name('gray', 'dark', 'green') == '暗绿灰'
+    assert _name('pink', secondary='magenta') == '粉／品红过渡'
+
+
+@pytest.mark.parametrize('lang', LOCALES)
+def test_color_name_templates_render_in_all_locales(lang):
+    """六语言离屏渲染：所有模板均无裸 key、无未替换占位符"""
+    manager = get_locale_manager()
+    previous = manager.get_current_language()
+    manager.load_language(lang)
+    try:
+        names = [_color('red', 'deep', 'orange'), _color('gray', modifier='blue'),
+                 _color('gray', 'dark', 'blue'), _color('gray', 'light', 'red'),
+                 _color('pink', secondary='magenta'), _color('white')]
+        for color_name in names:
+            text = ColorDistributionDialog._color_name_text(color_name)
+            assert text and '{' not in text and 'color_name.' not in text
+    finally:
+        manager.load_language(previous)
