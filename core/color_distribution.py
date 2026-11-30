@@ -1096,15 +1096,31 @@ def _hue_group_concentrated_range(hsb_h: np.ndarray, weights: np.ndarray,
 def _hue_group_grid_cells(lab: np.ndarray, C: np.ndarray, weights: np.ndarray,
                           sel: np.ndarray) -> tuple[np.ndarray, np.ndarray,
                                                    np.ndarray, np.ndarray]:
-    """固定格聚合：绝对 OKLab 格索引、(格心最终 RGB, 面积, chroma)"""
+    """固定格聚合：绝对 OKLab 格索引、(格心最终 RGB, 面积, chroma)
+
+    格键按 (L, a, b) 索引字典序编码后 bincount 聚合，避免对全部样本排序；
+    编码偏移只做常量平移，键序与逐行 unique 的字典序一致。
+    """
     grid = np.floor(lab[sel] / HUE_GROUP_GRID_STEP).astype(np.int64)
-    cells, inverse = np.unique(grid, axis=0, return_inverse=True)
+    mins = grid.min(axis=0)
+    spans = grid.max(axis=0) - mins + 1
+    flat = ((grid[:, 0] - mins[0]) * spans[1] * spans[2]
+            + (grid[:, 1] - mins[1]) * spans[2] + (grid[:, 2] - mins[2]))
+    size = int(spans[0]) * int(spans[1]) * int(spans[2])
     w = weights[sel]
-    area = np.bincount(inverse, weights=w, minlength=len(cells))
-    chroma = np.bincount(inverse, weights=w * C[sel], minlength=len(cells))
+    counts = np.bincount(flat, weights=w, minlength=size)
+    chroma = np.bincount(flat, weights=w * C[sel], minlength=size)
+    occupied = np.flatnonzero(counts)
+    stride_ab = int(spans[1]) * int(spans[2])
+    rest = occupied % stride_ab
+    cells = np.column_stack((
+        occupied // stride_ab + mins[0],
+        rest // spans[2] + mins[1],
+        rest % spans[2] + mins[2],
+    ))
     centers = (cells + 0.5) * HUE_GROUP_GRID_STEP
     rgb = (oklab_to_srgb_float(centers) * 255.0).round().astype(int)
-    return cells, rgb, area, chroma
+    return cells, rgb, counts[occupied], chroma[occupied]
 
 
 def _hue_group_named_categories(cells: np.ndarray, cell_rgb: np.ndarray,

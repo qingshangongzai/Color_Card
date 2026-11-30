@@ -220,7 +220,6 @@ class _HueGroupText(QLabel):
         self._bold = bold
         self._point_size = point_size
         self.setWordWrap(wrap)
-        self.apply_theme()
 
     def apply_theme(self) -> None:
         """按当前主题重设颜色与字重"""
@@ -244,7 +243,6 @@ class _HueGroupSwatch(QLabel):
         super().__init__(parent)
         self._rgb = rgb
         self.setFixedSize(12, 12)
-        self.apply_theme()
 
     def apply_theme(self) -> None:
         """重设色块底色与边框色"""
@@ -263,6 +261,8 @@ class _HueGroupItemRow(QWidget):
         self._texts: list[_HueGroupText] = []
         self._swatches: list[_HueGroupSwatch] = []
         self._children: list[_HueGroupItemRow] = []
+        self._detail_source = item
+        self._details_built = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(indent, 0, 0, 0)
         layout.setSpacing(1)
@@ -283,22 +283,30 @@ class _HueGroupItemRow(QWidget):
         layout.addLayout(row)
 
         self._details = QWidget()
-        detail_layout = QVBoxLayout(self._details)
-        detail_layout.setContentsMargins(indent + 18, 0, 0, 0)
-        detail_layout.setSpacing(1)
-        for line in item.get('details', ()):
-            label = _HueGroupText(line, 'secondary', wrap=True)
-            self._texts.append(label)
-            detail_layout.addWidget(label)
-        for child in item.get('children', ()):
-            child_row = _HueGroupItemRow(child, 0)
-            self._children.append(child_row)
-            detail_layout.addWidget(child_row)
+        self._details_layout = QVBoxLayout(self._details)
+        self._details_layout.setContentsMargins(indent + 18, 0, 0, 0)
+        self._details_layout.setSpacing(1)
         self._details.setVisible(False)
         layout.addWidget(self._details)
 
+    def _build_details(self) -> None:
+        """首次展开时建立详情与被合并类别行（隐藏态不占用构造与排版）"""
+        for line in self._detail_source.get('details', ()):
+            label = _HueGroupText(line, 'secondary', wrap=True)
+            label.apply_theme()
+            self._texts.append(label)
+            self._details_layout.addWidget(label)
+        for child in self._detail_source.get('children', ()):
+            child_row = _HueGroupItemRow(child, 0)
+            child_row.apply_theme()
+            self._children.append(child_row)
+            self._details_layout.addWidget(child_row)
+
     def set_details_visible(self, visible: bool) -> None:
-        """显示／隐藏条目详情（含被合并类别）"""
+        """显示／隐藏条目详情（含被合并类别），首次显示时按需建立"""
+        if visible and not self._details_built:
+            self._build_details()
+            self._details_built = True
         self._details.setVisible(visible)
 
     def apply_theme(self) -> None:
@@ -371,14 +379,21 @@ class _HueGroupBlock(QWidget):
         self._toggle.clicked.connect(self._on_toggle)
         layout.addWidget(self._toggle, alignment=Qt.AlignmentFlag.AlignLeft)
 
+        self._detail_source = block.get('details', ())
+        self._details_built = False
         self._details = QWidget()
-        detail_layout = QVBoxLayout(self._details)
-        detail_layout.setContentsMargins(0, 0, 0, 0)
-        detail_layout.setSpacing(1)
-        for line in block.get('details', ()):
-            detail_layout.addWidget(self._label(line, 'secondary', wrap=True))
+        self._details_layout = QVBoxLayout(self._details)
+        self._details_layout.setContentsMargins(0, 0, 0, 0)
+        self._details_layout.setSpacing(1)
         self._details.setVisible(False)
         layout.addWidget(self._details)
+
+    def _build_detail_lines(self) -> None:
+        """首次展开时建立详情行（隐藏态不占用构造与排版）"""
+        for line in self._detail_source:
+            label = self._label(line, 'secondary', wrap=True)
+            label.apply_theme()
+            self._details_layout.addWidget(label)
 
     def _build_section(self, section: dict
                        ) -> tuple[QWidget, list[_HueGroupItemRow]]:
@@ -400,6 +415,9 @@ class _HueGroupBlock(QWidget):
     def _on_toggle(self) -> None:
         """展开／收起本块详情、条目说明与方向段"""
         self._expanded = not self._expanded
+        if self._expanded and not self._details_built:
+            self._build_detail_lines()
+            self._details_built = True
         self._toggle.setText(self._labels['collapse'] if self._expanded
                              else self._labels['detail'])
         self._details.setVisible(self._expanded)
@@ -445,6 +463,7 @@ class HueGroupsWidget(_ChartBase):
         self._view: dict | None = None
         self._blocks: list[_HueGroupBlock] = []
         self._show_all = False
+        self._last_fit: tuple[int, int] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -512,10 +531,13 @@ class HueGroupsWidget(_ChartBase):
         self._tag_text.setText(header['estimate_tag'])
         self._count_text.setText(header['count_text'])
         self._note_text.setText(header['estimate_note'])
+        self._content.setUpdatesEnabled(False)
         for block_view in groups_view['blocks']:
             block = _HueGroupBlock(block_view, groups_view['labels'])
             self._blocks.append(block)
             self._content_layout.insertWidget(len(self._blocks) - 1, block)
+        self._content.setUpdatesEnabled(True)
+        self._last_fit = None
         self._apply_fit()
 
     def update_theme(self) -> None:
@@ -542,6 +564,7 @@ class HueGroupsWidget(_ChartBase):
             block.deleteLater()
         self._blocks.clear()
         self._toggle.hide()
+        self._last_fit = None
 
     def _show_everything(self) -> None:
         """本图会话内显示全部顶层块（resize 不再收回）"""
@@ -552,6 +575,7 @@ class HueGroupsWidget(_ChartBase):
         """按可用高度只显示完整块；被隐藏的完整块计入展开按钮
 
         需要显示展开按钮时先预留其高度后重算，避免最后一个可见块被视口裁掉。
+        块高在同一次排版内复用；尺寸与展开标记均未变化时跳过重复排版。
         """
         if not self._blocks:
             self._toggle.hide()
@@ -562,26 +586,30 @@ class HueGroupsWidget(_ChartBase):
             self._toggle.hide()
             return
         width, available = self._content_size()
-        flags = self._fit_flags(width, available)
+        fit_key = (width, available)
+        if fit_key == self._last_fit:
+            return
+        heights = [self._block_height(block, width) for block in self._blocks]
+        flags = self._fit_flags(heights, available)
         if not all(flags):
             reserved = self._toggle.sizeHint().height() + self._OUTER_SPACING
-            flags = self._fit_flags(width, available - reserved)
+            flags = self._fit_flags(heights, available - reserved)
         for block, keep in zip(self._blocks, flags):
             block.setVisible(keep)
         hidden = flags.count(False)
         if not hidden:
             self._toggle.hide()
-            return
-        self._toggle.setText(
-            self._view['labels']['expand_remaining'].format(n=hidden))
-        self._toggle.show()
+        else:
+            self._toggle.setText(
+                self._view['labels']['expand_remaining'].format(n=hidden))
+            self._toggle.show()
+        self._last_fit = fit_key
 
-    def _fit_flags(self, width: int, available: int) -> list[bool]:
+    def _fit_flags(self, heights: list[int], available: int) -> list[bool]:
         """逐个块判断能否完整放入可用高度；首块与已展开块强制保留"""
         flags: list[bool] = []
         used = 0
-        for index, block in enumerate(self._blocks):
-            height = self._block_height(block, width)
+        for index, (block, height) in enumerate(zip(self._blocks, heights)):
             keep = (index == 0 or block.is_expanded()
                     or used + height <= available)
             flags.append(keep)
