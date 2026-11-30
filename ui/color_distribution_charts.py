@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
+    QMouseEvent,
     QPainter,
     QPainterPath,
     QPen,
@@ -24,9 +25,9 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -51,12 +52,37 @@ def _gray_qcolor(v: float) -> QColor:
     return QColor.fromHsvF(0.0, 0.0, max(0.0, min(1.0, v)))
 
 
-def _style_link_button(button: QPushButton) -> None:
-    """展开／收起按钮样式：无边框、主题强调色、左对齐"""
+def _hue_rgb(hue: float) -> tuple[int, int, int]:
+    """主方向色相的中性标记色（方向标记，不是构成代表色）"""
+    color = _hsb_qcolor(hue, 0.62, 0.9)
+    return color.red(), color.green(), color.blue()
+
+
+_SHARE_GRAY_LEVEL = {'other': 0.58, 'neutral': 0.36}
+
+
+def _share_marker_rgb(block: dict) -> tuple[int, int, int]:
+    """行首标记：群用主方向色相，其他与灰暗用与占比条一致的灰度"""
+    if block.get('hue') is not None:
+        return _hue_rgb(block['hue'])
+    color = _gray_qcolor(_SHARE_GRAY_LEVEL[block['kind']])
+    return color.red(), color.green(), color.blue()
+
+
+def _style_arrow_button(button: QToolButton) -> None:
+    """展开箭头按钮：透明背景、次要文字色，聚焦时显示强调色边框"""
     button.setStyleSheet(
-        f'QPushButton {{ border: none; background: transparent; '
-        f'color: {get_accent_color().name()}; font-size: 8pt; '
-        f'padding: 0; text-align: left; }}')
+        'QToolButton { border: none; background: transparent; '
+        f'color: {get_secondary_text_color().name()}; font-size: 9pt; '
+        'padding: 0; } '
+        f'QToolButton:focus {{ border: 1px solid '
+        f'{get_accent_color().name()}; border-radius: 3px; }}')
+
+
+def _click_in_details(details: QWidget, event: QMouseEvent) -> bool:
+    """点击是否落在展开详情内：详情点击不触发整行／条目折叠"""
+    return (details.isVisible()
+            and details.geometry().contains(event.position().toPoint()))
 
 
 class _ChartBase(QWidget):
@@ -88,11 +114,12 @@ class HueWheelWidget(_ChartBase):
     四方位色名标注由对话框翻译后注入。
     """
 
-    # 自绘边距：色轮到控件边缘的最小距离。
-    # 约束：_MARGIN >= _LABEL_GAP + _LABEL_H，否则上下方位标注会画出控件边界。
-    _MARGIN = 26
-    _LABEL_GAP = 18
+    # 四方位标注：上下预留完整行高，左右宽度随可用空间收缩并省略，
+    # 保证窄宽度下不画出控件、不压到相邻面板。
+    _LABEL_GAP = 6
     _LABEL_W, _LABEL_H = 160, 20
+    _LABEL_SIDE_MIN = 32
+    _LABEL_EDGE = 4
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -108,16 +135,71 @@ class HueWheelWidget(_ChartBase):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setClipRect(self.rect())
 
-        size = min(self.width(), self.height()) - 2 * self._MARGIN
-        if size <= 0:
+        center, radius, boxes = self._wheel_layout(
+            self.width(), self.height(), self._axis_labels)
+        if radius <= 0.0:
             return
-        radius = size / 2.0
-        center = QPointF(self.width() / 2.0, self.height() / 2.0)
 
         if self._data is not None:
             self._paint_density(painter, center, radius)
         self._paint_grid(painter, center, radius)
+        if not boxes:
+            return
+        painter.setPen(QPen(self._text_color()))
+        font = QFont()
+        font.setPointSize(8)
+        painter.setFont(font)
+        metrics = QFontMetrics(font)
+        for rect, align, text in boxes:
+            if rect.width() < 12:
+                continue
+            elided = metrics.elidedText(
+                text, Qt.TextElideMode.ElideRight, int(rect.width()))
+            painter.drawText(rect, align, elided)
+
+    @classmethod
+    def _wheel_layout(cls, width: float, height: float, labels: list[str]
+                      ) -> tuple[QPointF, float, list[tuple[QRectF, Qt.AlignmentFlag, str]]]:
+        """半径与四方位标注矩形：上下留行高、左右按剩余宽度收缩，均不出控件"""
+        gap, label_h = cls._LABEL_GAP, cls._LABEL_H
+        vertical = (height - 2.0 * (gap + label_h)) / 2.0
+        horizontal = (width - 2.0 * (gap + cls._LABEL_SIDE_MIN)) / 2.0
+        radius = min(vertical, horizontal)
+        center = QPointF(width / 2.0, height / 2.0)
+        if radius <= 0.0 or not labels:
+            return center, max(radius, 0.0), []
+        side_w = min(float(cls._LABEL_W),
+                     max(center.x() - radius - gap, 0.0))
+        top_w = min(float(cls._LABEL_W),
+                    max(width - 2.0 * cls._LABEL_EDGE, 0.0))
+        boxes: list[tuple[QRectF, Qt.AlignmentFlag, str]] = []
+        for label, deg in zip(labels, (0, 90, 180, 270)):
+            text = f'{label} {deg}°'
+            if deg == 0:
+                rect = QRectF(center.x() - top_w / 2.0,
+                              center.y() - radius - gap - label_h,
+                              top_w, label_h)
+                align = (Qt.AlignmentFlag.AlignHCenter
+                         | Qt.AlignmentFlag.AlignBottom)
+            elif deg == 90:
+                rect = QRectF(center.x() + radius + gap,
+                              center.y() - label_h / 2.0, side_w, label_h)
+                align = (Qt.AlignmentFlag.AlignLeft
+                         | Qt.AlignmentFlag.AlignVCenter)
+            elif deg == 180:
+                rect = QRectF(center.x() - top_w / 2.0,
+                              center.y() + radius + gap, top_w, label_h)
+                align = (Qt.AlignmentFlag.AlignHCenter
+                         | Qt.AlignmentFlag.AlignTop)
+            else:
+                rect = QRectF(center.x() - radius - gap - side_w,
+                              center.y() - label_h / 2.0, side_w, label_h)
+                align = (Qt.AlignmentFlag.AlignRight
+                         | Qt.AlignmentFlag.AlignVCenter)
+            boxes.append((rect, align, text))
+        return center, radius, boxes
 
     @staticmethod
     def _qt_angle(hue: float) -> float:
@@ -179,34 +261,7 @@ class HueWheelWidget(_ChartBase):
                         center.y() - radius * math.sin(qt)),
             )
 
-        # 主方位标注（0°/90°/180°/270°，色名文案由对话框注入）。
-        # 按方位锚定对齐：文字自色轮半径外向远离方向延伸（间距与矩形尺寸
-        # 见类常量 _LABEL_*，配合 _MARGIN 边距），保证文字落在半径外且不出控件。
-        if not self._axis_labels:
-            return
-        painter.setPen(QPen(self._text_color()))
-        font = QFont()
-        font.setPointSize(8)
-        painter.setFont(font)
-        label_gap = self._LABEL_GAP
-        label_w, label_h = self._LABEL_W, self._LABEL_H
-        for label, deg in zip(self._axis_labels, (0, 90, 180, 270)):
-            qt = math.radians(self._qt_angle(deg))
-            x = center.x() + (radius + label_gap) * math.cos(qt)
-            y = center.y() - (radius + label_gap) * math.sin(qt)
-            if deg == 0:
-                rect = QRectF(x - label_w / 2, y, label_w, label_h)
-                align = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
-            elif deg == 90:
-                rect = QRectF(x, y - label_h / 2, label_w, label_h)
-                align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-            elif deg == 180:
-                rect = QRectF(x - label_w / 2, y - label_h, label_w, label_h)
-                align = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom
-            else:
-                rect = QRectF(x - label_w, y - label_h / 2, label_w, label_h)
-                align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-            painter.drawText(rect, align, f"{label} {deg}°")
+        # 四方位标注在 paintEvent 中按 _wheel_layout 的矩形绘制。
 
 
 class _HueGroupText(QLabel):
@@ -236,24 +291,31 @@ class _HueGroupText(QLabel):
 
 
 class _HueGroupSwatch(QLabel):
-    """条目代表色块：取条目最终 RGB，边框随主题"""
+    """颜色标记：条目代表色或群主方向色相，边框随主题"""
+
+    _SIZE = 10
 
     def __init__(self, rgb: tuple[int, int, int],
                  parent: QWidget | None = None):
         super().__init__(parent)
         self._rgb = rgb
-        self.setFixedSize(12, 12)
+        self.setFixedSize(self._SIZE, self._SIZE)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def apply_theme(self) -> None:
-        """重设色块底色与边框色"""
+        """重设标记底色与边框色"""
         r, g, b = self._rgb
         self.setStyleSheet(
             f'background-color: rgb({r}, {g}, {b}); '
-            f'border: 1px solid {get_histogram_grid_color().name()};')
+            f'border: 1px solid {get_histogram_grid_color().name()}; '
+            f'border-radius: {self._SIZE // 2}px;')
 
 
 class _HueGroupItemRow(QWidget):
-    """构成／方向段条目行：色块＋文案＋标记，详情与被合并类别随父块展开"""
+    """构成／方向段条目行：色块＋文案＋标记；有条目详情时可点击展开"""
+
+    _ARROW_COLLAPSED = '▸'
+    _ARROW_EXPANDED = '▾'
 
     def __init__(self, item: dict, indent: int = 12,
                  parent: QWidget | None = None):
@@ -263,6 +325,8 @@ class _HueGroupItemRow(QWidget):
         self._children: list[_HueGroupItemRow] = []
         self._detail_source = item
         self._details_built = False
+        self._expanded = False
+        self._expandable = bool(item.get('details') or item.get('children'))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(indent, 0, 0, 0)
         layout.setSpacing(1)
@@ -273,14 +337,24 @@ class _HueGroupItemRow(QWidget):
             swatch = _HueGroupSwatch(item['rgb'])
             self._swatches.append(swatch)
             row.addWidget(swatch)
-        text = _HueGroupText(item['text'], 'primary')
+        text = _HueGroupText(item['text'], 'primary', point_size=9)
         self._texts.append(text)
         row.addWidget(text, 1)
         if item.get('badge'):
-            badge = _HueGroupText(item['badge'], 'accent')
+            badge = _HueGroupText(item['badge'], 'accent', point_size=9)
             self._texts.append(badge)
             row.addWidget(badge)
+        self._arrow = _HueGroupText('', 'secondary', point_size=9)
+        self._texts.append(self._arrow)
+        row.addWidget(self._arrow)
         layout.addLayout(row)
+
+        if self._expandable:
+            self._arrow.setText(self._ARROW_COLLAPSED)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            for label in (*self._texts, *self._swatches):
+                label.setAttribute(
+                    Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         self._details = QWidget()
         self._details_layout = QVBoxLayout(self._details)
@@ -302,12 +376,25 @@ class _HueGroupItemRow(QWidget):
             self._children.append(child_row)
             self._details_layout.addWidget(child_row)
 
-    def set_details_visible(self, visible: bool) -> None:
-        """显示／隐藏条目详情（含被合并类别），首次显示时按需建立"""
-        if visible and not self._details_built:
+    def toggle(self) -> None:
+        """切换条目详情（无详情与子项的条目不可展开）"""
+        if not self._expandable:
+            return
+        self._expanded = not self._expanded
+        if self._expanded and not self._details_built:
             self._build_details()
             self._details_built = True
-        self._details.setVisible(visible)
+        self._details.setVisible(self._expanded)
+        self._arrow.setText(self._ARROW_EXPANDED if self._expanded
+                            else self._ARROW_COLLAPSED)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if _click_in_details(self._details, event):
+            event.accept()
+            return
+        self.toggle()
 
     def apply_theme(self) -> None:
         """刷新本行文字与色块颜色"""
@@ -319,162 +406,204 @@ class _HueGroupItemRow(QWidget):
             child.apply_theme()
 
 
-class _HueGroupBlock(QWidget):
-    """顶层色相群块：标题、摘要、构成与可展开详情／方向段"""
+class _HueGroupShareBar(QWidget):
+    """顶层占比条：色相群按主方向色相着色，其他彩色与灰暗用灰度"""
 
-    def __init__(self, block: dict, labels: dict,
+    _HEIGHT = 12
+    _GAP = 2
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._segments: list[dict] = []
+        self.setFixedHeight(self._HEIGHT)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setVisible(False)
+
+    def set_segments(self, segments: list[dict]) -> None:
+        """注入占比段（kind／area_pct／hue），无面积时隐藏"""
+        self._segments = [seg for seg in segments if seg['area_pct'] > 0.0]
+        self.setVisible(bool(self._segments))
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        total = sum(seg['area_pct'] for seg in self._segments)
+        if total <= 0.0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        x = 0.0
+        width = float(self.width())
+        for index, seg in enumerate(self._segments):
+            seg_width = width * seg['area_pct'] / total
+            gap = self._GAP if index < len(self._segments) - 1 else 0
+            rect = QRectF(x, 0.0, max(seg_width - gap, 1.0),
+                          float(self._HEIGHT))
+            painter.setBrush(self._segment_brush(seg))
+            painter.drawRoundedRect(rect, 3.0, 3.0)
+            x += seg_width
+
+    @staticmethod
+    def _segment_brush(seg: dict) -> QColor:
+        if seg.get('hue') is not None:
+            return _hsb_qcolor(seg['hue'], 0.62, 0.9)
+        return _gray_qcolor(_SHARE_GRAY_LEVEL[seg['kind']])
+
+
+class _HueGroupRow(QWidget):
+    """顶层行：方向标记、标题、面积与标记；整行点击展开详情与构成"""
+
+    _ARROW_COLLAPSED = '▸'
+    _ARROW_EXPANDED = '▾'
+
+    def __init__(self, block: dict, on_expand,
                  parent: QWidget | None = None):
         super().__init__(parent)
-        self._labels = labels
+        self._block = block
+        self._on_expand = on_expand
         self._texts: list[_HueGroupText] = []
-        self._rows: list[_HueGroupItemRow] = []
-        self._collapsed_sections: list[QWidget] = []
+        self._swatches: list[_HueGroupSwatch] = []
+        self._items: list[_HueGroupItemRow] = []
         self._expanded = False
+        self._details_built = False
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 2, 0, 2)
+        layout.setContentsMargins(0, 1, 0, 1)
         layout.setSpacing(1)
-        self._build_head(layout, block)
-        self._build_sections(layout, block)
-        self._build_details(layout, block)
-        for widget in self._collapsed_sections:
-            widget.setVisible(False)
-            layout.addWidget(widget)
-        self.apply_theme()
-
-    def _label(self, text: str, role: str = 'primary', **kwargs
-               ) -> _HueGroupText:
-        """建立并登记文字控件（主题刷新时统一重设颜色）"""
-        label = _HueGroupText(text, role, **kwargs)
-        self._texts.append(label)
-        return label
-
-    def _build_head(self, layout: QVBoxLayout, block: dict) -> None:
-        """标题行（可带高彩小面积标记）与摘要行"""
         head = QHBoxLayout()
         head.setSpacing(6)
-        head.addWidget(self._label(block['title'], 'primary', bold=True,
-                                   point_size=9))
+        swatch = _HueGroupSwatch(_share_marker_rgb(block))
+        self._swatches.append(swatch)
+        head.addWidget(swatch)
+        title = _HueGroupText(block['title'], 'primary', bold=True,
+                              point_size=9, wrap=True)
+        self._texts.append(title)
+        head.addWidget(title, 1)
+        if block.get('note'):
+            note = _HueGroupText(block['note'], 'secondary', point_size=8)
+            self._texts.append(note)
+            head.addWidget(note)
         if block.get('badge'):
-            head.addWidget(self._label(block['badge'], 'accent'))
+            badge = _HueGroupText(block['badge'], 'accent', point_size=8)
+            self._texts.append(badge)
+            head.addWidget(badge)
         head.addStretch(1)
+        area = _HueGroupText(block['area_text'], 'primary', point_size=9)
+        self._texts.append(area)
+        head.addWidget(area)
+        self._arrow = QToolButton()
+        self._arrow.setText(self._ARROW_COLLAPSED)
+        self._arrow.setAutoRaise(True)
+        self._arrow.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._arrow.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._arrow.setFixedSize(20, 20)
+        self._arrow.setAccessibleName(block['title'])
+        self._arrow.clicked.connect(self.toggle)
+        head.addWidget(self._arrow)
         layout.addLayout(head)
-        layout.addWidget(self._label(block['summary'], 'primary', wrap=True))
 
-    def _build_sections(self, layout: QVBoxLayout, block: dict) -> None:
-        """常显小节入正文，折叠小节留待详情展开时追加显示"""
-        for section in block.get('sections', ()):
-            widget, rows = self._build_section(section)
-            self._rows.extend(rows)
-            if section['collapsed']:
-                self._collapsed_sections.append(widget)
-            else:
-                layout.addWidget(widget)
-
-    def _build_details(self, layout: QVBoxLayout, block: dict) -> None:
-        """详情开关与详情行（方向段等折叠小节在构造函数末尾追加）"""
-        self._toggle = QPushButton(self._labels['detail'])
-        self._toggle.setFlat(True)
-        self._toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._toggle.clicked.connect(self._on_toggle)
-        layout.addWidget(self._toggle, alignment=Qt.AlignmentFlag.AlignLeft)
-
-        self._detail_source = block.get('details', ())
-        self._details_built = False
         self._details = QWidget()
         self._details_layout = QVBoxLayout(self._details)
-        self._details_layout.setContentsMargins(0, 0, 0, 0)
+        self._details_layout.setContentsMargins(18, 0, 0, 2)
         self._details_layout.setSpacing(1)
         self._details.setVisible(False)
         layout.addWidget(self._details)
 
-    def _build_detail_lines(self) -> None:
-        """首次展开时建立详情行（隐藏态不占用构造与排版）"""
-        for line in self._detail_source:
-            label = self._label(line, 'secondary', wrap=True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        for label in (*self._texts, *self._swatches):
+            label.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def _build_details(self) -> None:
+        """首次展开时建立详情行与构成／方向段小节"""
+        for line in self._block['details']:
+            label = _HueGroupText(line, 'secondary', wrap=True)
             label.apply_theme()
+            self._texts.append(label)
             self._details_layout.addWidget(label)
+        for section in self._block['sections']:
+            title = _HueGroupText(section['title'], 'secondary', bold=True,
+                                  point_size=8)
+            title.apply_theme()
+            self._texts.append(title)
+            self._details_layout.addWidget(title)
+            if section.get('note'):
+                note = _HueGroupText(section['note'], 'secondary',
+                                     point_size=8, wrap=True)
+                note.apply_theme()
+                self._texts.append(note)
+                self._details_layout.addWidget(note)
+            for item in section['items']:
+                item_row = _HueGroupItemRow(item)
+                item_row.apply_theme()
+                self._items.append(item_row)
+                self._details_layout.addWidget(item_row)
 
-    def _build_section(self, section: dict
-                       ) -> tuple[QWidget, list[_HueGroupItemRow]]:
-        """构成／方向段小节：标题与说明常显，条目行随父块展开"""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(0, 1, 0, 0)
-        layout.setSpacing(1)
-        layout.addWidget(self._label(section['title'], 'secondary', bold=True))
-        if section.get('note'):
-            layout.addWidget(self._label(section['note'], 'secondary', wrap=True))
-        rows: list[_HueGroupItemRow] = []
-        for item in section['items']:
-            row = _HueGroupItemRow(item)
-            rows.append(row)
-            layout.addWidget(row)
-        return widget, rows
+    def toggle(self) -> None:
+        """展开／收起本行；展开时通知列表收起其他行"""
+        if not self._expanded:
+            self._on_expand(self)
+        self.set_expanded(not self._expanded)
 
-    def _on_toggle(self) -> None:
-        """展开／收起本块详情、条目说明与方向段"""
-        self._expanded = not self._expanded
-        if self._expanded and not self._details_built:
-            self._build_detail_lines()
+    def set_expanded(self, expanded: bool) -> None:
+        """设置展开状态（其他行收起时只改状态，不重建控件）"""
+        if expanded == self._expanded:
+            return
+        self._expanded = expanded
+        if expanded and not self._details_built:
+            self._build_details()
             self._details_built = True
-        self._toggle.setText(self._labels['collapse'] if self._expanded
-                             else self._labels['detail'])
-        self._details.setVisible(self._expanded)
-        for row in self._rows:
-            row.set_details_visible(self._expanded)
-        for widget in self._collapsed_sections:
-            widget.setVisible(self._expanded)
+        self._details.setVisible(expanded)
+        self._arrow.setText(self._ARROW_EXPANDED if expanded
+                            else self._ARROW_COLLAPSED)
 
-    def is_expanded(self) -> bool:
-        """用户是否已展开本块（resize 重排时不得隐藏）"""
-        return self._expanded
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if _click_in_details(self._details, event):
+            event.accept()
+            return
+        self.toggle()
 
     def apply_theme(self) -> None:
-        """刷新本块文字、条目与展开按钮颜色"""
+        """刷新本行文字、色块、箭头与已建立的条目"""
         for text in self._texts:
             text.apply_theme()
-        for row in self._rows:
-            row.apply_theme()
-        _style_link_button(self._toggle)
+        for swatch in self._swatches:
+            swatch.apply_theme()
+        for item in self._items:
+            item.apply_theme()
+        _style_arrow_button(self._arrow)
 
 
 class HueGroupsWidget(_ChartBase):
-    """色相群列表：摘要扫读＋固定格命名估算，详情行内展开，超长滚动
+    """色相群列表：占比总览＋单开行详情，超高滚动
 
     视图模型（对话框注入，文案已翻译；底层条目全量注入不截断）：
         {'header': {'title', 'estimate_tag', 'estimate_note', 'count_text'},
-         'blocks': [{'title', 'summary', 'badge', 'details',
-                     'sections': [{'title', 'note', 'collapsed',
-                                   'items': [{'text', 'rgb', 'badge',
-                                              'details', 'children'}]}]}],
-         'labels': {'detail', 'collapse', 'expand_remaining'}}
-    labels.expand_remaining 为含 {n} 占位符的整句模板，由本控件按被隐藏的
-    完整块数格式化；控件不做其他语序拼装。
+         'share_bar': [{'kind', 'area_pct', 'hue'}],
+         'blocks': [{'kind', 'title', 'note', 'badge', 'hue', 'area_pct',
+                     'area_text', 'details',
+                     'sections': [{'title', 'note', 'items': [...]}]}]}
+    行与条目均为整行点击展开；同一时间只展开一个顶层行。
     """
-
-    _GAP = 4             # 顶层块间距（与内容布局 spacing 一致）
-    _OUTER_SPACING = 4   # 头部／滚动区／展开按钮之间的间距
-    _MIN_WIDTH = 200     # 高度测量回退宽度（控件尚未布局时）
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setMinimumSize(200, 160)
-        self._view: dict | None = None
-        self._blocks: list[_HueGroupBlock] = []
-        self._show_all = False
-        self._last_fit: tuple[int, int] | None = None
+        self._rows: list[_HueGroupRow] = []
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(self._OUTER_SPACING)
+        layout.setSpacing(4)
         self._build_header(layout)
+        self._bar = _HueGroupShareBar()
+        layout.addWidget(self._bar)
         self._build_scroll(layout)
-        self._build_toggle(layout)
         self.update_theme()
 
     def _build_header(self, layout: QVBoxLayout) -> None:
-        """区域标题、估算标记、群数与口径说明"""
+        """区域标题、估算标记、群数与口径说明（两行）"""
         header = QWidget()
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
@@ -482,19 +611,20 @@ class HueGroupsWidget(_ChartBase):
         top = QHBoxLayout()
         top.setSpacing(6)
         self._title_text = _HueGroupText('', 'primary', bold=True, point_size=9)
-        self._tag_text = _HueGroupText('', 'secondary')
+        self._tag_text = _HueGroupText('', 'secondary', point_size=8)
+        self._count_text = _HueGroupText('', 'primary', point_size=9)
         top.addWidget(self._title_text)
         top.addWidget(self._tag_text)
+        top.addWidget(self._count_text)
         top.addStretch(1)
         header_layout.addLayout(top)
-        self._count_text = _HueGroupText('', 'primary', wrap=True)
-        header_layout.addWidget(self._count_text)
-        self._note_text = _HueGroupText('', 'secondary', wrap=True)
+        self._note_text = _HueGroupText('', 'secondary', point_size=8,
+                                        wrap=True)
         header_layout.addWidget(self._note_text)
         layout.addWidget(header)
 
     def _build_scroll(self, layout: QVBoxLayout) -> None:
-        """块列表滚动区（内容超高时滚动，不截断半行）"""
+        """行列表滚动区（内容超高时滚动，不截断半行）"""
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -506,138 +636,48 @@ class HueGroupsWidget(_ChartBase):
         self._content.setStyleSheet('background: transparent;')
         self._content_layout = QVBoxLayout(self._content)
         self._content_layout.setContentsMargins(0, 0, 0, 0)
-        self._content_layout.setSpacing(self._GAP)
+        self._content_layout.setSpacing(2)
         self._content_layout.addStretch(1)
         self._scroll.setWidget(self._content)
         layout.addWidget(self._scroll, 1)
 
-    def _build_toggle(self, layout: QVBoxLayout) -> None:
-        """「展开其余 N 项」按钮（有隐藏块时才显示）"""
-        self._toggle = QPushButton('')
-        self._toggle.setFlat(True)
-        self._toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._toggle.clicked.connect(self._show_everything)
-        self._toggle.hide()
-        layout.addWidget(self._toggle, alignment=Qt.AlignmentFlag.AlignLeft)
-
     def update_data(self, groups_view: dict) -> None:
-        """注入色相群视图模型（新图片重置展开状态与显隐）"""
-        self._data = groups_view
-        self._view = groups_view
-        self._show_all = False
-        self._clear_blocks()
+        """注入色相群视图模型（新图片重置展开状态）"""
+        self._clear_rows()
         header = groups_view['header']
         self._title_text.setText(header['title'])
         self._tag_text.setText(header['estimate_tag'])
         self._count_text.setText(header['count_text'])
         self._note_text.setText(header['estimate_note'])
+        self._bar.set_segments(groups_view['share_bar'])
         self._content.setUpdatesEnabled(False)
         for block_view in groups_view['blocks']:
-            block = _HueGroupBlock(block_view, groups_view['labels'])
-            self._blocks.append(block)
-            self._content_layout.insertWidget(len(self._blocks) - 1, block)
+            row = _HueGroupRow(block_view, self._on_row_expand)
+            self._rows.append(row)
+            self._content_layout.insertWidget(len(self._rows) - 1, row)
         self._content.setUpdatesEnabled(True)
-        self._last_fit = None
-        self._apply_fit()
 
     def update_theme(self) -> None:
-        """主题变化时刷新全部文字、色块与按钮颜色"""
+        """主题变化时刷新全部文字、色块与占比条"""
         for text in (self._title_text, self._tag_text,
                      self._count_text, self._note_text):
             text.apply_theme()
-        for block in self._blocks:
-            block.apply_theme()
-        _style_link_button(self._toggle)
+        for row in self._rows:
+            row.apply_theme()
+        self._bar.update()
 
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._apply_fit()
+    def _clear_rows(self) -> None:
+        """移除旧行，避免换图后残留上一张的展开状态"""
+        for row in self._rows:
+            self._content_layout.removeWidget(row)
+            row.deleteLater()
+        self._rows.clear()
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        self._apply_fit()
-
-    def _clear_blocks(self) -> None:
-        """移除旧块，避免换图后残留上一张的展开状态"""
-        for block in self._blocks:
-            self._content_layout.removeWidget(block)
-            block.deleteLater()
-        self._blocks.clear()
-        self._toggle.hide()
-        self._last_fit = None
-
-    def _show_everything(self) -> None:
-        """本图会话内显示全部顶层块（resize 不再收回）"""
-        self._show_all = True
-        self._apply_fit()
-
-    def _apply_fit(self) -> None:
-        """按可用高度只显示完整块；被隐藏的完整块计入展开按钮
-
-        需要显示展开按钮时先预留其高度后重算，避免最后一个可见块被视口裁掉。
-        块高在同一次排版内复用；尺寸与展开标记均未变化时跳过重复排版。
-        """
-        if not self._blocks:
-            self._toggle.hide()
-            return
-        if self._show_all:
-            for block in self._blocks:
-                block.setVisible(True)
-            self._toggle.hide()
-            return
-        width, available = self._content_size()
-        fit_key = (width, available)
-        if fit_key == self._last_fit:
-            return
-        heights = [self._block_height(block, width) for block in self._blocks]
-        flags = self._fit_flags(heights, available)
-        if not all(flags):
-            reserved = self._toggle.sizeHint().height() + self._OUTER_SPACING
-            flags = self._fit_flags(heights, available - reserved)
-        for block, keep in zip(self._blocks, flags):
-            block.setVisible(keep)
-        hidden = flags.count(False)
-        if not hidden:
-            self._toggle.hide()
-        else:
-            self._toggle.setText(
-                self._view['labels']['expand_remaining'].format(n=hidden))
-            self._toggle.show()
-        self._last_fit = fit_key
-
-    def _fit_flags(self, heights: list[int], available: int) -> list[bool]:
-        """逐个块判断能否完整放入可用高度；首块与已展开块强制保留"""
-        flags: list[bool] = []
-        used = 0
-        for index, (block, height) in enumerate(zip(self._blocks, heights)):
-            keep = (index == 0 or block.is_expanded()
-                    or used + height <= available)
-            flags.append(keep)
-            if keep:
-                used += height + self._GAP
-        return flags
-
-    def _content_size(self) -> tuple[int, int]:
-        """滚动区内容尺寸：未显示时 viewport 几何未更新，按滚动区尺寸回退"""
-        frame = 2 * self._scroll.frameWidth()
-        viewport = self._scroll.viewport()
-        width = self._scroll.width() - frame
-        height = self._scroll.height() - frame
-        if width > 0 and viewport.width() > 0:
-            width = min(width, viewport.width())
-        elif viewport.width() > 0:
-            width = viewport.width()
-        if height > 0 and viewport.height() > 0:
-            height = min(height, viewport.height())
-        elif viewport.height() > 0:
-            height = viewport.height()
-        return max(width, self._MIN_WIDTH), max(height, 0)
-
-    @staticmethod
-    def _block_height(block: _HueGroupBlock, width: int) -> int:
-        """块在给定宽度下的完整高度（换行文案按实际宽度折算）"""
-        height = block.heightForWidth(width)
-        return height if height > 0 else block.sizeHint().height()
+    def _on_row_expand(self, expanded_row: _HueGroupRow) -> None:
+        """单开手风琴：展开一行时收起其他行"""
+        for row in self._rows:
+            if row is not expanded_row:
+                row.set_expanded(False)
 
 
 class ZoneToningBarWidget(_ChartBase):

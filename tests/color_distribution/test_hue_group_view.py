@@ -162,7 +162,7 @@ def test_top_level_and_parent_area_sums():
     view = ColorDistributionDialog._hue_groups_view(
         e.analyze_hue_groups(_five_hue_image()))
     assert len(_blocks(view, 'group')) == 5
-    top = sum(_area_of(block['summary']) for block in view['blocks'])
+    top = sum(_area_of(block['area_text']) for block in view['blocks'])
     assert top == 100
     for block in view['blocks']:
         for section in block['sections']:
@@ -179,11 +179,11 @@ def test_small_retained_group_shows_less_than_one():
     view = ColorDistributionDialog._hue_groups_view(e.analyze_hue_groups(img))
     groups = _blocks(view, 'group')
     assert len(groups) == 2
-    small = min(groups, key=lambda block: _area_of(block['summary']))
+    small = min(groups, key=lambda block: _area_of(block['area_text']))
     assert small['badge'] == tr('color_distribution.hue_group_chroma_only')
-    assert '<1%' in small['summary']
+    assert '<1%' in small['area_text']
     assert '0.4%' in ' '.join(small['details'])
-    assert sum(_area_of(block['summary']) for block in view['blocks']) == 100
+    assert sum(_area_of(block['area_text']) for block in view['blocks']) == 100
 
 
 def test_chroma_only_category_badge_and_detail_value():
@@ -211,6 +211,50 @@ def test_chroma_detail_keeps_one_decimal():
     assert '12.3%' in ' '.join(details)
 
 
+def test_pct_text_distinguishes_tiny_and_exact_zero():
+    """一位小数显示：精确零报 0%，非零不足 0.05% 报 <0.1%"""
+    assert ColorDistributionDialog._pct_text(0.0) == '0%'
+    assert ColorDistributionDialog._pct_text(0.04) == tr(
+        'color_distribution.hue_group_less_than_point_one')
+    assert ColorDistributionDialog._pct_text(0.05) == '0.1%'
+    assert ColorDistributionDialog._pct_text(12.345) == '12.3%'
+
+
+def test_tiny_area_and_chroma_show_less_than_point_one():
+    """非零但四舍五入为 0 的面积与彩度不显示 0.0%"""
+    group = _group(area=100.0, chroma=0.03, composition=[
+        _category(99.96, 99.97),
+        _category(0.04, 0.03, 'chroma', rgb=(0, 0, 255)),
+    ])
+    block = _blocks(ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group])), 'group')[0]
+    less = tr('color_distribution.hue_group_less_than_point_one')
+    chroma_line = tr(
+        'color_distribution.hue_group_detail_line',
+        label=tr('color_distribution.hue_group_detail_chroma'), value=less)
+    assert chroma_line in block['details']
+    item = block['sections'][0]['items'][-1]
+    area_line = tr(
+        'color_distribution.hue_group_detail_line',
+        label=tr('color_distribution.hue_group_detail_area'), value=less)
+    assert area_line in item['details']
+
+
+def test_exact_zero_chroma_shows_plain_zero():
+    """精确为零的彩度显示 0%，不显示 0.0%"""
+    group = _group(area=100.0, chroma=0.0)
+    details = _blocks(ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group])), 'group')[0]['details']
+    zero_line = tr(
+        'color_distribution.hue_group_detail_line',
+        label=tr('color_distribution.hue_group_detail_chroma'), value='0%')
+    assert zero_line in details
+    bad_line = tr(
+        'color_distribution.hue_group_detail_line',
+        label=tr('color_distribution.hue_group_detail_chroma'), value='0.0%')
+    assert bad_line not in details
+
+
 # ==================== 空状态与零分母 ====================
 
 def test_zero_groups_reports_no_direction_and_other_block():
@@ -225,8 +269,9 @@ def test_zero_groups_reports_no_direction_and_other_block():
     assert len(other) == 1
     assert tr('color_distribution.hue_group_other_title') == other[0]['title']
     segment_section = [section for section in other[0]['sections']
-                       if section['collapsed']]
-    assert segment_section, '其他彩色必须有可展开的方向段'
+                       if section['title'] == tr(
+                           'color_distribution.hue_group_segments_title')]
+    assert segment_section, '其他彩色必须有方向段小节'
     assert segment_section[0]['items']
 
 
@@ -258,26 +303,26 @@ def test_other_parent_has_no_direction_or_swatch():
         _hue_groups([_group(area=60.0)], other=_other(area=40.0)))
     other = _blocks(view, 'other')[0]
     assert other['badge'] == ''
+    assert other['hue'] is None
     assert 'rgb' not in other
-    assert tr('color_distribution.hue_group_other_summary',
-              area='40%') == other['summary']
+    assert other['area_text'] == '40%'
+    assert other['note'] == tr('color_distribution.hue_group_other_note')
 
 
 # ==================== 摘要与详情分工 ====================
 
-def test_summary_shows_concentrated_range_and_coverage_count():
-    """摘要显示集中范围与总覆盖段数，完整多段范围只在详情"""
+def test_group_row_keeps_range_and_coverage_in_details_only():
+    """行只显示标题与面积；集中范围与完整多段范围只在详情"""
     coverage = [_range(350.0, 15.0, wraps=True), _range(100.0, 120.0)]
     group = _group(area=100.0, coverage=coverage,
                    concentrated=_range(355.0, 10.0, wraps=True))
     view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
     block = _blocks(view, 'group')[0]
-    assert block['summary'] == tr(
-        'color_distribution.hue_group_summary', range='355°~10°',
-        segments=2, area='100%')
+    assert block['area_text'] == '100%'
+    assert '350°' not in block['title'] and '350°' not in block['area_text']
     full_range = ColorDistributionDialog._ranges_text(coverage)
-    assert full_range not in block['summary']
     assert any(full_range in line for line in block['details'])
+    assert any('355°~10°' in line for line in block['details'])
 
 
 def test_block_details_cover_retention_chroma_and_method():
@@ -299,7 +344,7 @@ def test_detail_area_keeps_one_decimal():
         _category(42.42), _category(57.58, rgb=(0, 0, 255))])
     view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
     block = _blocks(view, 'group')[0]
-    assert block['summary'].endswith('面积 100%')
+    assert block['area_text'] == '100%'
     group_details = ' '.join(block['details'])
     assert tr('color_distribution.hue_group_detail_area') in group_details
     assert '42.4%' in group_details
@@ -358,6 +403,17 @@ def _full_view() -> dict:
                          composition=[_neutral_category(2, 100.0, None)]))
 
 
+def test_share_bar_covers_top_level_areas_with_direction_hue():
+    """占比条按顶层面积给段：群带主方向色相，其他与灰暗不带方向"""
+    view = ColorDistributionDialog._hue_groups_view(_full_view())
+    segments = view['share_bar']
+    assert [seg['kind'] for seg in segments] == ['group', 'other', 'neutral']
+    assert abs(sum(seg['area_pct'] for seg in segments) - 100.0) < 1e-9
+    assert segments[0]['hue'] == 10.0
+    assert segments[1]['hue'] is None
+    assert segments[2]['hue'] is None
+
+
 @pytest.mark.parametrize('lang', LOCALES)
 def test_view_renders_in_all_locales(lang):
     """六语言离屏（无对话框）渲染：无裸 key、无未替换占位符、无 NaN"""
@@ -373,10 +429,9 @@ def test_view_renders_in_all_locales(lang):
         assert '{' not in joined
         assert 'nan' not in joined.lower()
         assert view['header']['count_text']
-        expand_text = view['labels']['expand_remaining'].format(n=3)
-        assert '{' not in expand_text and '3' in expand_text
-        detail_text = view['labels']['detail']
-        assert detail_text and '{' not in detail_text
+        assert view['share_bar']
+        bar_text = ' '.join(str(seg['area_pct']) for seg in view['share_bar'])
+        assert '{' not in bar_text
     finally:
         manager.load_language(previous)
 

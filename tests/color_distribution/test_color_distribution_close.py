@@ -172,7 +172,7 @@ def test_close_after_result_waits_for_thread_end(qtbot, monkeypatch):
     dialog, cache = _open_dialog(qtbot, monkeypatch, _EmitThenWaitWorker)
     worker = _BlockingWorker.instances[0]
     assert worker.started_event.wait(2.0)
-    qtbot.waitUntil(lambda: dialog._groups_chart._view is not None, timeout=3000)
+    qtbot.waitUntil(lambda: bool(dialog._groups_chart._rows), timeout=3000)
     assert worker.isRunning()
 
     assert dialog.close() is False
@@ -190,7 +190,7 @@ def test_normal_completion_keeps_dialog_open(qtbot, monkeypatch):
     dialog, cache = _open_dialog(qtbot, monkeypatch, _ImmediateWorker)
     qtbot.waitUntil(lambda: dialog._worker is None, timeout=3000)
     assert dialog._close_pending is False
-    assert dialog._groups_chart._view is not None
+    assert dialog._groups_chart._rows
     assert not dialog._charts_widget.isHidden()
     assert cache.stored == [('img', 'fast')]
     assert not dialog.isHidden()

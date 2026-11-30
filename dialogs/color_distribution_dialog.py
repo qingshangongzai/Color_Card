@@ -135,7 +135,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
         self._stat_cards: list[StatCard] = []
 
         self.setWindowTitle(tr('color_distribution.dialog_title'))
-        self.setMinimumSize(900, 600)
+        self.setMinimumSize(960, 640)
         self.resize(1100, 750)
 
         # 显示标题栏的最大化和最小化按钮（FramelessDialog 默认隐藏）
@@ -181,33 +181,33 @@ class ColorDistributionDialog(BaseFramelessDialog):
         # 图表区（初始隐藏）
         self._charts_widget = QWidget(self)
         self._charts_widget.hide()
-        charts_layout = QVBoxLayout(self._charts_widget)
+
+        # 左区 2×2：预览／色轮、分区条／主色卡；右侧色相群通高列
+        charts_layout = QHBoxLayout(self._charts_widget)
         charts_layout.setContentsMargins(0, 0, 0, 0)
         charts_layout.setSpacing(10)
 
-        # 顶部行：原图预览 + 色轮密度图 + 色相群列表
-        top_widget = QWidget()
-        top_layout = QHBoxLayout(top_widget)
-        top_layout.setContentsMargins(0, 0, 0, 0)
-        top_layout.setSpacing(10)
+        left_column = QVBoxLayout()
+        left_column.setSpacing(10)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(10)
         self._preview = ImagePreviewWidget()
         self._wheel_chart = HueWheelWidget()
-        self._groups_chart = HueGroupsWidget()
-        top_layout.addWidget(self._preview, stretch=1)
-        top_layout.addWidget(self._wheel_chart, stretch=1)
-        top_layout.addWidget(self._groups_chart, stretch=1)
-        charts_layout.addWidget(top_widget, stretch=4)
-
-        # 中部行：分区调色条 + 主色卡条
-        mid_widget = QWidget()
-        mid_layout = QHBoxLayout(mid_widget)
-        mid_layout.setContentsMargins(0, 0, 0, 0)
-        mid_layout.setSpacing(10)
+        top_row.addWidget(self._preview, stretch=1)
+        top_row.addWidget(self._wheel_chart, stretch=1)
+        mid_row = QHBoxLayout()
+        mid_row.setSpacing(10)
         self._zone_chart = ZoneToningBarWidget()
         self._palette_chart = DominantColorsBarWidget()
-        mid_layout.addWidget(self._zone_chart, stretch=1)
-        mid_layout.addWidget(self._palette_chart, stretch=1)
-        charts_layout.addWidget(mid_widget, stretch=5)
+        mid_row.addWidget(self._zone_chart, stretch=1)
+        mid_row.addWidget(self._palette_chart, stretch=1)
+        left_column.addLayout(top_row, stretch=1)
+        left_column.addLayout(mid_row, stretch=1)
+        charts_layout.addLayout(left_column, stretch=3)
+
+        self._groups_chart = HueGroupsWidget()
+        self._groups_chart.setMinimumWidth(340)
+        charts_layout.addWidget(self._groups_chart, stretch=2)
 
         content_layout.addWidget(self._charts_widget, stretch=1)
 
@@ -454,13 +454,12 @@ class ColorDistributionDialog(BaseFramelessDialog):
                 neutral, texts[offset], state))
         return {
             'header': ColorDistributionDialog._hue_groups_header(groups, other),
+            'share_bar': [
+                {'kind': block['kind'], 'area_pct': block['area_pct'],
+                 'hue': block['hue']}
+                for block in blocks if block['area_pct'] > 0.0
+            ],
             'blocks': blocks,
-            'labels': {
-                'detail': tr('color_distribution.hue_group_detail'),
-                'collapse': tr('color_distribution.hue_group_collapse'),
-                'expand_remaining': tr(
-                    'color_distribution.hue_group_expand_remaining'),
-            },
         }
 
     @staticmethod
@@ -509,11 +508,12 @@ class ColorDistributionDialog(BaseFramelessDialog):
             'title': tr('color_distribution.hue_group_title', index=index,
                         direction=tr(f'color_wheel.hue_'
                                      f'{group["direction_name"]}')),
-            'summary': tr(
-                'color_distribution.hue_group_summary', range=concentrated,
-                segments=len(group['coverage_ranges']), area=area_text),
+            'note': '',
             'badge': (tr('color_distribution.hue_group_chroma_only')
                       if group['retention_reason'] == 'chroma' else ''),
+            'hue': group['direction_hue'],
+            'area_pct': group['area_pct'],
+            'area_text': area_text,
             'details': details,
             'sections': [ColorDistributionDialog._composition_section(
                 group['composition'], state)],
@@ -525,9 +525,11 @@ class ColorDistributionDialog(BaseFramelessDialog):
         return {
             'kind': 'other',
             'title': tr('color_distribution.hue_group_other_title'),
-            'summary': tr('color_distribution.hue_group_other_summary',
-                          area=area_text),
+            'note': tr('color_distribution.hue_group_other_note'),
             'badge': '',
+            'hue': None,
+            'area_pct': other['area_pct'],
+            'area_text': area_text,
             'details': [ColorDistributionDialog._area_detail(other['area_pct']),
                         ColorDistributionDialog._detail_text(
                             'hue_group_detail_chroma',
@@ -547,9 +549,11 @@ class ColorDistributionDialog(BaseFramelessDialog):
         return {
             'kind': 'neutral',
             'title': tr('color_distribution.hue_group_neutral_title'),
-            'summary': tr('color_distribution.hue_group_neutral_summary',
-                          area=area_text),
+            'note': '',
             'badge': '',
+            'hue': None,
+            'area_pct': neutral['area_pct'],
+            'area_text': area_text,
             'details': [ColorDistributionDialog._area_detail(
                             neutral['area_pct']),
                         ColorDistributionDialog._detail_text(
@@ -581,7 +585,6 @@ class ColorDistributionDialog(BaseFramelessDialog):
             'note': tr(f'color_distribution.{note_key}'),
             'items': [ColorDistributionDialog._composition_item(item, text, state)
                       for item, text in zip(composition, texts)],
-            'collapsed': False,
         }
 
     @staticmethod
@@ -631,7 +634,8 @@ class ColorDistributionDialog(BaseFramelessDialog):
         return {
             'text': tr('color_distribution.hue_group_item_line',
                        name=ColorDistributionDialog._composition_name(item),
-                       area=f'{item["area_pct"]:.1f}%'),
+                       area=ColorDistributionDialog._pct_text(
+                           item['area_pct'])),
             'rgb': item['rgb'],
             'badge': '',
             'details': [],
@@ -647,13 +651,12 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
     @staticmethod
     def _segment_section(segments: list[dict], state: dict) -> dict:
-        """其他彩色的 OKLCH 邻接方向段小节（默认收起，随块展开）"""
+        """其他彩色的 OKLCH 邻接方向段小节（随行展开）"""
         return {
             'title': tr('color_distribution.hue_group_segments_title'),
             'note': '',
             'items': [ColorDistributionDialog._segment_item(segment, state)
                       for segment in segments],
-            'collapsed': True,
         }
 
     @staticmethod
@@ -667,7 +670,8 @@ class ColorDistributionDialog(BaseFramelessDialog):
                 hue=tr(f'color_wheel.hue_{segment["direction_name"]}'))
         return {
             'text': tr('color_distribution.hue_group_item_line', name=direction,
-                       area=f'{segment["area_pct"]:.1f}%'),
+                       area=ColorDistributionDialog._pct_text(
+                           segment['area_pct'])),
             'rgb': None,
             'badge': '',
             'details': [
@@ -693,7 +697,17 @@ class ColorDistributionDialog(BaseFramelessDialog):
     def _area_detail(area_pct: float) -> str:
         """详情面积：保留一位小数，与摘要整数取整互为核对"""
         return ColorDistributionDialog._detail_text(
-            'hue_group_detail_area', f'{area_pct:.1f}%')
+            'hue_group_detail_area',
+            ColorDistributionDialog._pct_text(area_pct))
+
+    @staticmethod
+    def _pct_text(value: float) -> str:
+        """一位小数百分比：精确零报 0%，非零但不足 0.05% 报 <0.1%"""
+        if value == 0.0:
+            return '0%'
+        if value < 0.05:
+            return tr('color_distribution.hue_group_less_than_point_one')
+        return f'{value:.1f}%'
 
     @staticmethod
     def _ranges_text(ranges: list[dict]) -> str:
@@ -713,7 +727,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
     def _chroma_value(chroma_pct: float | None, state: dict) -> str:
         """彩度贡献：零分母显示 —，首次出现附总彩度为零说明"""
         if chroma_pct is not None:
-            return f'{chroma_pct:.1f}%'
+            return ColorDistributionDialog._pct_text(chroma_pct)
         key = ('color_distribution.hue_group_chroma_none_first'
                if not state['chroma_none_shown']
                else 'color_distribution.hue_group_chroma_none')
