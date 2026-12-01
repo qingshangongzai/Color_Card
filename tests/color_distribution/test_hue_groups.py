@@ -392,7 +392,7 @@ def test_group_results_are_stable_across_seeds(monkeypatch):
         for result in results:
             composition = result['groups'][index]['composition']
             tops.append(next(item['area_pct'] for item in composition
-                             if item['kind'] == 'category'))
+                             if item['kind'] == 'family'))
         assert max(tops) - min(tops) <= 1.0
 
 

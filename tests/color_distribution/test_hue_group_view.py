@@ -59,7 +59,7 @@ def _range(start: float, end: float, wraps: bool = False) -> dict:
 
 
 def _category(area: float, chroma: float | None = 10.0,
-              reason: str | None = 'area',
+              reason: str | None = None,
               rgb: tuple[int, int, int] = (200, 30, 30)) -> dict:
     return {
         'kind': 'category', 'color_name': classify_color_name(rgb),
@@ -68,12 +68,28 @@ def _category(area: float, chroma: float | None = 10.0,
     }
 
 
-def _other_category(area: float, chroma: float | None,
-                    rgb: tuple[int, int, int] = (0, 60, 200)) -> dict:
+def _family(area: float = 100.0, chroma: float | None = 10.0,
+            reason: str | None = 'area',
+            rgb: tuple[int, int, int] = (200, 30, 30),
+            details: list[dict] | None = None) -> dict:
+    """主色系条目：明细默认为一个同色四字段类别"""
+    categories = details if details is not None else [
+        _category(area, chroma, None, rgb)]
     return {
-        'kind': 'category', 'color_name': classify_color_name(rgb),
+        'kind': 'family', 'color_name': classify_color_name(rgb),
         'neutral_L_id': None, 'rgb': rgb, 'area_pct': area,
-        'chroma_pct': chroma, 'retention_reason': None, 'details': [],
+        'chroma_pct': chroma, 'retention_reason': reason,
+        'details': categories,
+    }
+
+
+def _other_item(area: float, chroma: float | None,
+                families: list[dict]) -> dict:
+    """合并后的其他条目：明细为未保留色系"""
+    return {
+        'kind': 'other', 'color_name': None, 'neutral_L_id': None,
+        'rgb': None, 'area_pct': area, 'chroma_pct': chroma,
+        'retention_reason': None, 'details': families,
     }
 
 
@@ -98,7 +114,8 @@ def _group(area: float = 50.0, chroma: float | None = 50.0,
         'coverage_ranges': coverage if coverage is not None else [_range(2.0, 18.0)],
         'concentrated_range': concentrated if concentrated is not None
         else _range(4.0, 16.0),
-        'composition': composition if composition is not None else [_category(100.0)],
+        'composition': composition if composition is not None
+        else [_family(100.0)],
     }
 
 
@@ -108,7 +125,7 @@ def _other(area: float = 20.0, chroma: float | None = 30.0,
     return {
         'area_pct': area, 'chroma_pct': chroma,
         'composition': composition if composition is not None
-        else [_category(100.0)],
+        else [_family(100.0)],
         'segments': segments if segments is not None else [{
             'direction_hue': 200.0, 'direction_name': 'blue',
             'area_pct': area, 'chroma_pct': 30.0,
@@ -186,11 +203,11 @@ def test_small_retained_group_shows_less_than_one():
     assert sum(_area_of(block['area_text']) for block in view['blocks']) == 100
 
 
-def test_chroma_only_category_badge_and_detail_value():
-    """类别仅凭 chroma 保留时摘要带标记，详情保留实际 chroma 一位小数"""
+def test_chroma_only_family_badge_and_detail_value():
+    """色系仅凭 chroma 保留时摘要带标记，详情保留实际 chroma 一位小数"""
     group = _group(area=100.0, composition=[
-        _category(98.0, 1.0, 'area'),
-        _category(1.0, 60.0, 'chroma', rgb=(0, 0, 255)),
+        _family(98.0, 1.0, 'area'),
+        _family(1.0, 60.0, 'chroma', rgb=(0, 0, 255)),
     ])
     view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
     items = view['blocks'][0]['sections'][0]['items']
@@ -202,10 +219,41 @@ def test_chroma_only_category_badge_and_detail_value():
         items[1]['details'])
 
 
+def test_category_badge_is_not_inherited_from_family():
+    """四字段类别不显示色系级高彩标记，保留依据只在色系层"""
+    family = _family(10.0, 60.0, 'chroma', details=[
+        _category(10.0, 60.0)])
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([_group(area=100.0, composition=[family])]))
+    item = view['blocks'][0]['sections'][0]['items'][0]
+    child = item['children'][0]
+    assert item['badge'] == tr('color_distribution.hue_group_chroma_only')
+    assert child['badge'] == ''
+    retention_label = tr('color_distribution.hue_group_detail_retention')
+    assert all(retention_label not in line for line in child['details'])
+
+
+def test_family_summary_uses_family_label_and_children_keep_full_name():
+    """摘要只显示主色系；完整四字段名称仅出现在类别子项"""
+    family = _family(100.0, 12.0, 'both', rgb=(200, 10, 20), details=[
+        _category(100.0, 12.0, None, rgb=(150, 0, 10))])
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([_group(area=100.0, composition=[family])]))
+    item = view['blocks'][0]['sections'][0]['items'][0]
+    assert tr('color_name.family_red') in item['text']
+    full_child_name = ColorDistributionDialog._color_name_text(
+        family['details'][0]['color_name'])
+    assert full_child_name not in item['text']
+    child = item['children'][0]
+    assert full_child_name in child['text']
+    assert child['children'] == []
+    assert child['rgb'] is not None
+
+
 def test_chroma_detail_keeps_one_decimal():
     """彩度贡献在详情保留一位小数，不参与面积取整"""
     group = _group(area=100.0, chroma=12.3456,
-                   composition=[_category(100.0, 12.3456)])
+                   composition=[_family(100.0, 12.3456)])
     details = _blocks(ColorDistributionDialog._hue_groups_view(
         _hue_groups([group])), 'group')[0]['details']
     assert '12.3%' in ' '.join(details)
@@ -223,8 +271,8 @@ def test_pct_text_distinguishes_tiny_and_exact_zero():
 def test_tiny_area_and_chroma_show_less_than_point_one():
     """非零但四舍五入为 0 的面积与彩度不显示 0.0%"""
     group = _group(area=100.0, chroma=0.03, composition=[
-        _category(99.96, 99.97),
-        _category(0.04, 0.03, 'chroma', rgb=(0, 0, 255)),
+        _family(99.96, 99.97, 'both'),
+        _family(0.04, 0.03, 'chroma', rgb=(0, 0, 255)),
     ])
     block = _blocks(ColorDistributionDialog._hue_groups_view(
         _hue_groups([group])), 'group')[0]
@@ -273,6 +321,9 @@ def test_zero_groups_reports_no_direction_and_other_block():
                            'color_distribution.hue_group_segments_title')]
     assert segment_section, '其他彩色必须有方向段小节'
     assert segment_section[0]['items']
+    segment_details = ' '.join(segment_section[0]['items'][0]['details'])
+    assert tr('color_distribution.hue_group_detail_area') in segment_details
+    assert tr('color_distribution.hue_group_detail_chroma') in segment_details
 
 
 def test_all_neutral_shows_dash_without_nan():
@@ -341,7 +392,7 @@ def test_block_details_cover_retention_chroma_and_method():
 def test_detail_area_keeps_one_decimal():
     """详情面积保留一位小数，摘要仍为同层整数"""
     group = _group(area=42.42, composition=[
-        _category(42.42), _category(57.58, rgb=(0, 0, 255))])
+        _family(42.42), _family(57.58, rgb=(0, 0, 255))])
     view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
     block = _blocks(view, 'group')[0]
     assert block['area_text'] == '100%'
@@ -350,6 +401,45 @@ def test_detail_area_keeps_one_decimal():
     assert '42.4%' in group_details
     item_details = ' '.join(block['sections'][0]['items'][0]['details'])
     assert '42.4%' in item_details
+
+
+def test_group_and_other_details_include_naming_notes():
+    """群详情说明主方向与灰名口径，其他彩色详情不含父群主方向说明"""
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([_group(area=60.0)], other=_other(area=40.0)))
+    group_details = ' '.join(_blocks(view, 'group')[0]['details'])
+    other_details = ' '.join(_blocks(view, 'other')[0]['details'])
+    assert tr('color_distribution.hue_group_detail_naming_note') \
+        in group_details
+    assert tr('color_distribution.hue_group_other_detail_naming_note') \
+        in other_details
+    assert tr('color_distribution.hue_group_detail_naming_note') \
+        not in other_details
+
+
+def test_unretained_families_expand_to_nested_categories():
+    """其他可展开未保留色系，色系再展开四字段类别，面积一位小数"""
+    first = _family(0.6, 2.0, None, rgb=(0, 0, 255), details=[
+        _category(0.4, 1.0, None, rgb=(0, 0, 255)),
+        _category(0.2, 1.0, None, rgb=(0, 60, 200)),
+    ])
+    second = _family(0.4, 1.0, None, rgb=(0, 200, 0))
+    other_item = _other_item(1.0, 3.0, [first, second])
+    group = _group(area=100.0,
+                   composition=[_family(99.0), other_item])
+    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
+    merged_row = view['blocks'][0]['sections'][0]['items'][-1]
+    assert merged_row['text'].startswith(
+        tr('color_distribution.hue_group_composition_other'))
+    assert len(merged_row['children']) == 2
+    family_row = merged_row['children'][0]
+    assert family_row['text'].endswith('0.6%')
+    assert family_row['rgb'] is not None
+    assert family_row['badge'] == ''
+    assert len(family_row['children']) == 2
+    category_row = family_row['children'][0]
+    assert category_row['text'].endswith('0.4%')
+    assert category_row['children'] == []
 
 
 def test_estimate_and_gray_name_notes_are_visible():
@@ -369,38 +459,209 @@ def test_estimate_and_gray_name_notes_are_visible():
     assert '灰' in section['note']
 
 
-def test_merged_categories_expandable_with_one_decimal_areas():
-    """类别「其他」可展开被合并类别，明细面积保留一位小数"""
-    merged = [_other_category(0.6, 2.0), _other_category(0.4, 1.0)]
-    other_item = {
-        'kind': 'other', 'color_name': None, 'neutral_L_id': None,
-        'rgb': None, 'area_pct': 1.0, 'chroma_pct': 3.0,
-        'retention_reason': None, 'details': merged,
-    }
-    group = _group(area=100.0, composition=[_category(99.0), other_item])
-    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
-    items = view['blocks'][0]['sections'][0]['items']
-    merged_row = items[-1]
-    assert merged_row['text'].startswith(
-        tr('color_distribution.hue_group_composition_other'))
-    assert len(merged_row['children']) == 2
-    assert merged_row['children'][0]['text'].endswith('0.6%')
-    assert merged_row['children'][0]['rgb'] is not None
+def _other_families(families: list[dict]) -> dict:
+    return _other_item(sum(item['area_pct'] for item in families),
+                       sum((item['chroma_pct'] or 0.0) for item in families),
+                       families)
+
+
+def _family_label(rgb: tuple[int, int, int]) -> str:
+    family_id = classify_color_name(rgb)['family_id']
+    return tr(f'color_name.family_{family_id}')
+
+
+def test_other_item_names_follow_parent_context():
+    """其他条目名称按父块上下文：群内、顶层其他彩色、近中性各不相同"""
+    merged = [_family(0.5, 2.0, None, rgb=(0, 0, 255))]
+    group = _group(area=100.0, composition=[
+        _family(99.5), _other_families(merged)])
+    group_item = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group]))['blocks'][0]['sections'][0]['items'][-1]
+    assert group_item['name'] == tr(
+        'color_distribution.hue_group_composition_other')
+
+    other = _other(composition=[_family(99.5), _other_families(merged)])
+    other_item = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([], other=other))['blocks'][0]['sections'][0]['items'][-1]
+    assert other_item['name'] == tr(
+        'color_distribution.hue_group_other_composition_remaining')
+
+    neutral = _neutral(composition=[
+        _neutral_category(2, 90.0, 20.0),
+        _other_item(10.0, None, [_neutral_category(0, 10.0, None)])])
+    neutral_item = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([], neutral=neutral))['blocks'][0]['sections'][0]['items'][-1]
+    assert neutral_item['name'] == tr(
+        'color_distribution.hue_group_neutral_composition_remaining')
+
+
+def test_other_preview_single_and_pair_templates():
+    """其他预览：单个色系用单模板；两个色系标出最大面积与次项最高 chroma"""
+    single = [_family(2.0, 5.0, None, rgb=(0, 0, 255))]
+    group = _group(composition=[_family(98.0), _other_families(single)])
+    preview = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group]))['blocks'][0]['sections'][0]['items'][-1]['preview']
+    assert preview == tr(
+        'color_distribution.hue_group_other_preview_single',
+        name=_family_label((0, 0, 255)), count=1)
+
+    first = _family(6.0, 2.0, None, rgb=(200, 30, 30))
+    second = _family(3.0, 8.0, None, rgb=(0, 0, 255))
+    group = _group(composition=[
+        _family(91.0), _other_families([first, second])])
+    preview = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group]))['blocks'][0]['sections'][0]['items'][-1]['preview']
+    assert preview == tr(
+        'color_distribution.hue_group_other_preview_pair',
+        first_name=_family_label((200, 30, 30)),
+        second_name=_family_label((0, 0, 255)), count=2)
+
+
+def test_other_preview_second_item_uses_area_then_rgb_ties():
+    """次项并列 chroma 时按面积取大者，再按代表 RGB 稳定决胜"""
+    first = _family(7.0, 2.0, None, rgb=(200, 30, 30))
+    smaller = _family(1.0, 8.0, None, rgb=(0, 0, 255))
+    larger = _family(2.0, 8.0, None, rgb=(0, 200, 0))
+    group = _group(composition=[
+        _family(90.0), _other_families([first, smaller, larger])])
+    preview = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group]))['blocks'][0]['sections'][0]['items'][-1]['preview']
+    expected = tr(
+        'color_distribution.hue_group_other_preview_pair',
+        first_name=_family_label((200, 30, 30)),
+        second_name=_family_label((0, 200, 0)), count=3)
+    assert preview == expected
+
+    green = _family(2.0, 8.0, None, rgb=(0, 200, 0))
+    blue = _family(2.0, 8.0, None, rgb=(0, 0, 255))
+    group = _group(composition=[
+        _family(89.0), _other_families([first, green, blue])])
+    preview = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group]))['blocks'][0]['sections'][0]['items'][-1]['preview']
+    assert preview == tr(
+        'color_distribution.hue_group_other_preview_pair',
+        first_name=_family_label((200, 30, 30)),
+        second_name=_family_label((0, 0, 255)), count=3)
+
+
+def test_other_preview_without_chroma_shows_single_template():
+    """全部 chroma 为 None 时只显示首个色系与总数"""
+    families = [_family(2.0, None, None, rgb=(0, 0, 255)),
+                _family(1.0, None, None, rgb=(0, 200, 0))]
+    group = _group(composition=[_family(97.0), _other_families(families)])
+    preview = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group]))['blocks'][0]['sections'][0]['items'][-1]['preview']
+    assert preview == tr(
+        'color_distribution.hue_group_other_preview_single',
+        name=_family_label((0, 0, 255)), count=2)
+
+
+def test_neutral_other_has_no_preview():
+    """近中性其他不设置色系预览"""
+    neutral = _neutral(composition=[
+        _neutral_category(2, 90.0, 20.0),
+        _other_item(10.0, None, [_neutral_category(0, 10.0, None)])])
+    item = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([], neutral=neutral))['blocks'][0]['sections'][0]['items'][-1]
+    assert item['preview'] == ''
+
+
+def test_family_hint_single_and_multiple():
+    """群行提示只描述仅凭 chroma 保留的色系，给出最高者与总数"""
+    single = _group(composition=[
+        _family(99.0, 50.0, 'both'),
+        _family(1.0, 6.0, 'chroma', rgb=(0, 0, 255))])
+    hint = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([single]))['blocks'][0]
+    assert hint['family_hint'] == tr(
+        'color_distribution.hue_group_family_hint_single',
+        name=_family_label((0, 0, 255)))
+    assert hint['family_hint_name'] == _family_label((0, 0, 255))
+
+    multiple = _group(composition=[
+        _family(98.0, 50.0, 'both'),
+        _family(1.0, 6.0, 'chroma', rgb=(0, 0, 255)),
+        _family(1.0, 9.0, 'chroma', rgb=(0, 200, 0))])
+    hint = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([multiple]))['blocks'][0]['family_hint']
+    assert hint == tr('color_distribution.hue_group_family_hint_multiple',
+                      name=_family_label((0, 200, 0)), count=2)
+
+
+def test_family_hint_uses_average_chroma_then_area_and_rgb():
+    """相对彩度提示先按平均彩度取最高，再按面积、代表 RGB 稳定决胜"""
+    lower_share = _group(composition=[
+        _family(98.0, 50.0, 'both'),
+        _family(1.5, 6.0, 'chroma', rgb=(0, 200, 0)),
+        _family(0.5, 6.0, 'chroma', rgb=(0, 0, 255)),
+    ])
+    hint = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([lower_share]))['blocks'][0]['family_hint']
+    assert hint == tr('color_distribution.hue_group_family_hint_multiple',
+                      name=_family_label((0, 0, 255)), count=2)
+
+    area_tie = _group(composition=[
+        _family(98.5, 50.0, 'both'),
+        _family(1.0, 6.0, 'chroma', rgb=(0, 200, 0)),
+        _family(0.5, 3.0, 'chroma', rgb=(0, 0, 255)),
+    ])
+    hint = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([area_tie]))['blocks'][0]['family_hint']
+    assert hint == tr('color_distribution.hue_group_family_hint_multiple',
+                      name=_family_label((0, 200, 0)), count=2)
+
+    tie = _group(composition=[
+        _family(98.0, 50.0, 'both'),
+        _family(1.0, 6.0, 'chroma', rgb=(200, 30, 30)),
+        _family(1.0, 6.0, 'chroma', rgb=(0, 0, 255)),
+    ])
+    hint = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([tie]))['blocks'][0]['family_hint']
+    assert hint == tr('color_distribution.hue_group_family_hint_multiple',
+                      name=_family_label((0, 0, 255)), count=2)
+
+
+def test_family_hint_absent_for_other_neutral_and_non_chroma_groups():
+    """没有高彩色系、其他彩色行与近中性行都不生成提示"""
+    no_chroma = _group(composition=[_family(100.0, 50.0, 'both')])
+    view = ColorDistributionDialog._hue_groups_view(
+        _hue_groups([no_chroma], other=_other(),
+                    neutral=_neutral()))
+    assert view['blocks'][0]['family_hint'] == ''
+    assert _blocks(view, 'other')[0]['family_hint'] == ''
+    assert _blocks(view, 'neutral')[0]['family_hint'] == ''
 
 
 # ==================== 六语言 ====================
 
 def _full_view() -> dict:
-    """涵盖普通群、其他彩色方向段与近中性零分母的完整视图"""
+    """涵盖色系提示、其他预览、方向段与近中性零分母的完整视图"""
     outside = _range(200.0, 210.0)
     segments = [{'direction_hue': None, 'direction_name': None,
                  'area_pct': 30.0, 'chroma_pct': None,
                  'coverage_ranges': [outside]}]
+    group_composition = [
+        _family(99.0, 50.0, 'both'),
+        _family(1.0, 60.0, 'chroma', rgb=(0, 0, 255)),
+    ]
+    other_composition = [
+        _family(70.0, 10.0, 'area', rgb=(0, 0, 255)),
+        _other_families([
+            _family(20.0, 5.0, None, rgb=(0, 200, 0)),
+            _family(10.0, 8.0, None, rgb=(0, 60, 200)),
+        ]),
+    ]
+    neutral_composition = [
+        _neutral_category(2, 90.0, 20.0),
+        _other_item(10.0, None, [_neutral_category(0, 10.0, None)]),
+    ]
     return _hue_groups(
-        [_group(area=50.0, reason='both')],
-        other=_other(area=20.0, chroma=None, segments=segments),
+        [_group(area=50.0, reason='both',
+                composition=group_composition)],
+        other=_other(area=20.0, chroma=None,
+                     composition=other_composition, segments=segments),
         neutral=_neutral(area=30.0, chroma=None,
-                         composition=[_neutral_category(2, 100.0, None)]))
+                         composition=neutral_composition))
 
 
 def test_share_bar_covers_top_level_areas_with_direction_hue():

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 from typing import ClassVar
 
@@ -311,8 +312,59 @@ class _HueGroupSwatch(QLabel):
             f'border-radius: {self._SIZE // 2}px;')
 
 
+class _HueGroupAnnotation(QWidget):
+    """群行副注记：强调色竖线、可选色系名高亮，与标题同左边界"""
+
+    _INDENT = 0
+    _BAR_WIDTH = 2
+
+    def __init__(self, text: str, name: str = '', role: str = 'secondary',
+                 parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._name = name
+        if name and name in text:
+            self._prefix, _, self._suffix = text.partition(name)
+        else:
+            self._name = ''
+            self._prefix, self._suffix = text, ''
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(self._INDENT, 0, 0, 0)
+        layout.setSpacing(6)
+        self._bar = QFrame()
+        self._bar.setFixedWidth(self._BAR_WIDTH)
+        self._bar.setSizePolicy(QSizePolicy.Policy.Fixed,
+                                QSizePolicy.Policy.Expanding)
+        self._bar.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        layout.addWidget(self._bar)
+        self._text = _HueGroupText('', role, point_size=8, wrap=True)
+        self._text.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        layout.addWidget(self._text, 1)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        """强调色竖线、高亮色系名与次要色文本随主题刷新"""
+        accent = get_accent_color().name()
+        self._bar.setStyleSheet(
+            f'background: {accent}; '
+            f'border-radius: {self._BAR_WIDTH // 2}px;')
+        if self._name:
+            highlighted = (f'<span style="color:{accent};">'
+                           f'{html.escape(self._name)}</span>')
+            self._text.setTextFormat(Qt.TextFormat.RichText)
+            self._text.setText(
+                html.escape(self._prefix) + highlighted
+                + html.escape(self._suffix))
+        else:
+            self._text.setTextFormat(Qt.TextFormat.PlainText)
+            self._text.setText(self._prefix)
+        self._text.apply_theme()
+
+
 class _HueGroupItemRow(QWidget):
-    """构成／方向段条目行：色块＋文案＋标记；有条目详情时可点击展开"""
+    """构成／方向段条目行：色块＋文案＋标记＋可选预览；可独立展开"""
 
     _ARROW_COLLAPSED = '▸'
     _ARROW_EXPANDED = '▾'
@@ -327,6 +379,8 @@ class _HueGroupItemRow(QWidget):
         self._details_built = False
         self._expanded = False
         self._expandable = bool(item.get('details') or item.get('children'))
+        self._arrow: QToolButton | None = None
+        self._preview: _HueGroupText | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(indent, 0, 0, 0)
         layout.setSpacing(1)
@@ -337,24 +391,30 @@ class _HueGroupItemRow(QWidget):
             swatch = _HueGroupSwatch(item['rgb'])
             self._swatches.append(swatch)
             row.addWidget(swatch)
-        text = _HueGroupText(item['text'], 'primary', point_size=9)
+        text = _HueGroupText(item['text'], 'primary', point_size=9,
+                             wrap=True)
         self._texts.append(text)
         row.addWidget(text, 1)
-        if item.get('badge'):
-            badge = _HueGroupText(item['badge'], 'accent', point_size=9)
-            self._texts.append(badge)
-            row.addWidget(badge)
-        self._arrow = _HueGroupText('', 'secondary', point_size=9)
-        self._texts.append(self._arrow)
-        row.addWidget(self._arrow)
-        layout.addLayout(row)
-
         if self._expandable:
-            self._arrow.setText(self._ARROW_COLLAPSED)
+            self._build_arrow(item, row)
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             for label in (*self._texts, *self._swatches):
                 label.setAttribute(
                     Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        layout.addLayout(row)
+
+        if item.get('badge'):
+            badge = _HueGroupText(item['badge'], 'accent', point_size=9,
+                                  wrap=True)
+            self._texts.append(badge)
+            layout.addWidget(badge)
+
+        preview = item.get('preview') or ''
+        if preview:
+            self._preview = _HueGroupText(preview, 'secondary', point_size=8,
+                                          wrap=True)
+            self._texts.append(self._preview)
+            layout.addWidget(self._preview)
 
         self._details = QWidget()
         self._details_layout = QVBoxLayout(self._details)
@@ -363,8 +423,21 @@ class _HueGroupItemRow(QWidget):
         self._details.setVisible(False)
         layout.addWidget(self._details)
 
+    def _build_arrow(self, item: dict, row: QHBoxLayout) -> None:
+        """条目行尾展开按钮：与顶层行同类的可聚焦工具按钮"""
+        self._arrow = QToolButton()
+        self._arrow.setText(self._ARROW_COLLAPSED)
+        self._arrow.setAutoRaise(True)
+        self._arrow.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._arrow.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._arrow.setFixedSize(20, 20)
+        self._arrow.setAccessibleName(
+            item.get('expand_accessible') or item.get('name') or item['text'])
+        self._arrow.clicked.connect(self.toggle)
+        row.addWidget(self._arrow)
+
     def _build_details(self) -> None:
-        """首次展开时建立详情与被合并类别行（隐藏态不占用构造与排版）"""
+        """首次展开时建立详情与子条目行（隐藏态不占用构造与排版）"""
         for line in self._detail_source.get('details', ()):
             label = _HueGroupText(line, 'secondary', wrap=True)
             label.apply_theme()
@@ -385,13 +458,25 @@ class _HueGroupItemRow(QWidget):
             self._build_details()
             self._details_built = True
         self._details.setVisible(self._expanded)
-        self._arrow.setText(self._ARROW_EXPANDED if self._expanded
-                            else self._ARROW_COLLAPSED)
+        if self._arrow is not None:
+            self._arrow.setText(self._ARROW_EXPANDED if self._expanded
+                                else self._ARROW_COLLAPSED)
+            key = ('collapse_accessible' if self._expanded
+                   else 'expand_accessible')
+            self._arrow.setAccessibleName(
+                self._detail_source.get(key)
+                or self._detail_source.get('name')
+                or self._detail_source['text'])
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
             return
         if _click_in_details(self._details, event):
+            event.accept()
+            return
+        if (self._preview is not None
+                and self._preview.geometry().contains(
+                    event.position().toPoint())):
             event.accept()
             return
         self.toggle()
@@ -402,6 +487,8 @@ class _HueGroupItemRow(QWidget):
             text.apply_theme()
         for swatch in self._swatches:
             swatch.apply_theme()
+        if self._arrow is not None:
+            _style_arrow_button(self._arrow)
         for child in self._children:
             child.apply_theme()
 
@@ -466,41 +553,59 @@ class _HueGroupRow(QWidget):
         self._items: list[_HueGroupItemRow] = []
         self._expanded = False
         self._details_built = False
+        self._hint: _HueGroupAnnotation | None = None
+        self._badge_note: _HueGroupAnnotation | None = None
+        self._annotations: QWidget | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 1, 0, 1)
         layout.setSpacing(1)
         head = QHBoxLayout()
         head.setSpacing(6)
-        swatch = _HueGroupSwatch(_share_marker_rgb(block))
-        self._swatches.append(swatch)
-        head.addWidget(swatch)
         title = _HueGroupText(block['title'], 'primary', bold=True,
                               point_size=9, wrap=True)
         self._texts.append(title)
         head.addWidget(title, 1)
-        if block.get('note'):
-            note = _HueGroupText(block['note'], 'secondary', point_size=8)
-            self._texts.append(note)
-            head.addWidget(note)
-        if block.get('badge'):
-            badge = _HueGroupText(block['badge'], 'accent', point_size=8)
-            self._texts.append(badge)
-            head.addWidget(badge)
-        head.addStretch(1)
+        swatch = _HueGroupSwatch(_share_marker_rgb(block))
+        self._swatches.append(swatch)
+        head.addWidget(swatch, 0, Qt.AlignmentFlag.AlignTop)
         area = _HueGroupText(block['area_text'], 'primary', point_size=9)
         self._texts.append(area)
-        head.addWidget(area)
+        head.addWidget(area, 0, Qt.AlignmentFlag.AlignTop)
         self._arrow = QToolButton()
         self._arrow.setText(self._ARROW_COLLAPSED)
         self._arrow.setAutoRaise(True)
         self._arrow.setCursor(Qt.CursorShape.PointingHandCursor)
         self._arrow.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._arrow.setFixedSize(20, 20)
-        self._arrow.setAccessibleName(block['title'])
+        self._arrow.setAccessibleName(
+            block.get('expand_accessible') or block['title'])
         self._arrow.clicked.connect(self.toggle)
-        head.addWidget(self._arrow)
+        head.addWidget(self._arrow, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(head)
+
+        if block.get('note'):
+            note = _HueGroupText(block['note'], 'secondary', point_size=8,
+                                 wrap=True)
+            self._texts.append(note)
+            layout.addWidget(note)
+
+        badge_text = block.get('badge') or ''
+        hint = block.get('family_hint') or ''
+        if badge_text or hint:
+            self._annotations = QWidget()
+            annotation_layout = QVBoxLayout(self._annotations)
+            annotation_layout.setContentsMargins(0, 0, 0, 0)
+            annotation_layout.setSpacing(1)
+            if badge_text:
+                self._badge_note = _HueGroupAnnotation(
+                    badge_text, role='accent')
+                annotation_layout.addWidget(self._badge_note)
+            if hint:
+                self._hint = _HueGroupAnnotation(
+                    hint, block.get('family_hint_name') or '')
+                annotation_layout.addWidget(self._hint)
+            layout.addWidget(self._annotations)
 
         self._details = QWidget()
         self._details_layout = QVBoxLayout(self._details)
@@ -523,7 +628,7 @@ class _HueGroupRow(QWidget):
             self._details_layout.addWidget(label)
         for section in self._block['sections']:
             title = _HueGroupText(section['title'], 'secondary', bold=True,
-                                  point_size=8)
+                                  point_size=8, wrap=True)
             title.apply_theme()
             self._texts.append(title)
             self._details_layout.addWidget(title)
@@ -554,8 +659,13 @@ class _HueGroupRow(QWidget):
             self._build_details()
             self._details_built = True
         self._details.setVisible(expanded)
+        if self._annotations is not None:
+            self._annotations.setVisible(not expanded)
         self._arrow.setText(self._ARROW_EXPANDED if expanded
                             else self._ARROW_COLLAPSED)
+        key = 'collapse_accessible' if expanded else 'expand_accessible'
+        self._arrow.setAccessibleName(
+            self._block.get(key) or self._block['title'])
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
@@ -573,6 +683,10 @@ class _HueGroupRow(QWidget):
             swatch.apply_theme()
         for item in self._items:
             item.apply_theme()
+        if self._badge_note is not None:
+            self._badge_note.apply_theme()
+        if self._hint is not None:
+            self._hint.apply_theme()
         _style_arrow_button(self._arrow)
 
 

@@ -481,10 +481,16 @@ class ColorDistributionDialog(BaseFramelessDialog):
     @staticmethod
     def _group_block(group: dict, index: int, area_text: str,
                      state: dict) -> dict:
-        """独立群块：主方向、集中范围、总覆盖段数与详细口径"""
+        """独立群块：主方向、集中范围、总覆盖段、高彩色系提示与口径"""
         concentrated = ColorDistributionDialog._range_text(
             (group['concentrated_range']['start'],
              group['concentrated_range']['end']))
+        composition = group['composition']
+        family_hint, family_hint_name = \
+            ColorDistributionDialog._family_hint(composition)
+        title_text = tr('color_distribution.hue_group_title', index=index,
+                        direction=tr(f'color_wheel.hue_'
+                                     f'{group["direction_name"]}'))
         details = [
             ColorDistributionDialog._area_detail(group['area_pct']),
             ColorDistributionDialog._detail_text(
@@ -502,58 +508,70 @@ class ColorDistributionDialog(BaseFramelessDialog):
             ColorDistributionDialog._detail_text(
                 'hue_group_detail_method',
                 tr('color_distribution.hue_group_method_text')),
+            tr('color_distribution.hue_group_detail_naming_note'),
         ]
         return {
             'kind': 'group',
-            'title': tr('color_distribution.hue_group_title', index=index,
-                        direction=tr(f'color_wheel.hue_'
-                                     f'{group["direction_name"]}')),
+            'title': title_text,
             'note': '',
             'badge': (tr('color_distribution.hue_group_chroma_only')
                       if group['retention_reason'] == 'chroma' else ''),
             'hue': group['direction_hue'],
             'area_pct': group['area_pct'],
             'area_text': area_text,
+            'family_hint': family_hint,
+            'family_hint_name': family_hint_name,
             'details': details,
             'sections': [ColorDistributionDialog._composition_section(
-                group['composition'], state)],
+                composition, state)],
+            **ColorDistributionDialog._row_accessibility(title_text),
         }
 
     @staticmethod
     def _other_block(other: dict, area_text: str, state: dict) -> dict:
         """其他彩色块：不输出父级方向或范围，展开后给方向段与构成"""
+        title_text = tr('color_distribution.hue_group_other_title')
         return {
             'kind': 'other',
-            'title': tr('color_distribution.hue_group_other_title'),
+            'title': title_text,
             'note': tr('color_distribution.hue_group_other_note'),
             'badge': '',
             'hue': None,
             'area_pct': other['area_pct'],
             'area_text': area_text,
+            'family_hint': '',
+            'family_hint_name': '',
             'details': [ColorDistributionDialog._area_detail(other['area_pct']),
                         ColorDistributionDialog._detail_text(
                             'hue_group_detail_chroma',
                             ColorDistributionDialog._chroma_value(
-                                other['chroma_pct'], state))],
+                                other['chroma_pct'], state)),
+                        tr('color_distribution.'
+                           'hue_group_other_detail_naming_note')],
             'sections': [
                 ColorDistributionDialog._composition_section(
-                    other['composition'], state),
+                    other['composition'], state,
+                    other_label_key='hue_group_other_composition_remaining'),
                 ColorDistributionDialog._segment_section(
                     other['segments'], state),
             ],
+            **ColorDistributionDialog._row_accessibility(title_text),
         }
 
     @staticmethod
     def _neutral_block(neutral: dict, area_text: str, state: dict) -> dict:
         """近中性及极暗内容块：五个固定明度组，不经过模型命名"""
+        title_text = tr('color_distribution.hue_group_neutral_title')
         return {
             'kind': 'neutral',
-            'title': tr('color_distribution.hue_group_neutral_title'),
+            'title': title_text,
             'note': '',
             'badge': '',
             'hue': None,
             'area_pct': neutral['area_pct'],
             'area_text': area_text,
+            'family_hint': '',
+            'family_hint_name': '',
             'details': [ColorDistributionDialog._area_detail(
                             neutral['area_pct']),
                         ColorDistributionDialog._detail_text(
@@ -563,13 +581,17 @@ class ColorDistributionDialog(BaseFramelessDialog):
             'sections': [ColorDistributionDialog._composition_section(
                 neutral['composition'], state,
                 title_key='hue_group_neutral_composition_title',
-                note_key='hue_group_neutral_composition_note')],
+                note_key='hue_group_neutral_composition_note',
+                other_label_key='hue_group_neutral_composition_remaining')],
+            **ColorDistributionDialog._row_accessibility(title_text),
         }
 
     @staticmethod
     def _composition_section(composition: list[dict], state: dict,
                              title_key: str = 'hue_group_composition_title',
-                             note_key: str = 'hue_group_composition_note') -> dict:
+                             note_key: str = 'hue_group_composition_note',
+                             other_label_key: str = (
+                                 'hue_group_composition_other')) -> dict:
         """构成小节：面积整数同层合计 100%，chroma 只在详情
 
         Args:
@@ -577,74 +599,155 @@ class ColorDistributionDialog(BaseFramelessDialog):
             state: 本次视图的彩度说明首次出现状态
             title_key: 小节标题词条名（固定格命名或固定明度组）
             note_key: 小节说明词条名
+            other_label_key: 其他条目名称词条名（按父块上下文）
         """
         texts = ColorDistributionDialog._area_texts(
             [item['area_pct'] for item in composition])
         return {
             'title': tr(f'color_distribution.{title_key}'),
             'note': tr(f'color_distribution.{note_key}'),
-            'items': [ColorDistributionDialog._composition_item(item, text, state)
+            'items': [ColorDistributionDialog._composition_item(
+                          item, text, state, other_label_key)
                       for item, text in zip(composition, texts)],
         }
 
     @staticmethod
-    def _composition_item(item: dict, area_text: str, state: dict) -> dict:
-        """构成条目：色块与名称同源，高彩小面积标记，详情给彩度与保留依据"""
+    def _composition_item(item: dict, area_text: str, state: dict,
+                          other_label_key: str) -> dict:
+        """构成条目：色系只显示主色系名，其他按父块上下文命名"""
         if item['kind'] == 'other':
+            name = tr(f'color_distribution.{other_label_key}')
             return {
                 'text': tr('color_distribution.hue_group_item_line',
-                           name=tr('color_distribution.hue_group_composition_other'),
-                           area=area_text),
+                           name=name, area=area_text),
+                'name': name,
                 'rgb': None,
                 'badge': '',
-                'details': [
-                    ColorDistributionDialog._area_detail(item['area_pct']),
-                    ColorDistributionDialog._detail_text(
-                        'hue_group_detail_chroma',
-                        ColorDistributionDialog._chroma_value(
-                            item['chroma_pct'], state)),
-                ],
-                'children': [ColorDistributionDialog._merged_item(child)
+                'preview': ColorDistributionDialog._other_preview(
+                    item['details']),
+                'details': ColorDistributionDialog._item_details(item, state),
+                'children': [ColorDistributionDialog._merged_item(child, state)
                              for child in item['details']],
+                **ColorDistributionDialog._row_accessibility(name),
             }
-        details = [ColorDistributionDialog._area_detail(item['area_pct']),
-                   ColorDistributionDialog._detail_text(
-                       'hue_group_detail_chroma',
-                       ColorDistributionDialog._chroma_value(
-                           item['chroma_pct'], state))]
+        name = ColorDistributionDialog._composition_name(item)
+        children = ([ColorDistributionDialog._merged_item(child, state)
+                     for child in item['details']]
+                    if item['kind'] == 'family' else [])
+        return {
+            'text': tr('color_distribution.hue_group_item_line',
+                       name=name, area=area_text),
+            'name': name,
+            'rgb': item['rgb'],
+            'badge': (tr('color_distribution.hue_group_chroma_only')
+                      if item['kind'] == 'family'
+                      and item['retention_reason'] == 'chroma' else ''),
+            'details': ColorDistributionDialog._item_details(item, state),
+            'children': children,
+            **ColorDistributionDialog._row_accessibility(name),
+        }
+
+    @staticmethod
+    def _merged_item(item: dict, state: dict) -> dict:
+        """展开层级条目：色系保留类别子项，类别与明度组为叶项"""
+        name = ColorDistributionDialog._composition_name(item)
+        children = ([ColorDistributionDialog._merged_item(child, state)
+                     for child in item['details']]
+                    if item['kind'] == 'family' else [])
+        return {
+            'text': tr('color_distribution.hue_group_item_line',
+                       name=name,
+                       area=ColorDistributionDialog._pct_text(
+                           item['area_pct'])),
+            'name': name,
+            'rgb': item['rgb'],
+            'badge': '',
+            'details': ColorDistributionDialog._item_details(item, state),
+            'children': children,
+            **ColorDistributionDialog._row_accessibility(name),
+        }
+
+    @staticmethod
+    def _item_details(item: dict, state: dict) -> list[str]:
+        """条目详情：面积与 chroma 贡献，保留依据仅在存在时追加"""
+        details = [
+            ColorDistributionDialog._area_detail(item['area_pct']),
+            ColorDistributionDialog._detail_text(
+                'hue_group_detail_chroma',
+                ColorDistributionDialog._chroma_value(item['chroma_pct'], state)),
+        ]
         if item['retention_reason']:
             details.append(ColorDistributionDialog._detail_text(
                 'hue_group_detail_retention',
                 tr(f'color_distribution.hue_group_retention_'
                    f'{item["retention_reason"]}')))
-        return {
-            'text': tr('color_distribution.hue_group_item_line',
-                       name=ColorDistributionDialog._composition_name(item),
-                       area=area_text),
-            'rgb': item['rgb'],
-            'badge': (tr('color_distribution.hue_group_chroma_only')
-                      if item['retention_reason'] == 'chroma' else ''),
-            'details': details,
-            'children': [],
-        }
+        return details
 
     @staticmethod
-    def _merged_item(item: dict) -> dict:
-        """被合并类别明细：详情口径保留一位小数，无进一步展开"""
+    def _family_label(item: dict) -> str:
+        """色系摘要名：只翻译主色系，不含明暗或次要色系"""
+        return tr(f'color_name.family_{item["color_name"]["family_id"]}')
+
+    @staticmethod
+    def _family_hint(composition: list[dict]) -> tuple[str, str]:
+        """群行相对彩度提示：在仅凭 chroma 保留的色系中取平均彩度最高者
+
+        平均彩度按 chroma 贡献占比 / 面积占比计算，与父群平均彩度之比同序；
+        并列依次按面积、代表 RGB 决胜。
+        """
+        chroma_only = [item for item in composition
+                       if item['kind'] == 'family'
+                       and item['retention_reason'] == 'chroma']
+        if not chroma_only:
+            return '', ''
+        best = min(chroma_only,
+                   key=lambda item: (-(item['chroma_pct'] / item['area_pct']),
+                                     -item['area_pct'], str(item['rgb'])))
+        name = ColorDistributionDialog._family_label(best)
+        if len(chroma_only) == 1:
+            return (tr('color_distribution.hue_group_family_hint_single',
+                       name=name), name)
+        return (tr('color_distribution.hue_group_family_hint_multiple',
+                   name=name, count=len(chroma_only)), name)
+
+    @staticmethod
+    def _other_preview(items: list[dict]) -> str:
+        """彩色其他预览：首项最大面积，次项其余色系中 chroma 贡献最高"""
+        families = [item for item in items if item['kind'] == 'family']
+        if not families:
+            return ''
+        count = len(families)
+        first_name = ColorDistributionDialog._family_label(families[0])
+        ranked = [item for item in families[1:]
+                  if item['chroma_pct'] is not None]
+        if not ranked:
+            return tr('color_distribution.hue_group_other_preview_single',
+                      name=first_name, count=count)
+        second = min(ranked,
+                     key=lambda item: (-(item['chroma_pct'] or 0.0),
+                                       -item['area_pct'], str(item['rgb'])))
+        return tr('color_distribution.hue_group_other_preview_pair',
+                  first_name=first_name,
+                  second_name=ColorDistributionDialog._family_label(second),
+                  count=count)
+
+    @staticmethod
+    def _row_accessibility(name: str) -> dict:
+        """行展开无障碍文案：名称由视图模型注入，控件内不翻译"""
         return {
-            'text': tr('color_distribution.hue_group_item_line',
-                       name=ColorDistributionDialog._composition_name(item),
-                       area=ColorDistributionDialog._pct_text(
-                           item['area_pct'])),
-            'rgb': item['rgb'],
-            'badge': '',
-            'details': [],
-            'children': [],
+            'expand_accessible': tr(
+                'color_distribution.hue_group_row_expand_accessible',
+                name=name),
+            'collapse_accessible': tr(
+                'color_distribution.hue_group_row_collapse_accessible',
+                name=name),
         }
 
     @staticmethod
     def _composition_name(item: dict) -> str:
-        """构成条目名称：固定格模型色名或固定明度组词条"""
+        """构成条目名称：色系只取主色系，其余取完整色名或固定明度组词条"""
+        if item['kind'] == 'family':
+            return ColorDistributionDialog._family_label(item)
         if item['color_name'] is not None:
             return ColorDistributionDialog._color_name_text(item['color_name'])
         return tr(f'color_distribution.hue_group_{item["neutral_L_id"]}')
@@ -672,9 +775,11 @@ class ColorDistributionDialog(BaseFramelessDialog):
             'text': tr('color_distribution.hue_group_item_line', name=direction,
                        area=ColorDistributionDialog._pct_text(
                            segment['area_pct'])),
+            'name': direction,
             'rgb': None,
             'badge': '',
             'details': [
+                ColorDistributionDialog._area_detail(segment['area_pct']),
                 ColorDistributionDialog._detail_text(
                     'hue_group_detail_coverage',
                     ColorDistributionDialog._ranges_text(
@@ -685,6 +790,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
                         segment['chroma_pct'], state)),
             ],
             'children': [],
+            **ColorDistributionDialog._row_accessibility(direction),
         }
 
     @staticmethod

@@ -94,7 +94,7 @@ HUE_GROUP_MIN_AREA_PCT = 2.0             # 群／类别保留面积下限（%）
 HUE_GROUP_MIN_CHROMA_PCT = 3.0           # 群／类别保留 chroma 下限（%）
 HUE_GROUP_DIRECTION_MIN_RESULTANT = 0.1  # 方向段合成向量长度下限
 HUE_GROUP_NEUTRAL_L_GROUPS = 5           # 近中性及极暗内容的明度等距组数
-HUE_GROUP_ALGORITHM_VERSION = 1          # 口径版本，参与结果缓存键
+HUE_GROUP_ALGORITHM_VERSION = 2          # 口径版本，参与结果缓存键
 
 # 配色结构（Matsuda 模板拟合，验证集标定项）
 HARMONY_FIT_GOOD = 14.5           # 拟合达标基线（度）：各模板达标线按覆盖宽度折减
@@ -1123,32 +1123,56 @@ def _hue_group_grid_cells(lab: np.ndarray, C: np.ndarray, weights: np.ndarray,
     return cells, rgb, counts[occupied], chroma[occupied]
 
 
-def _hue_group_named_categories(cells: np.ndarray, cell_rgb: np.ndarray,
-                                cell_area: np.ndarray, cell_chroma: np.ndarray,
-                                name_cache: dict) -> dict:
-    """按四字段类别键汇总格面积/chroma，代表格取面积最大（并列 chroma、格序）"""
-    categories: dict[tuple, dict] = {}
+def _hue_group_named_families(cells: np.ndarray, cell_rgb: np.ndarray,
+                              cell_area: np.ndarray, cell_chroma: np.ndarray,
+                              name_cache: dict) -> dict:
+    """按主色系汇总格面积/chroma，同时保留色系内四字段类别
+
+    每个格心只按主色系归入一个色系；色系维护面积最大与 chroma 贡献最大
+    两种代表候选，格索引用于稳定决胜；四字段类别只维护面积最大候选。
+    """
+    families: dict[str, dict] = {}
     for i in range(len(cells)):
         rgb = (int(cell_rgb[i][0]), int(cell_rgb[i][1]), int(cell_rgb[i][2]))
         name = name_cache.get(rgb)
         if name is None:
             name = classify_color_name(rgb)
             name_cache[rgb] = name
+        area = float(cell_area[i])
+        chroma = float(cell_chroma[i])
+        family = families.get(name['family_id'])
+        if family is None:
+            family = {'area': 0.0, 'chroma': 0.0, 'categories': {},
+                      'area_best': (-1.0, -1.0, 0),
+                      'chroma_best': (-1.0, -1.0, 0)}
+            families[name['family_id']] = family
+        family['area'] += area
+        family['chroma'] += chroma
+        area_candidate = (area, chroma, -i)
+        if area_candidate > family['area_best']:
+            family['area_best'] = area_candidate
+            family['area_rgb'] = rgb
+            family['area_name'] = name
+        chroma_candidate = (chroma, area, -i)
+        if chroma_candidate > family['chroma_best']:
+            family['chroma_best'] = chroma_candidate
+            family['chroma_rgb'] = rgb
+            family['chroma_name'] = name
         key = (name['family_id'], name['secondary_family_id'],
                name['tone_id'], name['hue_modifier_id'])
-        entry = categories.get(key)
-        if entry is None:
-            entry = {'name': name, 'rgb': rgb, 'area': 0.0, 'chroma': 0.0,
-                     'best': (-1.0, -1.0, 0)}
-            categories[key] = entry
-        entry['area'] += float(cell_area[i])
-        entry['chroma'] += float(cell_chroma[i])
-        candidate = (float(cell_area[i]), float(cell_chroma[i]), -i)
-        if candidate > entry['best']:
-            entry['best'] = candidate
-            entry['rgb'] = rgb
-            entry['name'] = name
-    return categories
+        category = family['categories'].get(key)
+        if category is None:
+            category = {'name': name, 'rgb': rgb, 'area': 0.0, 'chroma': 0.0,
+                        'best': (-1.0, -1.0, 0)}
+            family['categories'][key] = category
+        category['area'] += area
+        category['chroma'] += chroma
+        candidate = (area, chroma, -i)
+        if candidate > category['best']:
+            category['best'] = candidate
+            category['rgb'] = rgb
+            category['name'] = name
+    return families
 
 
 def _hue_group_composition_sort_key(item: dict) -> tuple:
@@ -1159,7 +1183,7 @@ def _hue_group_composition_sort_key(item: dict) -> tuple:
 
 def _hue_group_other_item(merged: list[dict],
                           parent_chroma: float) -> dict:
-    """被合并类别汇总为 `其他` 条目（无代表色块），明细保留父内百分比与代表色"""
+    """未保留色系汇总为 `其他` 条目（无代表色块），明细保留父内百分比与代表色"""
     chroma = (sum(item['chroma_pct'] for item in merged)
               if parent_chroma > 0 else None)
     return {
@@ -1188,29 +1212,53 @@ def _hue_group_split_retained(items: list[dict],
     return kept
 
 
+def _hue_group_family_item(entry: dict, parent_area: float,
+                           parent_chroma: float) -> dict:
+    """色系条目：按保留原因选代表格，明细保留全部四字段类别"""
+    area_pct = entry['area'] / parent_area * 100.0
+    chroma_pct = (entry['chroma'] / parent_chroma * 100.0
+                  if parent_chroma > 0 else None)
+    reason = _hue_group_retention(area_pct, chroma_pct)
+    if reason == 'chroma':
+        rgb, name = entry['chroma_rgb'], entry['chroma_name']
+    else:
+        rgb, name = entry['area_rgb'], entry['area_name']
+    details = [_hue_group_category_item(category, parent_area, parent_chroma)
+               for category in entry['categories'].values()]
+    details.sort(key=_hue_group_composition_sort_key)
+    return {
+        'kind': 'family', 'color_name': name, 'neutral_L_id': None,
+        'rgb': rgb, 'area_pct': area_pct, 'chroma_pct': chroma_pct,
+        'retention_reason': reason, 'details': details,
+    }
+
+
+def _hue_group_category_item(entry: dict, parent_area: float,
+                             parent_chroma: float) -> dict:
+    """色系内四字段类别：面积最大格代表，不再单独参与保留门槛"""
+    return {
+        'kind': 'category', 'color_name': entry['name'], 'neutral_L_id': None,
+        'rgb': entry['rgb'], 'area_pct': entry['area'] / parent_area * 100.0,
+        'chroma_pct': (entry['chroma'] / parent_chroma * 100.0
+                       if parent_chroma > 0 else None),
+        'retention_reason': None, 'details': [],
+    }
+
+
 def _hue_group_grid_composition(lab: np.ndarray, C: np.ndarray,
                                 weights: np.ndarray, sel: np.ndarray,
                                 name_cache: dict) -> list[dict]:
-    """固定格命名估算：格心命名后按类别汇总（父集合为分母）"""
+    """固定格命名估算：格心按主色系汇总，色系内保留全部四字段类别"""
     parent_area = float(weights[sel].sum())
     if parent_area <= 0.0:
         return []
     parent_chroma = float(np.sum(weights[sel] * C[sel]))
     cells, cell_rgb, cell_area, cell_chroma = _hue_group_grid_cells(
         lab, C, weights, sel)
-    categories = _hue_group_named_categories(cells, cell_rgb, cell_area,
-                                             cell_chroma, name_cache)
-    items: list[dict] = []
-    for entry in categories.values():
-        area_pct = entry['area'] / parent_area * 100.0
-        chroma_pct = (entry['chroma'] / parent_chroma * 100.0
-                      if parent_chroma > 0 else None)
-        items.append({
-            'kind': 'category', 'color_name': entry['name'],
-            'neutral_L_id': None, 'rgb': entry['rgb'],
-            'area_pct': area_pct, 'chroma_pct': chroma_pct,
-            'retention_reason': None, 'details': [],
-        })
+    families = _hue_group_named_families(cells, cell_rgb, cell_area,
+                                         cell_chroma, name_cache)
+    items = [_hue_group_family_item(entry, parent_area, parent_chroma)
+             for entry in families.values()]
     return _hue_group_split_retained(items, parent_chroma)
 
 

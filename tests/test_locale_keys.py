@@ -71,3 +71,28 @@ def test_color_wheel_has_long_hue_names():
                    if f'color_wheel.hue_long_{hue_id}' not in flat]
         assert not missing, f'{lang} 缺失全称色名词条: {missing}'
 
+
+_HUE_GROUP_SUMMARY_KEYS = {
+    'color_distribution.hue_group_family_hint_single': {'name'},
+    'color_distribution.hue_group_family_hint_multiple': {'name', 'count'},
+    'color_distribution.hue_group_other_composition_remaining': set(),
+    'color_distribution.hue_group_neutral_composition_remaining': set(),
+    'color_distribution.hue_group_other_preview_single': {'name', 'count'},
+    'color_distribution.hue_group_other_preview_pair': {
+        'first_name', 'second_name', 'count'},
+    'color_distribution.hue_group_detail_naming_note': set(),
+    'color_distribution.hue_group_other_detail_naming_note': set(),
+    'color_distribution.hue_group_row_expand_accessible': {'name'},
+    'color_distribution.hue_group_row_collapse_accessible': {'name'},
+}
+
+
+def test_hue_group_summary_keys_and_placeholders():
+    """新增色系摘要词条的 key 与占位符在六份语言包中逐一存在"""
+    for lang in LOCALES:
+        flat = _load(lang)
+        for key, expected in _HUE_GROUP_SUMMARY_KEYS.items():
+            assert key in flat, f'{lang} 缺失词条: {key}'
+            got = set(_PLACEHOLDER.findall(flat[key]))
+            assert got == expected, f'{lang} 词条 {key} 占位符 {sorted(got)}'
+
