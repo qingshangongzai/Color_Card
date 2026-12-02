@@ -743,6 +743,10 @@ hue_group_neutral_2 = "中"
 hue_group_neutral_3 = "亮"
 hue_group_neutral_4 = "近白"
 hue_none = "—"
+hue_approx_hint = "≈ 表示色相角只是大致位置：±1 通道的变化会让它摆动不超过 30°"
+hue_neutral_hint = "三通道相等，纯中性色没有色相角"
+hue_unstable_hint = "该色接近中性，±1 通道邻域内的色相角跨度超过 30°，因此不显示角度"
+full_name_hint = "完整色名：{name}"
 
 [color_name]
 family_black = "黑"

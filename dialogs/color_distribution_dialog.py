@@ -30,7 +30,7 @@ from core import (
     get_luminance_sample_step,
 )
 from core.color_naming import hue_name
-from core.color_space import srgb_hsb_hue
+from core.color_space import hsb_hue_span, srgb_hsb_hue
 from ui.color_distribution_charts import (
     DominantColorsBarWidget,
     HueGroupsWidget,
@@ -48,6 +48,12 @@ _GRAY_COOL_MODIFIERS = ('cyan', 'blue', 'purple')
 
 # 分区固定顺序：视图与三区合计取整都按此序（并列余数也按此序分配）
 _ZONE_KEYS = ('dark', 'mid', 'bright')
+
+# 色相角展示阈值（度）：跨度 ≤5° 按精确角度显示，≤30° 加 ≈ 前缀，更大视为不可展示。
+# 5° 对齐色相直方图一格（core/color_distribution.HUE_BINS 为 72 格），
+# 30° 对齐技术色名一段（core/color_naming.hue_name 为 12 段）。
+_HUE_EXACT_SPAN_DEG = 5.0
+_HUE_APPROX_SPAN_DEG = 30.0
 
 # 分析中关闭但线程尚未结束的对话框：模态 exec() 在 hide() 时立即返回，
 # 调用方局部引用随之释放；这里暂持引用到 worker 自然结束，避免 QThread
@@ -957,28 +963,45 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
     @staticmethod
     def _palette_view(palette: list) -> list[dict]:
-        """主色卡视图模型（色相角由该条色块 RGB 现算，与色块同源）"""
+        """主色卡视图模型（色相角由该条色块 RGB 现算，与色块同源）
+
+        hue_state 供主色条按可信度分档，hue_hint 是角度不可信时的悬停说明；
+        full_name_hint 带完整色名，供色名被省略时悬停查看。
+        """
         views = []
         for i, item in enumerate(palette, 1):
+            display_name = ColorDistributionDialog._color_name_text(item['color_name'])
+            hue_text, hue_state, hue_hint = ColorDistributionDialog._hue_display(item['rgb'])
             views.append({
                 'rgb': item['rgb'], 'pct': item['weight_pct'],
-                'display_name': ColorDistributionDialog._color_name_text(item['color_name']),
-                'hue_text': ColorDistributionDialog._hue_text(item['rgb']),
+                'display_name': display_name,
+                'hue_text': hue_text, 'hue_state': hue_state, 'hue_hint': hue_hint,
+                'full_name_hint': tr('color_distribution.full_name_hint', name=display_name),
                 'index_label': tr('color_distribution.dominant', index=i),
             })
         return views
 
     @staticmethod
-    def _hue_text(rgb: tuple[int, int, int]) -> str:
-        """主色色块的色相角文案（HSB 轴，与色块同一 RGB 三元组）
+    def _hue_display(rgb: tuple[int, int, int]) -> tuple[str, str, str]:
+        """主色色块的色相角文案、可信度状态与悬停说明
 
-        三通道相等的纯中性色没有色相，显示占位符；其余按整数度显示，
-        四舍五入后到 360° 的按环形回绕为 0°。
+        状态取 'exact' / 'approx' / 'none'，说明为空表示无需解释。
+        三通道相等是纯中性色，没有色相；其余按该色 ±1 通道邻域内的色相跨度
+        分档：跨度越大，这个角度越只是粗略位置。跨度用 _HUE_EXACT_SPAN_DEG
+        与 _HUE_APPROX_SPAN_DEG 判定，两者都含等号。
         """
         if max(rgb) == min(rgb):
-            return tr('color_distribution.hue_none')
+            return (tr('color_distribution.hue_none'), 'none',
+                    tr('color_distribution.hue_neutral_hint'))
+        span = hsb_hue_span(rgb)
+        if span > _HUE_APPROX_SPAN_DEG:
+            return (tr('color_distribution.hue_none'), 'none',
+                    tr('color_distribution.hue_unstable_hint'))
         hue = float(srgb_hsb_hue(np.asarray(rgb, dtype=np.float64) / 255.0))
-        return f'{round(hue) % 360}°'
+        angle = f'{round(hue) % 360}°'
+        if span <= _HUE_EXACT_SPAN_DEG:
+            return angle, 'exact', ''
+        return f'≈{angle}', 'approx', tr('color_distribution.hue_approx_hint')
 
     # ==================== 卡片 ====================
 

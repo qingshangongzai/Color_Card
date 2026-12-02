@@ -742,6 +742,10 @@ hue_group_neutral_2 = "moyen"
 hue_group_neutral_3 = "clair"
 hue_group_neutral_4 = "presque blanc"
 hue_none = "—"
+hue_approx_hint = "≈ signale un angle de teinte approximatif : une variation de ±1 par canal le décale de 30° au plus"
+hue_neutral_hint = "Canaux égaux : un neutre pur n'a pas d'angle de teinte"
+hue_unstable_hint = "Quasi neutre : les angles de teinte du voisinage ±1 par canal s'étendent sur plus de 30°, il n'est donc pas affiché"
+full_name_hint = "Nom complet de la couleur : {name}"
 
 [color_name]
 family_black = "noir"

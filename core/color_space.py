@@ -26,6 +26,9 @@ _M2 = np.array([
 _M1_INV = np.linalg.inv(_M1)
 _M2_INV = np.linalg.inv(_M2)
 
+# 色相角邻域采样偏移：整数 RGB 每通道 ±1，组合出 27 个邻域色
+_HUE_NEIGHBOR_OFFSETS = np.array([-1.0, 0.0, 1.0])
+
 
 def srgb_to_linear_array(srgb: np.ndarray) -> np.ndarray:
     """sRGB 传递函数解码到线性 RGB（分段 gamma）
@@ -119,6 +122,23 @@ def srgb_hsb_hue(srgb: np.ndarray) -> np.ndarray:
     hue[gm] = 60.0 * (b[gm] - r[gm]) / delta[gm] + 120.0
     hue[bm] = 60.0 * (r[bm] - g[bm]) / delta[bm] + 240.0
     return hue % 360.0
+
+
+def hsb_hue_span(rgb255: tuple[int, int, int]) -> float:
+    """整数 RGB 在 ±1 通道邻域内的色相角跨度（度，0~360）
+
+    三通道各取 -1/0/+1（裁剪到 0~255）组合出的 27 个色逐一求 HSB 色相角，
+    排序后取「360° 减最大间隔」：色相是环形量，跨 0° 两侧相邻的角度用极差
+    会被算成整圈，补角才是真实覆盖弧长。
+    邻域内三通道相等的色没有色相，色相函数对其返回 0°；跨度因此变大，
+    正好体现低彩度色相角的不可靠。
+    """
+    base = np.asarray(rgb255, dtype=np.float64)
+    axes = [np.clip(base[i] + _HUE_NEIGHBOR_OFFSETS, 0.0, 255.0) for i in range(3)]
+    mesh = np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1).reshape(-1, 3)
+    hues = np.sort(srgb_hsb_hue(mesh / 255.0))
+    gaps = np.diff(np.append(hues, hues[0] + 360.0))
+    return float(360.0 - gaps.max())
 
 
 def oklab_to_hsb_hue(lab: np.ndarray) -> np.ndarray:

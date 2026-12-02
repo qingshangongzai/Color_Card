@@ -96,3 +96,21 @@ def test_hue_group_summary_keys_and_placeholders():
             got = set(_PLACEHOLDER.findall(flat[key]))
             assert got == expected, f'{lang} 词条 {key} 占位符 {sorted(got)}'
 
+
+_HUE_DISPLAY_KEYS = {
+    'color_distribution.hue_approx_hint': set(),
+    'color_distribution.hue_neutral_hint': set(),
+    'color_distribution.hue_unstable_hint': set(),
+    'color_distribution.full_name_hint': {'name'},
+}
+
+
+def test_hue_display_keys_and_placeholders():
+    """色相角三档说明与完整色名提示的 key 与占位符在六份语言包中逐一存在"""
+    for lang in LOCALES:
+        flat = _load(lang)
+        for key, expected in _HUE_DISPLAY_KEYS.items():
+            assert key in flat, f'{lang} 缺失词条: {key}'
+            got = set(_PLACEHOLDER.findall(flat[key]))
+            assert got == expected, f'{lang} 词条 {key} 占位符 {sorted(got)}'
+

@@ -742,6 +742,10 @@ hue_group_neutral_2 = "中"
 hue_group_neutral_3 = "明"
 hue_group_neutral_4 = "ほぼ白"
 hue_none = "—"
+hue_approx_hint = "≈ は色相角がおおよその位置であることを示します（±1 チャンネルの変化で 30° 以内に揺らぎます）"
+hue_neutral_hint = "RGB が等しい純粋な無彩色には色相角がありません"
+hue_unstable_hint = "ほぼ無彩色のため、±1 チャンネルの近傍で色相角の幅が 30° を超えるため、角度を表示できません"
+full_name_hint = "完全な色名：{name}"
 
 [color_name]
 family_black = "黒"

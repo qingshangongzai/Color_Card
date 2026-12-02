@@ -742,6 +742,10 @@ hue_group_neutral_2 = "mid"
 hue_group_neutral_3 = "light"
 hue_group_neutral_4 = "near white"
 hue_none = "—"
+hue_approx_hint = "≈ marks an approximate hue angle: a ±1 channel change moves it by up to 30°"
+hue_neutral_hint = "Equal channels: a pure neutral has no hue angle"
+hue_unstable_hint = "Near neutral: hue angles within the ±1 channel neighborhood span more than 30°, so no angle is shown"
+full_name_hint = "Full color name: {name}"
 
 [color_name]
 family_black = "black"
