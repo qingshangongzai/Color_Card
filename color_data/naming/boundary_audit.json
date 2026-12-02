@@ -1,0 +1,5333 @@
+{
+  "answers": [],
+  "batch": {
+    "anchor_offsets": [
+      -5,
+      -2,
+      -1,
+      0,
+      1,
+      2,
+      5
+    ],
+    "anchors": [
+      {
+        "anchor_id": "mid_gray",
+        "group_id": "anchor:mid_gray",
+        "rgb": [
+          100,
+          100,
+          100
+        ]
+      },
+      {
+        "anchor_id": "near_black_blue",
+        "group_id": "anchor:near_black_blue",
+        "rgb": [
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor_id": "near_white_blue",
+        "group_id": "anchor:near_white_blue",
+        "rgb": [
+          241,
+          243,
+          247
+        ]
+      },
+      {
+        "anchor_id": "muted_red_purple",
+        "group_id": "anchor:muted_red_purple",
+        "rgb": [
+          141,
+          81,
+          90
+        ]
+      },
+      {
+        "anchor_id": "warm_light_orange",
+        "group_id": "anchor:warm_light_orange",
+        "rgb": [
+          245,
+          229,
+          218
+        ]
+      }
+    ],
+    "batch_id": "pilot-seed0",
+    "created_at": "2026-12-03T01:29:04+08:00",
+    "prompt_version": "1.0",
+    "protocol_version": "1.0",
+    "quotas": {
+      "dark_red_brown": 15,
+      "five_anchor_neighborhood": 40,
+      "full_gamut": 10,
+      "low_chroma": 25,
+      "near_white": 25,
+      "red_purple": 20,
+      "very_dark": 25
+    },
+    "rounds_per_track": 3,
+    "seed": 0,
+    "target_count": 160,
+    "windows": {
+      "dark_red_brown": {
+        "C": [
+          0.02,
+          0.18
+        ],
+        "L": [
+          0.15,
+          0.55
+        ],
+        "h": [
+          [
+            15.0,
+            65.0
+          ]
+        ]
+      },
+      "low_chroma": {
+        "C": [
+          0.0,
+          0.06
+        ],
+        "L": [
+          0.05,
+          0.98
+        ],
+        "h": [
+          [
+            0.0,
+            360.0
+          ]
+        ]
+      },
+      "near_white": {
+        "C": [
+          0.0,
+          0.1
+        ],
+        "L": [
+          0.75,
+          1.0
+        ],
+        "h": [
+          [
+            0.0,
+            360.0
+          ]
+        ]
+      },
+      "red_purple": {
+        "C": [
+          0.02,
+          0.16
+        ],
+        "L": [
+          0.25,
+          0.75
+        ],
+        "h": [
+          [
+            330.0,
+            360.0
+          ],
+          [
+            0.0,
+            15.0
+          ]
+        ]
+      },
+      "very_dark": {
+        "C": [
+          0.0,
+          0.18
+        ],
+        "L": [
+          0.0,
+          0.25
+        ],
+        "h": [
+          [
+            0.0,
+            360.0
+          ]
+        ]
+      }
+    }
+  },
+  "history": [
+    {
+      "action": "generate",
+      "at": "2026-12-03T01:29:04+08:00",
+      "batch_id": "pilot-seed0",
+      "rejected": 86,
+      "samples": 160
+    }
+  ],
+  "model": {
+    "k": 8,
+    "path": "color_data/naming/color_name_model.json",
+    "sha256": "ac103087775af4f964a36779de543eaf095c362d02132617466dd7e542f6b378",
+    "version": "1.0-c87f3e109858"
+  },
+  "prompts": {
+    "numeric": {
+      "path": "output/color_name_audit/pilot-seed0/prompt_numeric.txt",
+      "sha256": "55fc90fac1f8c70368d4c51f0cec0e80f9ab847e66f638536687d42ad3f0fda2"
+    },
+    "visual": {
+      "path": "output/color_name_audit/pilot-seed0/prompt_visual.txt",
+      "sha256": "57c02a29b3f2215c1e0499aa17d01558578f68e6f8a86450d9eb91f8c271fda5"
+    }
+  },
+  "registered_baseline": [
+    {
+      "anchor_id": "mid_gray",
+      "hex": "#646464",
+      "output": {
+        "confidence": 0.535906,
+        "family_id": "brown",
+        "hue_modifier_id": null,
+        "secondary_family_id": null,
+        "technical_hue_id": "red",
+        "tone_id": "none"
+      },
+      "rgb": [
+        100,
+        100,
+        100
+      ]
+    },
+    {
+      "anchor_id": "near_black_blue",
+      "hex": "#000001",
+      "output": {
+        "confidence": 0.550347,
+        "family_id": "blue",
+        "hue_modifier_id": null,
+        "secondary_family_id": null,
+        "technical_hue_id": "blue",
+        "tone_id": "dark"
+      },
+      "rgb": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "anchor_id": "near_white_blue",
+      "hex": "#f1f3f7",
+      "output": {
+        "confidence": 0.566899,
+        "family_id": "blue",
+        "hue_modifier_id": null,
+        "secondary_family_id": null,
+        "technical_hue_id": "cyan_blue",
+        "tone_id": "light"
+      },
+      "rgb": [
+        241,
+        243,
+        247
+      ]
+    },
+    {
+      "anchor_id": "muted_red_purple",
+      "hex": "#8d515a",
+      "output": {
+        "confidence": 0.650182,
+        "family_id": "purple",
+        "hue_modifier_id": null,
+        "secondary_family_id": null,
+        "technical_hue_id": "red",
+        "tone_id": "light"
+      },
+      "rgb": [
+        141,
+        81,
+        90
+      ]
+    },
+    {
+      "anchor_id": "warm_light_orange",
+      "hex": "#f5e5da",
+      "output": {
+        "confidence": 0.262916,
+        "family_id": "orange",
+        "hue_modifier_id": null,
+        "secondary_family_id": "gray",
+        "technical_hue_id": "orange_red",
+        "tone_id": "light"
+      },
+      "rgb": [
+        245,
+        229,
+        218
+      ]
+    }
+  ],
+  "rejected": [
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.164522,
+        "L": 0.127254,
+        "h": 214.266644
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.068606,
+        "L": 0.111673,
+        "h": 279.022398
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.087977,
+        "L": 0.168244,
+        "h": 207.042905
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.081052,
+        "L": 0.095797,
+        "h": 31.643497
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.127479,
+        "L": 0.213638,
+        "h": 134.792724
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.146696,
+        "L": 0.071925,
+        "h": 186.260878
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.143687,
+        "L": 0.129642,
+        "h": 340.528943
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.179498,
+        "L": 0.075338,
+        "h": 105.97931
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.045675,
+        "L": 0.18504,
+        "h": 235.02195
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.109176,
+        "L": 0.08281,
+        "h": 261.877003
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.038564,
+        "L": 0.048677,
+        "h": 9.148961
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.1612,
+        "L": 0.224862,
+        "h": 108.321011
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.130656,
+        "L": 0.048329,
+        "h": 16.035373
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.145351,
+        "L": 0.070336,
+        "h": 182.362489
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.154894,
+        "L": 0.21828,
+        "h": 324.715967
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.136453,
+        "L": 0.117789,
+        "h": 342.251854
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.134762,
+        "L": 0.071504,
+        "h": 32.550213
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.06742,
+        "L": 0.152852,
+        "h": 119.138297
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.080821,
+        "L": 0.066106,
+        "h": 129.394022
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.128904,
+        "L": 0.190652,
+        "h": 111.677269
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.146132,
+        "L": 0.163724,
+        "h": 262.244772
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.104165,
+        "L": 0.092834,
+        "h": 121.452169
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.177882,
+        "L": 0.196037,
+        "h": 211.231197
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.161964,
+        "L": 0.088992,
+        "h": 42.644225
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.051894,
+        "L": 0.054271,
+        "h": 90.565509
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.065549,
+        "L": 0.052807,
+        "h": 156.395838
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.14983,
+        "L": 0.059664,
+        "h": 106.354359
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.106013,
+        "L": 0.151647,
+        "h": 7.172114
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.101054,
+        "L": 0.044504,
+        "h": 276.975285
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.099382,
+        "L": 0.107885,
+        "h": 261.501385
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.125509,
+        "L": 0.191995,
+        "h": 242.887396
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.121614,
+        "L": 0.189363,
+        "h": 126.50087
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.160713,
+        "L": 0.030808,
+        "h": 50.654939
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.153479,
+        "L": 0.073656,
+        "h": 147.582611
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.108741,
+        "L": 0.156726,
+        "h": 302.391135
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.137452,
+        "L": 0.216789,
+        "h": 324.375566
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.114174,
+        "L": 0.217268,
+        "h": 181.780048
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.088438,
+        "L": 0.213609,
+        "h": 23.382927
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.17062,
+        "L": 0.199662,
+        "h": 237.521032
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.170408,
+        "L": 0.233723,
+        "h": 229.394969
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.045744,
+        "L": 0.152812,
+        "h": 44.607032
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.089916,
+        "L": 0.050074,
+        "h": 240.166051
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.102609,
+        "L": 0.243545,
+        "h": 79.761405
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.038903,
+        "L": 0.093,
+        "h": 21.879463
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.087598,
+        "L": 0.171043,
+        "h": 62.853857
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.152799,
+        "L": 0.079042,
+        "h": 351.852609
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.0602,
+        "L": 0.126025,
+        "h": 260.726872
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.175788,
+        "L": 0.060316,
+        "h": 178.521303
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.063972,
+        "L": 0.117126,
+        "h": 336.126823
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.167595,
+        "L": 0.221962,
+        "h": 248.201625
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "duplicate_rgb",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "source_oklch": {
+        "C": 0.001894,
+        "L": 0.020554,
+        "h": 146.120914
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.061332,
+        "L": 0.047715,
+        "h": 160.882417
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.14949,
+        "L": 0.014592,
+        "h": 285.77028
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.103268,
+        "L": 0.053134,
+        "h": 227.427802
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.099103,
+        "L": 0.199775,
+        "h": 359.882474
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.080467,
+        "L": 0.081411,
+        "h": 352.729454
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.09242,
+        "L": 0.149276,
+        "h": 336.433914
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.147706,
+        "L": 0.240322,
+        "h": 280.768087
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.142666,
+        "L": 0.178156,
+        "h": 39.326241
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.10735,
+        "L": 0.156347,
+        "h": 65.208343
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.164219,
+        "L": 0.177118,
+        "h": 12.66867
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.041981,
+        "L": 0.157751,
+        "h": 206.195448
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.061575,
+        "L": 0.085293,
+        "h": 227.286152
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.079954,
+        "L": 0.049833,
+        "h": 218.414634
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.084259,
+        "L": 0.217828,
+        "h": 191.60034
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.062291,
+        "L": 0.101433,
+        "h": 308.529071
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.071496,
+        "L": 0.233636,
+        "h": 174.8063
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.129629,
+        "L": 0.160978,
+        "h": 195.234585
+      },
+      "stratum": "very_dark"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.047452,
+        "L": 0.998274,
+        "h": 52.744555
+      },
+      "stratum": "near_white"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.075376,
+        "L": 0.888087,
+        "h": 281.724901
+      },
+      "stratum": "near_white"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.098818,
+        "L": 0.901783,
+        "h": 303.400495
+      },
+      "stratum": "near_white"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.037362,
+        "L": 0.994241,
+        "h": 157.139406
+      },
+      "stratum": "near_white"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.05516,
+        "L": 0.918897,
+        "h": 288.547423
+      },
+      "stratum": "near_white"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.033331,
+        "L": 0.090595,
+        "h": 103.188542
+      },
+      "stratum": "low_chroma"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.057356,
+        "L": 0.179263,
+        "h": 172.374093
+      },
+      "stratum": "low_chroma"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.137158,
+        "L": 0.329803,
+        "h": 8.911941
+      },
+      "stratum": "red_purple"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.121214,
+        "L": 0.367337,
+        "h": 57.745581
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.078232,
+        "L": 0.177945,
+        "h": 24.652026
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.159945,
+        "L": 0.508477,
+        "h": 62.432659
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.144044,
+        "L": 0.238323,
+        "h": 16.661064
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.152833,
+        "L": 0.176121,
+        "h": 39.223298
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.082938,
+        "L": 0.204889,
+        "h": 45.756339
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.066991,
+        "L": 0.2627,
+        "h": 61.875931
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.147182,
+        "L": 0.289986,
+        "h": 37.78008
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.120215,
+        "L": 0.396326,
+        "h": 63.931545
+      },
+      "stratum": "dark_red_brown"
+    },
+    {
+      "reason": "out_of_gamut",
+      "rgb": null,
+      "source_oklch": {
+        "C": 0.133991,
+        "L": 0.296998,
+        "h": 38.403009
+      },
+      "stratum": "dark_red_brown"
+    }
+  ],
+  "runs": [],
+  "samples": [
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#5f5f63",
+      "oklch": {
+        "C": 0.006315,
+        "L": 0.48686,
+        "h": 286.162827
+      },
+      "rgb": [
+        95,
+        95,
+        99
+      ],
+      "sample_id": "sbf0ff49a",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#626566",
+      "oklch": {
+        "C": 0.004079,
+        "L": 0.504434,
+        "h": 219.567137
+      },
+      "rgb": [
+        98,
+        101,
+        102
+      ],
+      "sample_id": "sdfa130aa",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#666264",
+      "oklch": {
+        "C": 0.005916,
+        "L": 0.500485,
+        "h": 345.450563
+      },
+      "rgb": [
+        102,
+        98,
+        100
+      ],
+      "sample_id": "s716f8d11",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#626269",
+      "oklch": {
+        "C": 0.011008,
+        "L": 0.498566,
+        "h": 285.993731
+      },
+      "rgb": [
+        98,
+        98,
+        105
+      ],
+      "sample_id": "s634eb923",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#646569",
+      "oklch": {
+        "C": 0.006397,
+        "L": 0.507215,
+        "h": 274.87812
+      },
+      "rgb": [
+        100,
+        101,
+        105
+      ],
+      "sample_id": "sf26ea4a8",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#626265",
+      "oklch": {
+        "C": 0.004708,
+        "L": 0.497166,
+        "h": 286.227242
+      },
+      "rgb": [
+        98,
+        98,
+        101
+      ],
+      "sample_id": "sbca81a79",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#646463",
+      "oklch": {
+        "C": 0.00156,
+        "L": 0.502901,
+        "h": 106.455351
+      },
+      "rgb": [
+        100,
+        100,
+        99
+      ],
+      "sample_id": "sd529ff61",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:mid_gray",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:mid_gray",
+      "hex": "#655f64",
+      "oklch": {
+        "C": 0.010861,
+        "L": 0.492756,
+        "h": 331.116707
+      },
+      "rgb": [
+        101,
+        95,
+        100
+      ],
+      "sample_id": "s8ac6dd38",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#020001",
+      "oklch": {
+        "C": 0.024038,
+        "L": 0.056472,
+        "h": 344.759061
+      },
+      "rgb": [
+        2,
+        0,
+        1
+      ],
+      "sample_id": "scea67d8b",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#000002",
+      "oklch": {
+        "C": 0.026521,
+        "L": 0.038273,
+        "h": 264.052021
+      },
+      "rgb": [
+        0,
+        0,
+        2
+      ],
+      "sample_id": "se7f497b8",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#010100",
+      "oklch": {
+        "C": 0.014181,
+        "L": 0.065053,
+        "h": 109.769232
+      },
+      "rgb": [
+        1,
+        1,
+        0
+      ],
+      "sample_id": "sfdcc7548",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#000201",
+      "oklch": {
+        "C": 0.015698,
+        "L": 0.075042,
+        "h": 165.380761
+      },
+      "rgb": [
+        0,
+        2,
+        1
+      ],
+      "sample_id": "s97bf97a8",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#050200",
+      "oklch": {
+        "C": 0.019597,
+        "L": 0.092038,
+        "h": 73.070352
+      },
+      "rgb": [
+        5,
+        2,
+        0
+      ],
+      "sample_id": "s0c7ea545",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#020200",
+      "oklch": {
+        "C": 0.017866,
+        "L": 0.081962,
+        "h": 109.769232
+      },
+      "rgb": [
+        2,
+        2,
+        0
+      ],
+      "sample_id": "sf8720d8a",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#010000",
+      "oklch": {
+        "C": 0.017318,
+        "L": 0.042201,
+        "h": 29.233885
+      },
+      "rgb": [
+        1,
+        0,
+        0
+      ],
+      "sample_id": "sacd79dc7",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_black_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_black_blue",
+      "hex": "#050201",
+      "oklch": {
+        "C": 0.013548,
+        "L": 0.093146,
+        "h": 48.860956
+      },
+      "rgb": [
+        5,
+        2,
+        1
+      ],
+      "sample_id": "sba470a65",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#eceef6",
+      "oklch": {
+        "C": 0.010933,
+        "L": 0.949897,
+        "h": 274.892115
+      },
+      "rgb": [
+        236,
+        238,
+        246
+      ],
+      "sample_id": "sd2343032",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#eff1f5",
+      "oklch": {
+        "C": 0.005767,
+        "L": 0.957761,
+        "h": 264.532118
+      },
+      "rgb": [
+        239,
+        241,
+        245
+      ],
+      "sample_id": "sb68d1e9c",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#f0f2f9",
+      "oklch": {
+        "C": 0.009593,
+        "L": 0.961633,
+        "h": 273.355916
+      },
+      "rgb": [
+        240,
+        242,
+        249
+      ],
+      "sample_id": "sb1f14c11",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#ecf2f9",
+      "oklch": {
+        "C": 0.011387,
+        "L": 0.958633,
+        "h": 252.08841
+      },
+      "rgb": [
+        236,
+        242,
+        249
+      ],
+      "sample_id": "s484e4d6a",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#f2f4f6",
+      "oklch": {
+        "C": 0.003428,
+        "L": 0.966197,
+        "h": 247.858402
+      },
+      "rgb": [
+        242,
+        244,
+        246
+      ],
+      "sample_id": "s31947cbf",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#eff4f2",
+      "oklch": {
+        "C": 0.005924,
+        "L": 0.96281,
+        "h": 170.446453
+      },
+      "rgb": [
+        239,
+        244,
+        242
+      ],
+      "sample_id": "s3ebef1d2",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#f2f5f5",
+      "oklch": {
+        "C": 0.003197,
+        "L": 0.967875,
+        "h": 197.103936
+      },
+      "rgb": [
+        242,
+        245,
+        245
+      ],
+      "sample_id": "s73b968c3",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:near_white_blue",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:near_white_blue",
+      "hex": "#f0f8f2",
+      "oklch": {
+        "C": 0.011566,
+        "L": 0.971459,
+        "h": 153.673934
+      },
+      "rgb": [
+        240,
+        248,
+        242
+      ],
+      "sample_id": "s8b179c57",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#8c565a",
+      "oklch": {
+        "C": 0.071975,
+        "L": 0.514978,
+        "h": 15.081036
+      },
+      "rgb": [
+        140,
+        86,
+        90
+      ],
+      "sample_id": "se691595c",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "dark_red_brown"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#924c55",
+      "oklch": {
+        "C": 0.094262,
+        "L": 0.504095,
+        "h": 12.892523
+      },
+      "rgb": [
+        146,
+        76,
+        85
+      ],
+      "sample_id": "sda9a24f9",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "red_purple"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#92565a",
+      "oklch": {
+        "C": 0.079784,
+        "L": 0.522786,
+        "h": 15.88767
+      },
+      "rgb": [
+        146,
+        86,
+        90
+      ],
+      "sample_id": "sba5ab06f",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "dark_red_brown"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#8d5158",
+      "oklch": {
+        "C": 0.080622,
+        "L": 0.50667,
+        "h": 12.848216
+      },
+      "rgb": [
+        141,
+        81,
+        88
+      ],
+      "sample_id": "sae8bfddf",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "red_purple"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#8c535f",
+      "oklch": {
+        "C": 0.077293,
+        "L": 0.510982,
+        "h": 6.553108
+      },
+      "rgb": [
+        140,
+        83,
+        95
+      ],
+      "sample_id": "sdccfcc37",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "red_purple"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#8d525c",
+      "oklch": {
+        "C": 0.079568,
+        "L": 0.509607,
+        "h": 9.348379
+      },
+      "rgb": [
+        141,
+        82,
+        92
+      ],
+      "sample_id": "s6f083541",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "red_purple"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#884c5b",
+      "oklch": {
+        "C": 0.082768,
+        "L": 0.492016,
+        "h": 4.508257
+      },
+      "rgb": [
+        136,
+        76,
+        91
+      ],
+      "sample_id": "s23dd1242",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "red_purple"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:muted_red_purple",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:muted_red_purple",
+      "hex": "#8e4f5f",
+      "oklch": {
+        "C": 0.086339,
+        "L": 0.506595,
+        "h": 4.31954
+      },
+      "rgb": [
+        142,
+        79,
+        95
+      ],
+      "sample_id": "sb4a3b2e7",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "red_purple"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f6eadf",
+      "oklch": {
+        "C": 0.019664,
+        "L": 0.943527,
+        "h": 65.139605
+      },
+      "rgb": [
+        246,
+        234,
+        223
+      ],
+      "sample_id": "s4bfde3a6",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f0e5d5",
+      "oklch": {
+        "C": 0.024478,
+        "L": 0.92631,
+        "h": 77.45422
+      },
+      "rgb": [
+        240,
+        229,
+        213
+      ],
+      "sample_id": "s05d54a21",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f4e0d9",
+      "oklch": {
+        "C": 0.024056,
+        "L": 0.920928,
+        "h": 40.337755
+      },
+      "rgb": [
+        244,
+        224,
+        217
+      ],
+      "sample_id": "sbd751cea",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f0e6db",
+      "oklch": {
+        "C": 0.018329,
+        "L": 0.929826,
+        "h": 70.233304
+      },
+      "rgb": [
+        240,
+        230,
+        219
+      ],
+      "sample_id": "s434e45f9",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f4eadf",
+      "oklch": {
+        "C": 0.01827,
+        "L": 0.941915,
+        "h": 70.236596
+      },
+      "rgb": [
+        244,
+        234,
+        223
+      ],
+      "sample_id": "s2e9c2225",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f4e6df",
+      "oklch": {
+        "C": 0.018005,
+        "L": 0.934131,
+        "h": 48.521973
+      },
+      "rgb": [
+        244,
+        230,
+        223
+      ],
+      "sample_id": "s9e8d8f95",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f0e5d9",
+      "oklch": {
+        "C": 0.020063,
+        "L": 0.927344,
+        "h": 69.985883
+      },
+      "rgb": [
+        240,
+        229,
+        217
+      ],
+      "sample_id": "s39b562d7",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": "anchor:warm_light_orange",
+      "batch_id": "pilot-seed0",
+      "group_id": "anchor:warm_light_orange",
+      "hex": "#f6e6d5",
+      "oklch": {
+        "C": 0.02862,
+        "L": 0.933178,
+        "h": 69.156177
+      },
+      "rgb": [
+        246,
+        230,
+        213
+      ],
+      "sample_id": "s66a68985",
+      "seed": 0,
+      "strata": [
+        "five_anchor_neighborhood",
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "five_anchor_neighborhood"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:seb16730f",
+      "hex": "#011130",
+      "oklch": {
+        "C": 0.067116,
+        "L": 0.186227,
+        "h": 259.00348
+      },
+      "rgb": [
+        1,
+        17,
+        48
+      ],
+      "sample_id": "seb16730f",
+      "seed": 0,
+      "strata": [
+        "very_dark"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s64437718",
+      "hex": "#020507",
+      "oklch": {
+        "C": 0.011363,
+        "L": 0.110268,
+        "h": 229.488338
+      },
+      "rgb": [
+        2,
+        5,
+        7
+      ],
+      "sample_id": "s64437718",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sfc12e599",
+      "hex": "#291020",
+      "oklch": {
+        "C": 0.048519,
+        "L": 0.217807,
+        "h": 342.803797
+      },
+      "rgb": [
+        41,
+        16,
+        32
+      ],
+      "sample_id": "sfc12e599",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sade5aa39",
+      "hex": "#030201",
+      "oklch": {
+        "C": 0.008392,
+        "L": 0.08687,
+        "h": 74.904627
+      },
+      "rgb": [
+        3,
+        2,
+        1
+      ],
+      "sample_id": "sade5aa39",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sbfd08c99",
+      "hex": "#25111e",
+      "oklch": {
+        "C": 0.039701,
+        "L": 0.212182,
+        "h": 341.585662
+      },
+      "rgb": [
+        37,
+        17,
+        30
+      ],
+      "sample_id": "sbfd08c99",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1f350a73",
+      "hex": "#051335",
+      "oklch": {
+        "C": 0.070072,
+        "L": 0.199411,
+        "h": 263.415169
+      },
+      "rgb": [
+        5,
+        19,
+        53
+      ],
+      "sample_id": "s1f350a73",
+      "seed": 0,
+      "strata": [
+        "very_dark"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s6a5e3da8",
+      "hex": "#1b091b",
+      "oklch": {
+        "C": 0.044592,
+        "L": 0.177415,
+        "h": 327.251234
+      },
+      "rgb": [
+        27,
+        9,
+        27
+      ],
+      "sample_id": "s6a5e3da8",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s4125f4f6",
+      "hex": "#0e0411",
+      "oklch": {
+        "C": 0.035548,
+        "L": 0.13447,
+        "h": 319.105572
+      },
+      "rgb": [
+        14,
+        4,
+        17
+      ],
+      "sample_id": "s4125f4f6",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc45e0c1c",
+      "hex": "#37100b",
+      "oklch": {
+        "C": 0.063705,
+        "L": 0.236686,
+        "h": 29.877613
+      },
+      "rgb": [
+        55,
+        16,
+        11
+      ],
+      "sample_id": "sc45e0c1c",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "dark_red_brown"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s78d096ec",
+      "hex": "#070502",
+      "oklch": {
+        "C": 0.012908,
+        "L": 0.116629,
+        "h": 85.130257
+      },
+      "rgb": [
+        7,
+        5,
+        2
+      ],
+      "sample_id": "s78d096ec",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s506401d3",
+      "hex": "#120202",
+      "oklch": {
+        "C": 0.036767,
+        "L": 0.125242,
+        "h": 24.115842
+      },
+      "rgb": [
+        18,
+        2,
+        2
+      ],
+      "sample_id": "s506401d3",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb16276d7",
+      "hex": "#151823",
+      "oklch": {
+        "C": 0.022313,
+        "L": 0.2113,
+        "h": 272.557498
+      },
+      "rgb": [
+        21,
+        24,
+        35
+      ],
+      "sample_id": "sb16276d7",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s53363d42",
+      "hex": "#0e0606",
+      "oklch": {
+        "C": 0.015964,
+        "L": 0.135176,
+        "h": 19.355415
+      },
+      "rgb": [
+        14,
+        6,
+        6
+      ],
+      "sample_id": "s53363d42",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s533ee477",
+      "hex": "#1f041f",
+      "oklch": {
+        "C": 0.065318,
+        "L": 0.17689,
+        "h": 327.907003
+      },
+      "rgb": [
+        31,
+        4,
+        31
+      ],
+      "sample_id": "s533ee477",
+      "seed": 0,
+      "strata": [
+        "very_dark"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7f927925",
+      "hex": "#180410",
+      "oklch": {
+        "C": 0.044132,
+        "L": 0.152916,
+        "h": 344.825898
+      },
+      "rgb": [
+        24,
+        4,
+        16
+      ],
+      "sample_id": "s7f927925",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s97080c59",
+      "hex": "#0a0c15",
+      "oklch": {
+        "C": 0.019507,
+        "L": 0.157004,
+        "h": 274.308678
+      },
+      "rgb": [
+        10,
+        12,
+        21
+      ],
+      "sample_id": "s97080c59",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s160fbc85",
+      "hex": "#061513",
+      "oklch": {
+        "C": 0.021785,
+        "L": 0.181204,
+        "h": 184.654908
+      },
+      "rgb": [
+        6,
+        21,
+        19
+      ],
+      "sample_id": "s160fbc85",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s940ca917",
+      "hex": "#1a231f",
+      "oklch": {
+        "C": 0.014925,
+        "L": 0.24587,
+        "h": 166.310012
+      },
+      "rgb": [
+        26,
+        35,
+        31
+      ],
+      "sample_id": "s940ca917",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s5a1d3f56",
+      "hex": "#171517",
+      "oklch": {
+        "C": 0.005028,
+        "L": 0.198919,
+        "h": 325.764414
+      },
+      "rgb": [
+        23,
+        21,
+        23
+      ],
+      "sample_id": "s5a1d3f56",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s9be4e1ba",
+      "hex": "#020510",
+      "oklch": {
+        "C": 0.029173,
+        "L": 0.117569,
+        "h": 263.437841
+      },
+      "rgb": [
+        2,
+        5,
+        16
+      ],
+      "sample_id": "s9be4e1ba",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7c01691d",
+      "hex": "#000000",
+      "oklch": {
+        "C": 0.0,
+        "L": 0.0,
+        "h": 0.0
+      },
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "sample_id": "s7c01691d",
+      "seed": 0,
+      "strata": [
+        "very_dark"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s8af6218c",
+      "hex": "#1d0501",
+      "oklch": {
+        "C": 0.046543,
+        "L": 0.159936,
+        "h": 38.272076
+      },
+      "rgb": [
+        29,
+        5,
+        1
+      ],
+      "sample_id": "s8af6218c",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s470371cc",
+      "hex": "#28062c",
+      "oklch": {
+        "C": 0.080124,
+        "L": 0.207348,
+        "h": 323.39229
+      },
+      "rgb": [
+        40,
+        6,
+        44
+      ],
+      "sample_id": "s470371cc",
+      "seed": 0,
+      "strata": [
+        "very_dark"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb15971b6",
+      "hex": "#141516",
+      "oklch": {
+        "C": 0.002558,
+        "L": 0.195043,
+        "h": 247.957994
+      },
+      "rgb": [
+        20,
+        21,
+        22
+      ],
+      "sample_id": "sb15971b6",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s548779b5",
+      "hex": "#070704",
+      "oklch": {
+        "C": 0.009192,
+        "L": 0.12682,
+        "h": 107.641775
+      },
+      "rgb": [
+        7,
+        7,
+        4
+      ],
+      "sample_id": "s548779b5",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "very_dark"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb5cc4e7a",
+      "hex": "#e4e3dd",
+      "oklch": {
+        "C": 0.008126,
+        "L": 0.914931,
+        "h": 98.887396
+      },
+      "rgb": [
+        228,
+        227,
+        221
+      ],
+      "sample_id": "sb5cc4e7a",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s183d2b5c",
+      "hex": "#fee6e7",
+      "oklch": {
+        "C": 0.026338,
+        "L": 0.944582,
+        "h": 14.742012
+      },
+      "rgb": [
+        254,
+        230,
+        231
+      ],
+      "sample_id": "s183d2b5c",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s8bc51c70",
+      "hex": "#e3ccd8",
+      "oklch": {
+        "C": 0.030161,
+        "L": 0.86772,
+        "h": 344.89083
+      },
+      "rgb": [
+        227,
+        204,
+        216
+      ],
+      "sample_id": "s8bc51c70",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s90a829a8",
+      "hex": "#d8d3c5",
+      "oklch": {
+        "C": 0.019745,
+        "L": 0.866985,
+        "h": 90.559411
+      },
+      "rgb": [
+        216,
+        211,
+        197
+      ],
+      "sample_id": "s90a829a8",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s27d240f0",
+      "hex": "#c5a8ad",
+      "oklch": {
+        "C": 0.034478,
+        "L": 0.758487,
+        "h": 6.224805
+      },
+      "rgb": [
+        197,
+        168,
+        173
+      ],
+      "sample_id": "s27d240f0",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:se8f0a2ba",
+      "hex": "#bebffb",
+      "oklch": {
+        "C": 0.083942,
+        "L": 0.824735,
+        "h": 283.655378
+      },
+      "rgb": [
+        190,
+        191,
+        251
+      ],
+      "sample_id": "se8f0a2ba",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb147aecb",
+      "hex": "#a3c1af",
+      "oklch": {
+        "C": 0.041195,
+        "L": 0.783459,
+        "h": 158.968078
+      },
+      "rgb": [
+        163,
+        193,
+        175
+      ],
+      "sample_id": "sb147aecb",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s2293a900",
+      "hex": "#e0dcf5",
+      "oklch": {
+        "C": 0.034103,
+        "L": 0.905208,
+        "h": 293.050432
+      },
+      "rgb": [
+        224,
+        220,
+        245
+      ],
+      "sample_id": "s2293a900",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s2c24b704",
+      "hex": "#bff7c5",
+      "oklch": {
+        "C": 0.088194,
+        "L": 0.924812,
+        "h": 147.66689
+      },
+      "rgb": [
+        191,
+        247,
+        197
+      ],
+      "sample_id": "s2c24b704",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s0c40b0e8",
+      "hex": "#f3daa7",
+      "oklch": {
+        "C": 0.071536,
+        "L": 0.896784,
+        "h": 84.810862
+      },
+      "rgb": [
+        243,
+        218,
+        167
+      ],
+      "sample_id": "s0c40b0e8",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s686b0aee",
+      "hex": "#ced4e4",
+      "oklch": {
+        "C": 0.023004,
+        "L": 0.87016,
+        "h": 269.418104
+      },
+      "rgb": [
+        206,
+        212,
+        228
+      ],
+      "sample_id": "s686b0aee",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s4a97c095",
+      "hex": "#c0d6d6",
+      "oklch": {
+        "C": 0.023607,
+        "L": 0.859692,
+        "h": 196.721247
+      },
+      "rgb": [
+        192,
+        214,
+        214
+      ],
+      "sample_id": "s4a97c095",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s416a6743",
+      "hex": "#f8f1f0",
+      "oklch": {
+        "C": 0.00767,
+        "L": 0.963295,
+        "h": 27.228616
+      },
+      "rgb": [
+        248,
+        241,
+        240
+      ],
+      "sample_id": "s416a6743",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s228e3edc",
+      "hex": "#c1bbb9",
+      "oklch": {
+        "C": 0.00736,
+        "L": 0.796378,
+        "h": 39.449468
+      },
+      "rgb": [
+        193,
+        187,
+        185
+      ],
+      "sample_id": "s228e3edc",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s977059f5",
+      "hex": "#9bc4a0",
+      "oklch": {
+        "C": 0.066898,
+        "L": 0.780828,
+        "h": 148.223156
+      },
+      "rgb": [
+        155,
+        196,
+        160
+      ],
+      "sample_id": "s977059f5",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1b7f851f",
+      "hex": "#b0b4b6",
+      "oklch": {
+        "C": 0.005344,
+        "L": 0.767333,
+        "h": 228.84135
+      },
+      "rgb": [
+        176,
+        180,
+        182
+      ],
+      "sample_id": "s1b7f851f",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc5d3e101",
+      "hex": "#ccc3dc",
+      "oklch": {
+        "C": 0.035791,
+        "L": 0.832236,
+        "h": 301.979626
+      },
+      "rgb": [
+        204,
+        195,
+        220
+      ],
+      "sample_id": "sc5d3e101",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s36cc981a",
+      "hex": "#9cd0ac",
+      "oklch": {
+        "C": 0.07411,
+        "L": 0.811393,
+        "h": 154.266387
+      },
+      "rgb": [
+        156,
+        208,
+        172
+      ],
+      "sample_id": "s36cc981a",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s57316523",
+      "hex": "#d2b4c9",
+      "oklch": {
+        "C": 0.044449,
+        "L": 0.802144,
+        "h": 336.877949
+      },
+      "rgb": [
+        210,
+        180,
+        201
+      ],
+      "sample_id": "s57316523",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7cd797a6",
+      "hex": "#68ced3",
+      "oklch": {
+        "C": 0.095298,
+        "L": 0.792328,
+        "h": 199.665758
+      },
+      "rgb": [
+        104,
+        206,
+        211
+      ],
+      "sample_id": "s7cd797a6",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sd6436ca1",
+      "hex": "#ddbac5",
+      "oklch": {
+        "C": 0.042539,
+        "L": 0.822391,
+        "h": 357.209913
+      },
+      "rgb": [
+        221,
+        186,
+        197
+      ],
+      "sample_id": "sd6436ca1",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sdfb0dafb",
+      "hex": "#dbc1c2",
+      "oklch": {
+        "C": 0.029578,
+        "L": 0.833148,
+        "h": 15.11404
+      },
+      "rgb": [
+        219,
+        193,
+        194
+      ],
+      "sample_id": "sdfb0dafb",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sa884fa4f",
+      "hex": "#e9ada6",
+      "oklch": {
+        "C": 0.071622,
+        "L": 0.801486,
+        "h": 26.319435
+      },
+      "rgb": [
+        233,
+        173,
+        166
+      ],
+      "sample_id": "sa884fa4f",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s19eb314b",
+      "hex": "#72c9b8",
+      "oklch": {
+        "C": 0.0884,
+        "L": 0.776218,
+        "h": 179.792589
+      },
+      "rgb": [
+        114,
+        201,
+        184
+      ],
+      "sample_id": "s19eb314b",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb5ba9497",
+      "hex": "#d7a487",
+      "oklch": {
+        "C": 0.072678,
+        "L": 0.75894,
+        "h": 50.891153
+      },
+      "rgb": [
+        215,
+        164,
+        135
+      ],
+      "sample_id": "sb5ba9497",
+      "seed": 0,
+      "strata": [
+        "near_white"
+      ],
+      "stratum": "near_white"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7e0b5984",
+      "hex": "#efefee",
+      "oklch": {
+        "C": 0.00133,
+        "L": 0.95185,
+        "h": 106.424415
+      },
+      "rgb": [
+        239,
+        239,
+        238
+      ],
+      "sample_id": "s7e0b5984",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s46e30eb1",
+      "hex": "#5f8c9d",
+      "oklch": {
+        "C": 0.055291,
+        "L": 0.613898,
+        "h": 223.615123
+      },
+      "rgb": [
+        95,
+        140,
+        157
+      ],
+      "sample_id": "s46e30eb1",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s14d1eefa",
+      "hex": "#848a93",
+      "oklch": {
+        "C": 0.015219,
+        "L": 0.631387,
+        "h": 258.359397
+      },
+      "rgb": [
+        132,
+        138,
+        147
+      ],
+      "sample_id": "s14d1eefa",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s02420d09",
+      "hex": "#839799",
+      "oklch": {
+        "C": 0.022947,
+        "L": 0.661347,
+        "h": 203.963051
+      },
+      "rgb": [
+        131,
+        151,
+        153
+      ],
+      "sample_id": "s02420d09",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s2acf458e",
+      "hex": "#436267",
+      "oklch": {
+        "C": 0.037034,
+        "L": 0.473997,
+        "h": 208.524312
+      },
+      "rgb": [
+        67,
+        98,
+        103
+      ],
+      "sample_id": "s2acf458e",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sae434ffb",
+      "hex": "#c6a1a2",
+      "oklch": {
+        "C": 0.043864,
+        "L": 0.742694,
+        "h": 16.36143
+      },
+      "rgb": [
+        198,
+        161,
+        162
+      ],
+      "sample_id": "sae434ffb",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:scda1cd53",
+      "hex": "#515c53",
+      "oklch": {
+        "C": 0.019882,
+        "L": 0.462293,
+        "h": 150.722857
+      },
+      "rgb": [
+        81,
+        92,
+        83
+      ],
+      "sample_id": "scda1cd53",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc69a955f",
+      "hex": "#475043",
+      "oklch": {
+        "C": 0.024061,
+        "L": 0.419048,
+        "h": 135.984899
+      },
+      "rgb": [
+        71,
+        80,
+        67
+      ],
+      "sample_id": "sc69a955f",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1a69d73e",
+      "hex": "#464123",
+      "oklch": {
+        "C": 0.046637,
+        "L": 0.372351,
+        "h": 100.002719
+      },
+      "rgb": [
+        70,
+        65,
+        35
+      ],
+      "sample_id": "s1a69d73e",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s5da5846c",
+      "hex": "#4f3735",
+      "oklch": {
+        "C": 0.034807,
+        "L": 0.363597,
+        "h": 24.29071
+      },
+      "rgb": [
+        79,
+        55,
+        53
+      ],
+      "sample_id": "s5da5846c",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s3eb141c0",
+      "hex": "#6a6042",
+      "oklch": {
+        "C": 0.046297,
+        "L": 0.490522,
+        "h": 91.791285
+      },
+      "rgb": [
+        106,
+        96,
+        66
+      ],
+      "sample_id": "s3eb141c0",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s27a00782",
+      "hex": "#bab6af",
+      "oklch": {
+        "C": 0.010798,
+        "L": 0.77752,
+        "h": 81.792345
+      },
+      "rgb": [
+        186,
+        182,
+        175
+      ],
+      "sample_id": "s27a00782",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s12e8efe8",
+      "hex": "#47544f",
+      "oklch": {
+        "C": 0.018302,
+        "L": 0.432913,
+        "h": 170.240892
+      },
+      "rgb": [
+        71,
+        84,
+        79
+      ],
+      "sample_id": "s12e8efe8",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s23e62d3b",
+      "hex": "#5c485c",
+      "oklch": {
+        "C": 0.041307,
+        "L": 0.429945,
+        "h": 326.266407
+      },
+      "rgb": [
+        92,
+        72,
+        92
+      ],
+      "sample_id": "s23e62d3b",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sbd21c1f6",
+      "hex": "#b2aaaf",
+      "oklch": {
+        "C": 0.011502,
+        "L": 0.746186,
+        "h": 339.425409
+      },
+      "rgb": [
+        178,
+        170,
+        175
+      ],
+      "sample_id": "sbd21c1f6",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sf0e6de4e",
+      "hex": "#cdbfd2",
+      "oklch": {
+        "C": 0.030326,
+        "L": 0.821954,
+        "h": 317.231775
+      },
+      "rgb": [
+        205,
+        191,
+        210
+      ],
+      "sample_id": "sf0e6de4e",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:scf627d89",
+      "hex": "#3c2d2b",
+      "oklch": {
+        "C": 0.022549,
+        "L": 0.313609,
+        "h": 27.166976
+      },
+      "rgb": [
+        60,
+        45,
+        43
+      ],
+      "sample_id": "scf627d89",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s673eed7d",
+      "hex": "#646561",
+      "oklch": {
+        "C": 0.006333,
+        "L": 0.50457,
+        "h": 118.047067
+      },
+      "rgb": [
+        100,
+        101,
+        97
+      ],
+      "sample_id": "s673eed7d",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1d8d5279",
+      "hex": "#e1c5da",
+      "oklch": {
+        "C": 0.042063,
+        "L": 0.853227,
+        "h": 334.684535
+      },
+      "rgb": [
+        225,
+        197,
+        218
+      ],
+      "sample_id": "s1d8d5279",
+      "seed": 0,
+      "strata": [
+        "near_white",
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s3d1ff9e3",
+      "hex": "#2d3419",
+      "oklch": {
+        "C": 0.045275,
+        "L": 0.31067,
+        "h": 120.994784
+      },
+      "rgb": [
+        45,
+        52,
+        25
+      ],
+      "sample_id": "s3d1ff9e3",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s9fb80f48",
+      "hex": "#747a71",
+      "oklch": {
+        "C": 0.015336,
+        "L": 0.57162,
+        "h": 134.961351
+      },
+      "rgb": [
+        116,
+        122,
+        113
+      ],
+      "sample_id": "s9fb80f48",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sa7c791da",
+      "hex": "#5d5656",
+      "oklch": {
+        "C": 0.009146,
+        "L": 0.459831,
+        "h": 17.49045
+      },
+      "rgb": [
+        93,
+        86,
+        86
+      ],
+      "sample_id": "sa7c791da",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7f2c31e2",
+      "hex": "#63577a",
+      "oklch": {
+        "C": 0.057014,
+        "L": 0.482195,
+        "h": 299.99208
+      },
+      "rgb": [
+        99,
+        87,
+        122
+      ],
+      "sample_id": "s7f2c31e2",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc3a9f463",
+      "hex": "#15041a",
+      "oklch": {
+        "C": 0.052908,
+        "L": 0.154135,
+        "h": 318.521084
+      },
+      "rgb": [
+        21,
+        4,
+        26
+      ],
+      "sample_id": "sc3a9f463",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:safdd2fb1",
+      "hex": "#86aaa6",
+      "oklch": {
+        "C": 0.039673,
+        "L": 0.710222,
+        "h": 187.943331
+      },
+      "rgb": [
+        134,
+        170,
+        166
+      ],
+      "sample_id": "safdd2fb1",
+      "seed": 0,
+      "strata": [
+        "low_chroma"
+      ],
+      "stratum": "low_chroma"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s82320e11",
+      "hex": "#973649",
+      "oklch": {
+        "C": 0.130327,
+        "L": 0.47596,
+        "h": 11.726129
+      },
+      "rgb": [
+        151,
+        54,
+        73
+      ],
+      "sample_id": "s82320e11",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s55709365",
+      "hex": "#7a2837",
+      "oklch": {
+        "C": 0.114129,
+        "L": 0.404395,
+        "h": 12.924949
+      },
+      "rgb": [
+        122,
+        40,
+        55
+      ],
+      "sample_id": "s55709365",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s0943e270",
+      "hex": "#7b303e",
+      "oklch": {
+        "C": 0.104976,
+        "L": 0.418873,
+        "h": 11.359761
+      },
+      "rgb": [
+        123,
+        48,
+        62
+      ],
+      "sample_id": "s0943e270",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s4cca4305",
+      "hex": "#962f53",
+      "oklch": {
+        "C": 0.14047,
+        "L": 0.468754,
+        "h": 2.844572
+      },
+      "rgb": [
+        150,
+        47,
+        83
+      ],
+      "sample_id": "s4cca4305",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s4be29f54",
+      "hex": "#500847",
+      "oklch": {
+        "C": 0.124143,
+        "L": 0.302382,
+        "h": 334.237668
+      },
+      "rgb": [
+        80,
+        8,
+        71
+      ],
+      "sample_id": "s4be29f54",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7b3bad1b",
+      "hex": "#80375c",
+      "oklch": {
+        "C": 0.110045,
+        "L": 0.446981,
+        "h": 350.850088
+      },
+      "rgb": [
+        128,
+        55,
+        92
+      ],
+      "sample_id": "s7b3bad1b",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s8e2b4537",
+      "hex": "#600d22",
+      "oklch": {
+        "C": 0.114564,
+        "L": 0.321521,
+        "h": 13.004677
+      },
+      "rgb": [
+        96,
+        13,
+        34
+      ],
+      "sample_id": "s8e2b4537",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s3725e57b",
+      "hex": "#ac9ba4",
+      "oklch": {
+        "C": 0.023554,
+        "L": 0.706996,
+        "h": 344.460755
+      },
+      "rgb": [
+        172,
+        155,
+        164
+      ],
+      "sample_id": "s3725e57b",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sfb2d973d",
+      "hex": "#d78b9b",
+      "oklch": {
+        "C": 0.094501,
+        "L": 0.718584,
+        "h": 5.994696
+      },
+      "rgb": [
+        215,
+        139,
+        155
+      ],
+      "sample_id": "sfb2d973d",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s64095622",
+      "hex": "#917b83",
+      "oklch": {
+        "C": 0.029382,
+        "L": 0.605842,
+        "h": 354.104391
+      },
+      "rgb": [
+        145,
+        123,
+        131
+      ],
+      "sample_id": "s64095622",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:seea42509",
+      "hex": "#dd8cab",
+      "oklch": {
+        "C": 0.105222,
+        "L": 0.731969,
+        "h": 355.485797
+      },
+      "rgb": [
+        221,
+        140,
+        171
+      ],
+      "sample_id": "seea42509",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc61e66f3",
+      "hex": "#614651",
+      "oklch": {
+        "C": 0.040426,
+        "L": 0.427224,
+        "h": 352.720891
+      },
+      "rgb": [
+        97,
+        70,
+        81
+      ],
+      "sample_id": "sc61e66f3",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sf4ebc624",
+      "hex": "#8c7779",
+      "oklch": {
+        "C": 0.026274,
+        "L": 0.589486,
+        "h": 11.417524
+      },
+      "rgb": [
+        140,
+        119,
+        121
+      ],
+      "sample_id": "sf4ebc624",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb1bfaf34",
+      "hex": "#a86071",
+      "oklch": {
+        "C": 0.095239,
+        "L": 0.575543,
+        "h": 5.319168
+      },
+      "rgb": [
+        168,
+        96,
+        113
+      ],
+      "sample_id": "sb1bfaf34",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc8594b65",
+      "hex": "#b28689",
+      "oklch": {
+        "C": 0.054233,
+        "L": 0.66331,
+        "h": 14.081718
+      },
+      "rgb": [
+        178,
+        134,
+        137
+      ],
+      "sample_id": "sc8594b65",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s059500b6",
+      "hex": "#d67db6",
+      "oklch": {
+        "C": 0.130343,
+        "L": 0.703185,
+        "h": 342.035558
+      },
+      "rgb": [
+        214,
+        125,
+        182
+      ],
+      "sample_id": "s059500b6",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s2d4de477",
+      "hex": "#51304a",
+      "oklch": {
+        "C": 0.062134,
+        "L": 0.359708,
+        "h": 334.902475
+      },
+      "rgb": [
+        81,
+        48,
+        74
+      ],
+      "sample_id": "s2d4de477",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc4ba52be",
+      "hex": "#3f2338",
+      "oklch": {
+        "C": 0.053878,
+        "L": 0.300946,
+        "h": 336.66614
+      },
+      "rgb": [
+        63,
+        35,
+        56
+      ],
+      "sample_id": "sc4ba52be",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s0fb71b22",
+      "hex": "#ab828f",
+      "oklch": {
+        "C": 0.05333,
+        "L": 0.650025,
+        "h": 357.855293
+      },
+      "rgb": [
+        171,
+        130,
+        143
+      ],
+      "sample_id": "s0fb71b22",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s56b85afd",
+      "hex": "#8e0b2f",
+      "oklch": {
+        "C": 0.159498,
+        "L": 0.416048,
+        "h": 14.802408
+      },
+      "rgb": [
+        142,
+        11,
+        47
+      ],
+      "sample_id": "s56b85afd",
+      "seed": 0,
+      "strata": [
+        "red_purple"
+      ],
+      "stratum": "red_purple"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sb0858692",
+      "hex": "#1d0a01",
+      "oklch": {
+        "C": 0.040064,
+        "L": 0.172125,
+        "h": 52.908027
+      },
+      "rgb": [
+        29,
+        10,
+        1
+      ],
+      "sample_id": "sb0858692",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s86146ee4",
+      "hex": "#7a420d",
+      "oklch": {
+        "C": 0.098798,
+        "L": 0.439578,
+        "h": 57.399752
+      },
+      "rgb": [
+        122,
+        66,
+        13
+      ],
+      "sample_id": "s86146ee4",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s887e5af8",
+      "hex": "#7f2527",
+      "oklch": {
+        "C": 0.123887,
+        "L": 0.406073,
+        "h": 23.373831
+      },
+      "rgb": [
+        127,
+        37,
+        39
+      ],
+      "sample_id": "s887e5af8",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s5db7416c",
+      "hex": "#432917",
+      "oklch": {
+        "C": 0.048656,
+        "L": 0.308834,
+        "h": 54.582831
+      },
+      "rgb": [
+        67,
+        41,
+        23
+      ],
+      "sample_id": "s5db7416c",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s8f7780fd",
+      "hex": "#765250",
+      "oklch": {
+        "C": 0.048727,
+        "L": 0.476873,
+        "h": 22.619362
+      },
+      "rgb": [
+        118,
+        82,
+        80
+      ],
+      "sample_id": "s8f7780fd",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1c6ce354",
+      "hex": "#240c03",
+      "oklch": {
+        "C": 0.045328,
+        "L": 0.19052,
+        "h": 44.116398
+      },
+      "rgb": [
+        36,
+        12,
+        3
+      ],
+      "sample_id": "s1c6ce354",
+      "seed": 0,
+      "strata": [
+        "very_dark",
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sc191f303",
+      "hex": "#7e6c60",
+      "oklch": {
+        "C": 0.029256,
+        "L": 0.544864,
+        "h": 55.691537
+      },
+      "rgb": [
+        126,
+        108,
+        96
+      ],
+      "sample_id": "sc191f303",
+      "seed": 0,
+      "strata": [
+        "low_chroma",
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sa73373b0",
+      "hex": "#b3441d",
+      "oklch": {
+        "C": 0.153162,
+        "L": 0.533242,
+        "h": 38.395108
+      },
+      "rgb": [
+        179,
+        68,
+        29
+      ],
+      "sample_id": "sa73373b0",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sbfbba68b",
+      "hex": "#63292f",
+      "oklch": {
+        "C": 0.084111,
+        "L": 0.364605,
+        "h": 15.880225
+      },
+      "rgb": [
+        99,
+        41,
+        47
+      ],
+      "sample_id": "sbfbba68b",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1f1da4ff",
+      "hex": "#925a1a",
+      "oklch": {
+        "C": 0.105265,
+        "L": 0.519548,
+        "h": 64.272001
+      },
+      "rgb": [
+        146,
+        90,
+        26
+      ],
+      "sample_id": "s1f1da4ff",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s5ac54402",
+      "hex": "#844733",
+      "oklch": {
+        "C": 0.089241,
+        "L": 0.467747,
+        "h": 38.831451
+      },
+      "rgb": [
+        132,
+        71,
+        51
+      ],
+      "sample_id": "s5ac54402",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s0b418214",
+      "hex": "#8c644a",
+      "oklch": {
+        "C": 0.064523,
+        "L": 0.538284,
+        "h": 53.919784
+      },
+      "rgb": [
+        140,
+        100,
+        74
+      ],
+      "sample_id": "s0b418214",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s90be60af",
+      "hex": "#812b1e",
+      "oklch": {
+        "C": 0.121398,
+        "L": 0.415719,
+        "h": 31.23497
+      },
+      "rgb": [
+        129,
+        43,
+        30
+      ],
+      "sample_id": "s90be60af",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s1483e0d1",
+      "hex": "#421f02",
+      "oklch": {
+        "C": 0.067077,
+        "L": 0.28316,
+        "h": 55.433198
+      },
+      "rgb": [
+        66,
+        31,
+        2
+      ],
+      "sample_id": "s1483e0d1",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s7b8f61cc",
+      "hex": "#704425",
+      "oklch": {
+        "C": 0.075531,
+        "L": 0.431531,
+        "h": 54.396543
+      },
+      "rgb": [
+        112,
+        68,
+        37
+      ],
+      "sample_id": "s7b8f61cc",
+      "seed": 0,
+      "strata": [
+        "dark_red_brown"
+      ],
+      "stratum": "dark_red_brown"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s6706ef8a",
+      "hex": "#67fb24",
+      "oklch": {
+        "C": 0.264598,
+        "L": 0.872581,
+        "h": 138.859318
+      },
+      "rgb": [
+        103,
+        251,
+        36
+      ],
+      "sample_id": "s6706ef8a",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s36d09254",
+      "hex": "#e6b672",
+      "oklch": {
+        "C": 0.102187,
+        "L": 0.804978,
+        "h": 75.114841
+      },
+      "rgb": [
+        230,
+        182,
+        114
+      ],
+      "sample_id": "s36d09254",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s5a68e286",
+      "hex": "#599b7c",
+      "oklch": {
+        "C": 0.083066,
+        "L": 0.636309,
+        "h": 162.443014
+      },
+      "rgb": [
+        89,
+        155,
+        124
+      ],
+      "sample_id": "s5a68e286",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:se699ed94",
+      "hex": "#23e71c",
+      "oklch": {
+        "C": 0.26589,
+        "L": 0.806825,
+        "h": 142.399753
+      },
+      "rgb": [
+        35,
+        231,
+        28
+      ],
+      "sample_id": "se699ed94",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s43aa372a",
+      "hex": "#e98b21",
+      "oklch": {
+        "C": 0.156538,
+        "L": 0.721351,
+        "h": 61.965296
+      },
+      "rgb": [
+        233,
+        139,
+        33
+      ],
+      "sample_id": "s43aa372a",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s11162a9f",
+      "hex": "#3fa1a9",
+      "oklch": {
+        "C": 0.090625,
+        "L": 0.655193,
+        "h": 202.730875
+      },
+      "rgb": [
+        63,
+        161,
+        169
+      ],
+      "sample_id": "s11162a9f",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sd0162e72",
+      "hex": "#94394c",
+      "oklch": {
+        "C": 0.123271,
+        "L": 0.475824,
+        "h": 10.276894
+      },
+      "rgb": [
+        148,
+        57,
+        76
+      ],
+      "sample_id": "sd0162e72",
+      "seed": 0,
+      "strata": [
+        "full_gamut",
+        "red_purple"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sd38bab2f",
+      "hex": "#79e61b",
+      "oklch": {
+        "C": 0.237293,
+        "L": 0.826871,
+        "h": 135.493053
+      },
+      "rgb": [
+        121,
+        230,
+        27
+      ],
+      "sample_id": "sd38bab2f",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:sdba5771d",
+      "hex": "#d6705c",
+      "oklch": {
+        "C": 0.132337,
+        "L": 0.658057,
+        "h": 32.3452
+      },
+      "rgb": [
+        214,
+        112,
+        92
+      ],
+      "sample_id": "sdba5771d",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    },
+    {
+      "anchor_group_id": null,
+      "batch_id": "pilot-seed0",
+      "group_id": "sample:s90b4f8b7",
+      "hex": "#0bbdb7",
+      "oklch": {
+        "C": 0.123098,
+        "L": 0.721322,
+        "h": 190.723102
+      },
+      "rgb": [
+        11,
+        189,
+        183
+      ],
+      "sample_id": "s90b4f8b7",
+      "seed": 0,
+      "strata": [
+        "full_gamut"
+      ],
+      "stratum": "full_gamut"
+    }
+  ],
+  "sheets": {
+    "visual": {
+      "1": {
+        "mismatches": [],
+        "ok": true,
+        "order": [
+          "s56b85afd",
+          "s416a6743",
+          "sd38bab2f",
+          "s4cca4305",
+          "s1b7f851f",
+          "sdfb0dafb",
+          "s05d54a21",
+          "s97bf97a8",
+          "safdd2fb1",
+          "scea67d8b",
+          "sbfd08c99",
+          "sc3a9f463",
+          "sc61e66f3",
+          "s7b3bad1b",
+          "s533ee477",
+          "se8f0a2ba",
+          "s484e4d6a",
+          "s2acf458e",
+          "s46e30eb1",
+          "sb1bfaf34",
+          "sade5aa39",
+          "s7f2c31e2",
+          "s7f927925",
+          "s5da5846c",
+          "s64437718",
+          "sbd751cea",
+          "s31947cbf",
+          "s977059f5",
+          "s673eed7d",
+          "s23e62d3b",
+          "s97080c59",
+          "s90a829a8",
+          "se7f497b8",
+          "s548779b5",
+          "s2c24b704",
+          "s1c6ce354",
+          "s27d240f0",
+          "s5a68e286",
+          "s19eb314b",
+          "sb15971b6",
+          "sba470a65",
+          "seb16730f",
+          "s43aa372a",
+          "s634eb923",
+          "scda1cd53",
+          "s4125f4f6",
+          "s73b968c3",
+          "sf4ebc624",
+          "s7cd797a6",
+          "s3ebef1d2",
+          "sbca81a79",
+          "sc5d3e101",
+          "s7b8f61cc",
+          "s55709365",
+          "sfdcc7548",
+          "sd529ff61",
+          "s86146ee4",
+          "s686b0aee",
+          "s90be60af",
+          "s228e3edc",
+          "sc45e0c1c",
+          "sc4ba52be",
+          "s6f083541",
+          "s887e5af8",
+          "sdccfcc37",
+          "s14d1eefa",
+          "sbd21c1f6",
+          "s0c7ea545",
+          "s5ac54402",
+          "se699ed94",
+          "s1f350a73",
+          "s1483e0d1",
+          "sd0162e72",
+          "s3725e57b",
+          "s3d1ff9e3",
+          "s716f8d11",
+          "s4bfde3a6",
+          "s470371cc",
+          "sb0858692",
+          "s36cc981a",
+          "sd6436ca1",
+          "s8b179c57",
+          "s9fb80f48",
+          "s8ac6dd38",
+          "s7c01691d",
+          "s4be29f54",
+          "sfc12e599",
+          "sfb2d973d",
+          "sae434ffb",
+          "sb147aecb",
+          "sf0e6de4e",
+          "s27a00782",
+          "s1a69d73e",
+          "se691595c",
+          "sacd79dc7",
+          "sa73373b0",
+          "sae8bfddf",
+          "sbf0ff49a",
+          "s160fbc85",
+          "s82320e11",
+          "s5db7416c",
+          "s4a97c095",
+          "s0c40b0e8",
+          "s5a1d3f56",
+          "sdba5771d",
+          "s53363d42",
+          "s02420d09",
+          "sb5cc4e7a",
+          "s78d096ec",
+          "sb16276d7",
+          "s36d09254",
+          "scf627d89",
+          "s66a68985",
+          "s11162a9f",
+          "s3eb141c0",
+          "s39b562d7",
+          "s8e2b4537",
+          "s2293a900",
+          "sc191f303",
+          "s8bc51c70",
+          "sa884fa4f",
+          "sbfbba68b",
+          "sba5ab06f",
+          "sb4a3b2e7",
+          "s434e45f9",
+          "s9e8d8f95",
+          "s940ca917",
+          "sb5ba9497",
+          "s1f1da4ff",
+          "s7e0b5984",
+          "s90b4f8b7",
+          "seea42509",
+          "s183d2b5c",
+          "s12e8efe8",
+          "s059500b6",
+          "s2e9c2225",
+          "s6a5e3da8",
+          "sc8594b65",
+          "s506401d3",
+          "s8af6218c",
+          "sda9a24f9",
+          "sdfa130aa",
+          "s6706ef8a",
+          "s0fb71b22",
+          "s8f7780fd",
+          "s23dd1242",
+          "s9be4e1ba",
+          "s1d8d5279",
+          "s57316523",
+          "s64095622",
+          "sf26ea4a8",
+          "sc69a955f",
+          "sb68d1e9c",
+          "sf8720d8a",
+          "s0943e270",
+          "sa7c791da",
+          "sb1f14c11",
+          "sd2343032",
+          "s0b418214",
+          "s2d4de477"
+        ],
+        "patches": 160,
+        "path": "output/color_name_audit/pilot-seed0/contact_sheet_visual_round1.png",
+        "sha256": "0a57b0852fa3cfd163465aec24f31ef8b75a8ef9b421de2394a1ec312ad7c8a4"
+      },
+      "2": {
+        "mismatches": [],
+        "ok": true,
+        "order": [
+          "s14d1eefa",
+          "s1a69d73e",
+          "s7cd797a6",
+          "s059500b6",
+          "sf0e6de4e",
+          "sdfa130aa",
+          "s3725e57b",
+          "s1483e0d1",
+          "sa7c791da",
+          "s470371cc",
+          "s9be4e1ba",
+          "s484e4d6a",
+          "s36cc981a",
+          "sbfd08c99",
+          "sc191f303",
+          "s11162a9f",
+          "s2c24b704",
+          "sc4ba52be",
+          "s183d2b5c",
+          "sda9a24f9",
+          "s90b4f8b7",
+          "sc5d3e101",
+          "s56b85afd",
+          "s2293a900",
+          "sa884fa4f",
+          "s55709365",
+          "scda1cd53",
+          "s78d096ec",
+          "se7f497b8",
+          "s4bfde3a6",
+          "s3d1ff9e3",
+          "s0c40b0e8",
+          "sd6436ca1",
+          "sc69a955f",
+          "s634eb923",
+          "s2acf458e",
+          "s73b968c3",
+          "s4125f4f6",
+          "sb5ba9497",
+          "s673eed7d",
+          "sb4a3b2e7",
+          "s1b7f851f",
+          "s977059f5",
+          "s7f927925",
+          "s53363d42",
+          "sbd751cea",
+          "s4a97c095",
+          "s31947cbf",
+          "s9fb80f48",
+          "sb147aecb",
+          "sae8bfddf",
+          "sa73373b0",
+          "s05d54a21",
+          "s416a6743",
+          "s19eb314b",
+          "s97bf97a8",
+          "s716f8d11",
+          "seb16730f",
+          "s27d240f0",
+          "sba5ab06f",
+          "s02420d09",
+          "s7b8f61cc",
+          "s23e62d3b",
+          "s43aa372a",
+          "s533ee477",
+          "sae434ffb",
+          "s0943e270",
+          "safdd2fb1",
+          "s5a1d3f56",
+          "sd0162e72",
+          "sb68d1e9c",
+          "sb1f14c11",
+          "sb1bfaf34",
+          "sd38bab2f",
+          "s5ac54402",
+          "sbd21c1f6",
+          "s66a68985",
+          "s548779b5",
+          "s64437718",
+          "s5db7416c",
+          "se8f0a2ba",
+          "s64095622",
+          "sd2343032",
+          "s5da5846c",
+          "s57316523",
+          "sb0858692",
+          "s4cca4305",
+          "sacd79dc7",
+          "scea67d8b",
+          "s8af6218c",
+          "s1f350a73",
+          "sd529ff61",
+          "sbca81a79",
+          "s39b562d7",
+          "s3ebef1d2",
+          "s9e8d8f95",
+          "seea42509",
+          "sb5cc4e7a",
+          "s686b0aee",
+          "s6f083541",
+          "s0b418214",
+          "sc8594b65",
+          "s3eb141c0",
+          "sdccfcc37",
+          "s506401d3",
+          "s36d09254",
+          "s940ca917",
+          "sf26ea4a8",
+          "sc3a9f463",
+          "s0c7ea545",
+          "sc45e0c1c",
+          "sfc12e599",
+          "s4be29f54",
+          "sc61e66f3",
+          "s27a00782",
+          "s1c6ce354",
+          "sdfb0dafb",
+          "s7c01691d",
+          "s1f1da4ff",
+          "s12e8efe8",
+          "s8b179c57",
+          "sbf0ff49a",
+          "sba470a65",
+          "s46e30eb1",
+          "se699ed94",
+          "sb15971b6",
+          "s6706ef8a",
+          "s90be60af",
+          "s8bc51c70",
+          "s23dd1242",
+          "s7e0b5984",
+          "s8ac6dd38",
+          "sf4ebc624",
+          "s86146ee4",
+          "s2d4de477",
+          "sf8720d8a",
+          "sdba5771d",
+          "s7b3bad1b",
+          "sbfbba68b",
+          "s97080c59",
+          "s82320e11",
+          "s90a829a8",
+          "s7f2c31e2",
+          "sfb2d973d",
+          "se691595c",
+          "sfdcc7548",
+          "s8f7780fd",
+          "s0fb71b22",
+          "s434e45f9",
+          "sb16276d7",
+          "scf627d89",
+          "s8e2b4537",
+          "s160fbc85",
+          "s5a68e286",
+          "sade5aa39",
+          "s228e3edc",
+          "s1d8d5279",
+          "s6a5e3da8",
+          "s2e9c2225",
+          "s887e5af8"
+        ],
+        "patches": 160,
+        "path": "output/color_name_audit/pilot-seed0/contact_sheet_visual_round2.png",
+        "sha256": "c371350b57ed5df276dbd470c21e692b88bf10574d83d229e3d012bb78ce137c"
+      },
+      "3": {
+        "mismatches": [],
+        "ok": true,
+        "order": [
+          "sbf0ff49a",
+          "s4a97c095",
+          "sae434ffb",
+          "s5a1d3f56",
+          "safdd2fb1",
+          "sd529ff61",
+          "s9fb80f48",
+          "s0b418214",
+          "s434e45f9",
+          "s3ebef1d2",
+          "s416a6743",
+          "s1d8d5279",
+          "s64095622",
+          "s2d4de477",
+          "s887e5af8",
+          "s23dd1242",
+          "s43aa372a",
+          "sa884fa4f",
+          "s90a829a8",
+          "sbd21c1f6",
+          "seea42509",
+          "scda1cd53",
+          "s5db7416c",
+          "s46e30eb1",
+          "seb16730f",
+          "s97080c59",
+          "sc3a9f463",
+          "s533ee477",
+          "s7b3bad1b",
+          "s673eed7d",
+          "se691595c",
+          "sbfbba68b",
+          "sa73373b0",
+          "s64437718",
+          "sf26ea4a8",
+          "s5ac54402",
+          "s2e9c2225",
+          "sb16276d7",
+          "s4cca4305",
+          "s8af6218c",
+          "s78d096ec",
+          "sd2343032",
+          "s8b179c57",
+          "s0c40b0e8",
+          "sd6436ca1",
+          "s97bf97a8",
+          "sdba5771d",
+          "sc61e66f3",
+          "s506401d3",
+          "s470371cc",
+          "s31947cbf",
+          "s8bc51c70",
+          "sf0e6de4e",
+          "s3725e57b",
+          "s8ac6dd38",
+          "sfdcc7548",
+          "sf4ebc624",
+          "s0943e270",
+          "sb4a3b2e7",
+          "sb5cc4e7a",
+          "sb1bfaf34",
+          "s27a00782",
+          "sb15971b6",
+          "s7f927925",
+          "se7f497b8",
+          "s05d54a21",
+          "s548779b5",
+          "scf627d89",
+          "s634eb923",
+          "s6f083541",
+          "sd0162e72",
+          "s1f1da4ff",
+          "sfb2d973d",
+          "s8f7780fd",
+          "s55709365",
+          "s82320e11",
+          "s11162a9f",
+          "sfc12e599",
+          "s9be4e1ba",
+          "s4be29f54",
+          "s160fbc85",
+          "s2c24b704",
+          "s977059f5",
+          "s9e8d8f95",
+          "s36d09254",
+          "sc4ba52be",
+          "s1b7f851f",
+          "sf8720d8a",
+          "s66a68985",
+          "s7b8f61cc",
+          "s90be60af",
+          "sba470a65",
+          "s228e3edc",
+          "s5da5846c",
+          "sbfd08c99",
+          "s12e8efe8",
+          "s3eb141c0",
+          "s14d1eefa",
+          "sb1f14c11",
+          "s2293a900",
+          "s484e4d6a",
+          "sae8bfddf",
+          "se699ed94",
+          "s8e2b4537",
+          "s3d1ff9e3",
+          "s716f8d11",
+          "s27d240f0",
+          "s90b4f8b7",
+          "s7f2c31e2",
+          "s059500b6",
+          "s4bfde3a6",
+          "s940ca917",
+          "sc45e0c1c",
+          "s7cd797a6",
+          "sacd79dc7",
+          "sc5d3e101",
+          "sc191f303",
+          "sbd751cea",
+          "s0fb71b22",
+          "s6706ef8a",
+          "s56b85afd",
+          "sdccfcc37",
+          "sdfb0dafb",
+          "s57316523",
+          "sbca81a79",
+          "sba5ab06f",
+          "sb5ba9497",
+          "sb147aecb",
+          "sb68d1e9c",
+          "s1483e0d1",
+          "sb0858692",
+          "sd38bab2f",
+          "s7e0b5984",
+          "s53363d42",
+          "s4125f4f6",
+          "sc8594b65",
+          "s23e62d3b",
+          "s02420d09",
+          "s1c6ce354",
+          "s73b968c3",
+          "s0c7ea545",
+          "se8f0a2ba",
+          "s2acf458e",
+          "s86146ee4",
+          "sade5aa39",
+          "s1a69d73e",
+          "s36cc981a",
+          "s7c01691d",
+          "s5a68e286",
+          "sa7c791da",
+          "sc69a955f",
+          "sda9a24f9",
+          "s183d2b5c",
+          "s19eb314b",
+          "scea67d8b",
+          "s6a5e3da8",
+          "s1f350a73",
+          "sdfa130aa",
+          "s39b562d7",
+          "s686b0aee"
+        ],
+        "patches": 160,
+        "path": "output/color_name_audit/pilot-seed0/contact_sheet_visual_round3.png",
+        "sha256": "938cf47ada8a3278aa87a194d6e5d16f4761a37c61f0e816db322d112f227448"
+      }
+    }
+  },
+  "tasks": {
+    "numeric": {
+      "1": {
+        "count": 160,
+        "path": "output/color_name_audit/pilot-seed0/tasks_numeric_round1.jsonl",
+        "sha256": "ae7885cded09e47c7607ff528c1a2f547110d313d847e6ad4afe80db2350b902"
+      },
+      "2": {
+        "count": 160,
+        "path": "output/color_name_audit/pilot-seed0/tasks_numeric_round2.jsonl",
+        "sha256": "367a00b3ebb770bae8a83943da79feaf2721cf32facefea05fca72d07a538da3"
+      },
+      "3": {
+        "count": 160,
+        "path": "output/color_name_audit/pilot-seed0/tasks_numeric_round3.jsonl",
+        "sha256": "127343a1d6423a32ae73e33220594e7ebaafdc23624f9808cbe822eb0aeaf3ee"
+      }
+    },
+    "visual": {
+      "1": {
+        "count": 160,
+        "path": "output/color_name_audit/pilot-seed0/tasks_visual_round1.jsonl",
+        "sha256": "a8418e486e10926f18f033739f3c126961ad41ff8038bbf34ce2c295661cf58a"
+      },
+      "2": {
+        "count": 160,
+        "path": "output/color_name_audit/pilot-seed0/tasks_visual_round2.jsonl",
+        "sha256": "e8104e69980649985add1eb3c1bbcac70312c986c18275de4a20679e8a354d25"
+      },
+      "3": {
+        "count": 160,
+        "path": "output/color_name_audit/pilot-seed0/tasks_visual_round3.jsonl",
+        "sha256": "83b3574b975c6a16748f1e92ebad48965efb620eed26668a4cd26cf70e0db4cc"
+      }
+    }
+  },
+  "version": "1.0"
+}
