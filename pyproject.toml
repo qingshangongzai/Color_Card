@@ -71,6 +71,4 @@ ignore_names = [
     "set_favorites_pinned",
     # ui/palette_tile.py - 按组刷新原语，供增量刷新与基准复用
     "_rebuild_group",
-    # ui/color_distribution_charts.py - 主色行色名省略标记，当前只由 tests/ 断言，逐行悬停据此决定是否附完整色名
-    "name_elided",
 ]

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -30,10 +30,12 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
+from core.color import rgb_to_hex
 from core.color_distribution import WHEEL_CHROMA_BINS, WHEEL_CHROMA_MAX, WHEEL_HUE_BINS
 from utils.theme_colors import (
     get_accent_color,
@@ -1027,11 +1029,14 @@ class DominantColorsBarWidget(_ChartBase):
 
     文字按「内容 + 元信息」分两级：色名与占比用正文色，行号与色相角用次要色；
     比例条从色名起始处对齐到右边距，底槽标出满宽参考，条长与底槽之比即占比。
+    悬停整行弹出该行说明，左键点比例条复制该行 HEX。
 
     视图模型（对话框注入）：
     [{'rgb': (r, g, b), 'pct': float, 'display_name': str, 'hue_text': str,
-      'hue_state': str, 'hue_hint': str, 'full_name_hint': str}, ...]
+      'hue_hint': str, 'full_name_hint': str}, ...]
     """
+
+    copy_requested = Signal(str)  # 信号：该行 HEX（#RRGGBB）
 
     _MARGIN = 12             # 控件四边内边距
     _COLUMN_GAP = 8          # 相邻文字列的最小间距
@@ -1045,6 +1050,10 @@ class DominantColorsBarWidget(_ChartBase):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setMinimumSize(220, 145)
+        # 不按键移动也要收到 mouseMoveEvent，才能随比例条切换手型光标
+        self.setMouseTracking(True)
+        # 未注入数据时为空列表：绘制、命中测试与悬停都按「无行」处理
+        self._data: list[dict] = []
 
     def update_data(self, palette_view: list[dict]) -> None:
         self._data = palette_view
@@ -1180,3 +1189,113 @@ class DominantColorsBarWidget(_ChartBase):
             if row.bar_rect.height() >= self._BAR_OUTLINE_MIN:
                 painter.setPen(QPen(grid_color))
                 painter.drawRect(row.bar_rect)
+
+    def _row_at(self, pos: QPoint) -> int | None:
+        """命中该位置的主色行序号
+
+        行带只铺内容区，控件四边内边距不属于任何一行。
+
+        Args:
+            pos: 控件坐标系内的点
+
+        Returns:
+            int | None: 行序号（0 起），未命中为 None
+        """
+        for i in range(len(self._data)):
+            if self._row_layout(i).rect.contains(pos):
+                return i
+        return None
+
+    def _bar_at(self, pos: QPoint) -> int | None:
+        """命中该位置比例条所在的行序号
+
+        只有彩色条本身算命中：底槽是满宽参考，文字区与行号都不响应。
+
+        Args:
+            pos: 控件坐标系内的点
+
+        Returns:
+            int | None: 行序号（0 起），未命中为 None
+        """
+        for i in range(len(self._data)):
+            if self._row_layout(i).bar_rect.contains(pos):
+                return i
+        return None
+
+    @staticmethod
+    def _tooltip_text(item: dict, name_elided: bool) -> str:
+        """整行悬停提示：省略的色名附全名，角度不可信时附说明
+
+        两项都由对话框翻译后注入；空项不占一行。
+
+        Args:
+            item: 该行视图条目（读取 hue_hint 与 full_name_hint）
+            name_elided: 色名是否被省略
+
+        Returns:
+            str: 换行拼接后的提示；两项皆空时为空串（不弹气泡）
+        """
+        parts = [item['full_name_hint']] if name_elided else []
+        parts.append(item['hue_hint'])
+        return '\n'.join(part for part in parts if part)
+
+    def event(self, event) -> bool:
+        """整行悬停：提示内容由视图注入，控件只拼接，不调 tr
+
+        提示为空（色名未省略且角度可信）时不弹气泡，并收起上一行残留的提示。
+
+        Args:
+            event: Qt 事件
+
+        Returns:
+            bool: 是否已处理该事件
+        """
+        if event.type() == QEvent.Type.ToolTip:
+            text = ''
+            index = self._row_at(event.pos())
+            if index is not None:
+                row = self._row_layout(index)
+                text = self._tooltip_text(self._data[index], row.name_elided)
+            if text:
+                QToolTip.showText(event.globalPos(), text, self)
+                return True
+            QToolTip.hideText()
+        return super().event(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """左键点比例条：请求复制该行 HEX；其他位置不响应
+
+        Args:
+            event: 鼠标按下事件
+        """
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self._bar_at(event.position().toPoint())
+            if index is not None:
+                self.copy_requested.emit(rgb_to_hex(*self._data[index]['rgb']))
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        """悬停在比例条上给手型光标，移出即恢复默认
+
+        Args:
+            event: 鼠标移动事件
+        """
+        if self._bar_at(event.position().toPoint()) is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        """移出控件：恢复默认光标并收起悬停气泡
+
+        光标可能停在比例条上的手型状态；气泡若靠平台自动消失，部分平台上会
+        停在原行位置，移出即显式收起。
+
+        Args:
+            event: 离开事件
+        """
+        self.unsetCursor()
+        QToolTip.hideText()
+        super().leaveEvent(event)

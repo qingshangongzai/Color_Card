@@ -14,6 +14,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from qfluentwidgets import BodyLabel, qconfig
+from qfluentwidgets import BodyLabel, InfoBar, InfoBarPosition, qconfig
 
 from core import (
     analyze_color_distribution,
@@ -54,6 +55,9 @@ _ZONE_KEYS = ('dark', 'mid', 'bright')
 # 30° 对齐技术色名一段（core/color_naming.hue_name 为 12 段）。
 _HUE_EXACT_SPAN_DEG = 5.0
 _HUE_APPROX_SPAN_DEG = 30.0
+
+# 复制提示的停留时长（毫秒）：够看清又不挡住后续操作
+_COPY_INFO_DURATION_MS = 2000
 
 # 分析中关闭但线程尚未结束的对话框：模态 exec() 在 hide() 时立即返回，
 # 调用方局部引用随之释放；这里暂持引用到 worker 自然结束，避免 QThread
@@ -175,6 +179,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
         main_layout.setSpacing(8)
 
         content_widget = QWidget()
+        self._content_widget = content_widget
         content_layout = QVBoxLayout(content_widget)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(8)
@@ -205,6 +210,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
         mid_row.setSpacing(10)
         self._zone_chart = ZoneToningBarWidget()
         self._palette_chart = DominantColorsBarWidget()
+        self._palette_chart.copy_requested.connect(self._on_copy_requested)
         mid_row.addWidget(self._zone_chart, stretch=1)
         mid_row.addWidget(self._palette_chart, stretch=1)
         left_column.addLayout(top_row, stretch=1)
@@ -301,6 +307,26 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
         self._create_stat_cards(result)
         self._stats_widget.show()
+
+    def _on_copy_requested(self, hex_value: str) -> None:
+        """主色条点击复制：写剪贴板并在内容区顶部提示
+
+        InfoBar 挂内容容器而不是对话框本身：无边框标题栏由对话框自绘，
+        挂到对话框上会盖住标题栏与关闭按钮。
+
+        Args:
+            hex_value: 该行颜色的 #RRGGBB 文本
+        """
+        QApplication.clipboard().setText(hex_value)
+        InfoBar.success(
+            title=tr('messages.copy_success.title'),
+            content=tr('messages.copy_success.content', value=hex_value),
+            orient=Qt.Orientation.Horizontal,
+            isClosable=True,
+            position=InfoBarPosition.TOP,
+            duration=_COPY_INFO_DURATION_MS,
+            parent=self._content_widget,
+        )
 
     # ==================== label_key → 已翻译文案 ====================
 
@@ -965,42 +991,41 @@ class ColorDistributionDialog(BaseFramelessDialog):
     def _palette_view(palette: list) -> list[dict]:
         """主色卡视图模型（色相角由该条色块 RGB 现算，与色块同源）
 
-        hue_state 随视图透出，主色条当前未消费；hue_hint 是角度不可信时的悬停说明，
-        full_name_hint 带完整色名，供色名被省略时悬停查看。
+        hue_hint 是角度不可信时的悬停说明，full_name_hint 带完整色名，供色名
+        被省略时悬停查看；两条提示都由主色条按需拼接，皆为空则不弹提示。
         """
         views = []
         for item in palette:
             display_name = ColorDistributionDialog._color_name_text(item['color_name'])
-            hue_text, hue_state, hue_hint = ColorDistributionDialog._hue_display(item['rgb'])
+            hue_text, hue_hint = ColorDistributionDialog._hue_display(item['rgb'])
             views.append({
                 'rgb': item['rgb'], 'pct': item['weight_pct'],
                 'display_name': display_name,
-                'hue_text': hue_text, 'hue_state': hue_state, 'hue_hint': hue_hint,
+                'hue_text': hue_text, 'hue_hint': hue_hint,
                 'full_name_hint': tr('color_distribution.full_name_hint', name=display_name),
             })
         return views
 
     @staticmethod
-    def _hue_display(rgb: tuple[int, int, int]) -> tuple[str, str, str]:
-        """主色色块的色相角文案、可信度状态与悬停说明
+    def _hue_display(rgb: tuple[int, int, int]) -> tuple[str, str]:
+        """主色色块的色相角文案与悬停说明
 
-        状态取 'exact' / 'approx' / 'none'，说明为空表示无需解释。
-        三通道相等是纯中性色，没有色相；其余按该色 ±1 通道邻域内的色相跨度
-        分档：跨度越大，这个角度越只是粗略位置。跨度用 _HUE_EXACT_SPAN_DEG
-        与 _HUE_APPROX_SPAN_DEG 判定，两者都含等号。
+        说明为空表示角度可信、无需解释。三通道相等是纯中性色，没有色相；
+        其余按该色 ±1 通道邻域内的色相跨度分档：跨度越大，这个角度越只是粗略
+        位置。跨度用 _HUE_EXACT_SPAN_DEG 与 _HUE_APPROX_SPAN_DEG 判定，两者都含等号。
         """
         if max(rgb) == min(rgb):
-            return (tr('color_distribution.hue_none'), 'none',
+            return (tr('color_distribution.hue_none'),
                     tr('color_distribution.hue_neutral_hint'))
         span = hsb_hue_span(rgb)
         if span > _HUE_APPROX_SPAN_DEG:
-            return (tr('color_distribution.hue_none'), 'none',
+            return (tr('color_distribution.hue_none'),
                     tr('color_distribution.hue_unstable_hint'))
         hue = float(srgb_hsb_hue(np.asarray(rgb, dtype=np.float64) / 255.0))
         angle = f'{round(hue) % 360}°'
         if span <= _HUE_EXACT_SPAN_DEG:
-            return angle, 'exact', ''
-        return f'≈{angle}', 'approx', tr('color_distribution.hue_approx_hint')
+            return angle, ''
+        return f'≈{angle}', tr('color_distribution.hue_approx_hint')
 
     # ==================== 卡片 ====================
 

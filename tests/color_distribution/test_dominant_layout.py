@@ -21,8 +21,7 @@ _SHORT_NAME = '短名'
 def _view(count: int, name: str = _SHORT_NAME) -> list[dict]:
     """合成视图：只给控件实际读取的字段"""
     return [{'rgb': (133, 180, 197), 'pct': pct, 'display_name': name,
-             'hue_text': '196°', 'hue_state': 'exact',
-             'hue_hint': '', 'full_name_hint': ''}
+             'hue_text': '196°', 'hue_hint': '', 'full_name_hint': ''}
             for pct in _PCTS[:count]]
 
 
