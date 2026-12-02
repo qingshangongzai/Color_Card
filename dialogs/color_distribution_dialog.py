@@ -965,11 +965,11 @@ class ColorDistributionDialog(BaseFramelessDialog):
     def _palette_view(palette: list) -> list[dict]:
         """主色卡视图模型（色相角由该条色块 RGB 现算，与色块同源）
 
-        hue_state 供主色条按可信度分档，hue_hint 是角度不可信时的悬停说明；
+        hue_state 随视图透出，主色条当前未消费；hue_hint 是角度不可信时的悬停说明，
         full_name_hint 带完整色名，供色名被省略时悬停查看。
         """
         views = []
-        for i, item in enumerate(palette, 1):
+        for item in palette:
             display_name = ColorDistributionDialog._color_name_text(item['color_name'])
             hue_text, hue_state, hue_hint = ColorDistributionDialog._hue_display(item['rgb'])
             views.append({
@@ -977,7 +977,6 @@ class ColorDistributionDialog(BaseFramelessDialog):
                 'display_name': display_name,
                 'hue_text': hue_text, 'hue_state': hue_state, 'hue_hint': hue_hint,
                 'full_name_hint': tr('color_distribution.full_name_hint', name=display_name),
-                'index_label': tr('color_distribution.dominant', index=i),
             })
         return views
 

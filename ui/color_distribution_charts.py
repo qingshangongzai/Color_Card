@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import html
 import math
-from typing import ClassVar
+from dataclasses import dataclass
+from typing import Any, ClassVar
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
@@ -89,11 +90,12 @@ def _click_in_details(details: QWidget, event: QMouseEvent) -> bool:
 class _ChartBase(QWidget):
     """图表控件基类：主题色取自 theme_colors，随主题重绘"""
 
+    _data: Any = None  # 各图表自持的数据（列表/字典/数组），形状随子类不同
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setMinimumSize(220, 180)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._data = None
 
     def update_theme(self) -> None:
         """主题变化时重绘（绘制时读取实时主题色）"""
@@ -1005,12 +1007,40 @@ class ZoneToningBarWidget(_ChartBase):
         return f'{elided} {value}'
 
 
+@dataclass(frozen=True)
+class _DominantRow:
+    """主色单行的文字区与比例条几何；同一份布局供绘制与悬停复用"""
+
+    rect: QRect        # 整行命中区
+    index_rect: QRect  # 行号区（右对齐）
+    name_rect: QRect   # 色名区（左对齐，放不下时右省略）
+    pct_rect: QRect    # 占比区（右对齐）
+    hue_rect: QRect    # 色相角区（右对齐）
+    track_rect: QRect  # 比例条底槽（满宽参考）
+    bar_rect: QRect    # 比例条填充
+    name_text: str     # 实际绘制的色名（可能带省略号）
+    name_elided: bool  # 色名是否被省略
+
+
 class DominantColorsBarWidget(_ChartBase):
-    """主色卡色条（含色相角与感知色名标注）
+    """主色卡色条：每行上方为文字行（行号／色名／占比／色相角），下方为细比例条
+
+    文字按「内容 + 元信息」分两级：色名与占比用正文色，行号与色相角用次要色；
+    比例条从色名起始处对齐到右边距，底槽标出满宽参考，条长与底槽之比即占比。
 
     视图模型（对话框注入）：
-    [{'rgb':(r,g,b),'pct','display_name','hue_text','index_label'}, ...]
+    [{'rgb': (r, g, b), 'pct': float, 'display_name': str, 'hue_text': str,
+      'hue_state': str, 'hue_hint': str, 'full_name_hint': str}, ...]
     """
+
+    _MARGIN = 12             # 控件四边内边距
+    _COLUMN_GAP = 8          # 相邻文字列的最小间距
+    _TEXT_POINT_SIZE = 9     # 文字行字号（四列共用）
+    _BAR_GAP_MAX = 6         # 文字行与比例条之间的最大间隙
+    _BAR_THICKNESS_MIN = 3   # 比例条最小厚度：更薄会看不见
+    _BAR_THICKNESS_MAX = 8   # 比例条最大厚度：更厚会喧宾夺主
+    _BAR_OUTLINE_MIN = 5     # 低于此厚度只填充不描边，避免描边吃掉整条
+    _BAR_TRACK_ALPHA = 64    # 底槽透明度：既要显示满宽参考，又不与彩色条争视线
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -1020,6 +1050,97 @@ class DominantColorsBarWidget(_ChartBase):
         self._data = palette_view
         self.update()
 
+    @staticmethod
+    def _text_font() -> QFont:
+        """文字行字体：四列与度量共用一份，避免绘制与量宽取到不同字号"""
+        font = QFont()
+        font.setPointSize(DominantColorsBarWidget._TEXT_POINT_SIZE)
+        return font
+
+    def _text_metrics(self) -> QFontMetrics:
+        """文字行字体度量"""
+        return QFontMetrics(self._text_font())
+
+    @staticmethod
+    def _index_text(index: int) -> str:
+        """第 index 行的行号文案（1 起）"""
+        return str(index + 1)
+
+    @staticmethod
+    def _pct_text(pct: float) -> str:
+        """占比文案：一位小数百分比，与其他卡片数值同精度"""
+        return f'{pct:.1f}%'
+
+    def _column_widths(self, metrics: QFontMetrics) -> tuple[int, int, int]:
+        """行号／占比／色相角三列的统一列宽
+
+        三列都是定长文本，取各自最宽一行的实测宽度，逐行量宽会让同列在行间
+        对不齐；色名不在其中，它占用剩余宽度。
+        """
+        index_w = max(metrics.horizontalAdvance(self._index_text(i))
+                      for i in range(len(self._data)))
+        pct_w = max(metrics.horizontalAdvance(self._pct_text(item['pct']))
+                    for item in self._data)
+        hue_w = max(metrics.horizontalAdvance(item['hue_text']) for item in self._data)
+        return index_w, pct_w, hue_w
+
+    def _row_layout(self, index: int) -> _DominantRow:
+        """第 index 行的文字区与比例条几何
+
+        行高平均分配可用高度；文字行与比例条作为一组在行内垂直居中，间隙先
+        按可用高度收缩，条厚在上下限之间随行高变化。行号独占左侧窄栏，色名与
+        比例条同一起始 x 对齐；色名占剩余宽度，放不下时右省略，省略标记随布局
+        返回。底槽铺满内容列宽，作为占比的满宽参考。
+
+        Args:
+            index: 行序号（0 起）
+
+        Returns:
+            _DominantRow: 该行各矩形、实际绘制的色名与省略标记
+        """
+        metrics = self._text_metrics()
+        item = self._data[index]
+        area = self.rect().adjusted(
+            self._MARGIN, self._MARGIN, -self._MARGIN, -self._MARGIN)
+        row_h = area.height() / len(self._data)
+        row_start = round(area.top() + index * row_h)
+        row_end = round(area.top() + (index + 1) * row_h)
+        row_height = row_end - row_start
+
+        index_w, pct_w, hue_w = self._column_widths(metrics)
+        content_x = area.left() + index_w + self._COLUMN_GAP
+        content_w = area.right() - content_x + 1
+        name_w = max(0, content_w - pct_w - hue_w - 2 * self._COLUMN_GAP)
+        name_text = metrics.elidedText(
+            item['display_name'], Qt.TextElideMode.ElideRight, name_w)
+        max_pct = max(entry['pct'] for entry in self._data)
+
+        text_h = metrics.height()
+        thickness = int(max(self._BAR_THICKNESS_MIN,
+                            min(self._BAR_THICKNESS_MAX,
+                                row_h - text_h - self._BAR_GAP_MAX)))
+        # 间隙按整行像素高度收缩：条与文字整组不越过本行，避免压到下一行
+        gap = max(0, min(self._BAR_GAP_MAX, row_height - text_h - thickness))
+        group_h = text_h + gap + thickness
+        text_top = row_start + max(0, (row_height - group_h) // 2)
+
+        index_rect = QRect(area.left(), text_top, index_w, text_h)
+        name_rect = QRect(content_x, text_top, name_w, text_h)
+        pct_rect = QRect(content_x + name_w + self._COLUMN_GAP, text_top,
+                         pct_w, text_h)
+        hue_rect = QRect(pct_rect.right() + 1 + self._COLUMN_GAP, text_top,
+                         hue_w, text_h)
+        bar_top = text_top + text_h + gap
+        track_rect = QRect(content_x, bar_top, content_w, thickness)
+        bar_rect = QRect(content_x, bar_top,
+                         round(item['pct'] / max_pct * content_w), thickness)
+        return _DominantRow(
+            rect=QRect(area.left(), row_start, area.width(), row_height),
+            index_rect=index_rect, name_rect=name_rect,
+            pct_rect=pct_rect, hue_rect=hue_rect,
+            track_rect=track_rect, bar_rect=bar_rect,
+            name_text=name_text, name_elided=name_text != item['display_name'])
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -1027,38 +1148,35 @@ class DominantColorsBarWidget(_ChartBase):
         if not self._data:
             return
 
-        margin_l = 44
-        chart_rect = self.rect().adjusted(margin_l, 12, -12, -12)
-        bar_height = chart_rect.height() / len(self._data)
-        max_pct = max(item['pct'] for item in self._data)
+        painter.setFont(self._text_font())
+        text_color = self._text_color()
+        secondary_color = get_secondary_text_color()
+        grid_color = self._grid_color()
+        track_color = QColor(grid_color)
+        track_color.setAlpha(self._BAR_TRACK_ALPHA)
+        text_flags = Qt.AlignmentFlag.AlignVCenter
 
-        font = QFont()
         for i, item in enumerate(self._data):
+            row = self._row_layout(i)
+            painter.setPen(QPen(secondary_color))
+            painter.drawText(row.index_rect,
+                             Qt.AlignmentFlag.AlignRight | text_flags,
+                             self._index_text(i))
+            painter.setPen(QPen(text_color))
+            painter.drawText(row.name_rect,
+                             Qt.AlignmentFlag.AlignLeft | text_flags,
+                             row.name_text)
+            painter.drawText(row.pct_rect,
+                             Qt.AlignmentFlag.AlignRight | text_flags,
+                             self._pct_text(item['pct']))
+            painter.setPen(QPen(secondary_color))
+            painter.drawText(row.hue_rect,
+                             Qt.AlignmentFlag.AlignRight | text_flags,
+                             item['hue_text'])
+
             r, g, b = item['rgb']
-            bar_width = (item['pct'] / max_pct) * chart_rect.width() * 0.62 if max_pct > 0 else 0
-
-            bar_rect = QRect(
-                chart_rect.left(),
-                int(chart_rect.top() + i * bar_height + 4),
-                int(bar_width),
-                int(bar_height - 8)
-            )
-            painter.fillRect(bar_rect, QColor(r, g, b))
-            painter.setPen(QPen(self._grid_color()))
-            painter.drawRect(bar_rect)
-
-            painter.setPen(QPen(self._text_color()))
-            font.setPointSize(9)
-            painter.setFont(font)
-            painter.drawText(
-                QRect(chart_rect.left() - 40, int(chart_rect.top() + i * bar_height),
-                      36, int(bar_height)),
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                item['index_label']
-            )
-            painter.drawText(
-                QRect(int(bar_rect.right() + 6), bar_rect.top(),
-                      chart_rect.right() - bar_rect.right() - 6, bar_rect.height()),
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                f"{item['display_name']}  {item['pct']:.1f}%  {item['hue_text']}"
-            )
+            painter.fillRect(row.track_rect, track_color)
+            painter.fillRect(row.bar_rect, QColor(r, g, b))
+            if row.bar_rect.height() >= self._BAR_OUTLINE_MIN:
+                painter.setPen(QPen(grid_color))
+                painter.drawRect(row.bar_rect)

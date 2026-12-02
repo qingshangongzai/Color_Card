@@ -99,13 +99,14 @@ def test_span_thresholds_include_boundary(monkeypatch):
 
 
 def test_palette_view_carries_hue_state_and_hints():
-    """视图注入色相状态与两条悬停说明，并保留行号标签"""
+    """视图注入色相状态与两条悬停说明，不再带行号标签（行号由控件按序生成）"""
     approx = _view((225, 231, 233))
+    assert set(approx) == {'rgb', 'pct', 'display_name', 'hue_text', 'hue_state',
+                           'hue_hint', 'full_name_hint'}
     assert approx['hue_state'] == 'approx'
     assert approx['hue_hint'] == tr('color_distribution.hue_approx_hint')
     assert approx['full_name_hint'] == tr('color_distribution.full_name_hint',
                                           name=approx['display_name'])
-    assert approx['index_label'] == tr('color_distribution.dominant', index=1)
 
     exact = _view((133, 180, 197))
     assert exact['hue_hint'] == ''
