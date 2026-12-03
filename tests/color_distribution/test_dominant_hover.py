@@ -48,10 +48,12 @@ class _ToolTipRecorder:
 
 
 def _view(count: int = 3, hue_hint: str = '', full_name_hint: str = '',
-          name: str = _SHORT_NAME) -> list[dict]:
+          name: str = _SHORT_NAME,
+          uncertain_hint: str = '') -> list[dict]:
     """合成视图：只给控件悬停实际读取的字段"""
     return [{'rgb': (133, 180, 197), 'pct': pct, 'display_name': name,
              'hue_text': '196°', 'hue_hint': hue_hint,
+             'uncertain_hint': uncertain_hint,
              'full_name_hint': full_name_hint}
             for pct in _PCTS[:count]]
 
@@ -101,34 +103,39 @@ def test_empty_data_has_no_hit(qtbot):
     assert widget._bar_at(pos) is None
 
 
-def test_tooltip_text_covers_six_cells():
-    """提示拼接六格：色名省略与角度说明各自出/不出，两者皆空得到空串"""
+def test_tooltip_text_concatenates_available_hints():
+    """提示拼接：色名省略、不确定说明与角度说明各自出/不出，全空得空串"""
     name_hint = tr('color_distribution.full_name_hint', name='完整色名')
     approx = tr('color_distribution.hue_approx_hint')
     neutral = tr('color_distribution.hue_neutral_hint')
     unstable = tr('color_distribution.hue_unstable_hint')
+    uncertain = tr('color_distribution.dominant_uncertain_hint',
+                   families='棕、红', reasons='色系竞争')
     cases = [
-        ('', name_hint, False, ''),
-        ('', name_hint, True, name_hint),
-        (approx, name_hint, False, approx),
-        (approx, name_hint, True, f'{name_hint}\n{approx}'),
-        (neutral, '', False, neutral),
-        (unstable, name_hint, True, f'{name_hint}\n{unstable}'),
+        ('', '', name_hint, False, ''),
+        ('', '', name_hint, True, name_hint),
+        (approx, '', name_hint, False, approx),
+        (approx, '', name_hint, True, f'{name_hint}\n{approx}'),
+        (neutral, '', '', False, neutral),
+        (unstable, '', name_hint, True, f'{name_hint}\n{unstable}'),
+        (approx, uncertain, name_hint, False, f'{uncertain}\n{approx}'),
+        ('', uncertain, '', False, uncertain),
     ]
-    for hue_hint, full_name_hint, elided, expected in cases:
-        item = {'hue_hint': hue_hint, 'full_name_hint': full_name_hint}
+    for hue_hint, uncertain_hint, full_name_hint, elided, expected in cases:
+        item = {'hue_hint': hue_hint, 'uncertain_hint': uncertain_hint,
+                'full_name_hint': full_name_hint}
         assert DominantColorsBarWidget._tooltip_text(item, elided) == expected
-    assert sum(1 for case in cases if case[3]) == 5
+    assert sum(1 for case in cases if case[4]) == 7
 
 
 def test_neutral_and_unstable_hints_are_distinct():
     """中性说明与不稳定说明各自出现，不互相替代"""
     neutral = DominantColorsBarWidget._tooltip_text(
         {'hue_hint': tr('color_distribution.hue_neutral_hint'),
-         'full_name_hint': ''}, False)
+         'uncertain_hint': '', 'full_name_hint': ''}, False)
     unstable = DominantColorsBarWidget._tooltip_text(
         {'hue_hint': tr('color_distribution.hue_unstable_hint'),
-         'full_name_hint': ''}, False)
+         'uncertain_hint': '', 'full_name_hint': ''}, False)
     assert neutral == tr('color_distribution.hue_neutral_hint')
     assert unstable == tr('color_distribution.hue_unstable_hint')
     assert neutral != unstable

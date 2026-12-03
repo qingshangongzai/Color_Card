@@ -50,6 +50,9 @@ _GRAY_COOL_MODIFIERS = ('cyan', 'blue', 'purple')
 # 分区固定顺序：视图与三区合计取整都按此序（并列余数也按此序分配）
 _ZONE_KEYS = ('dark', 'mid', 'bright')
 
+# 构成条目中可展开的两种条目：色系展开为色名类别，不确定展开为候选分组
+_EXPANDABLE_ITEM_KINDS = ('family', 'uncertain')
+
 # 色相角展示阈值（度）：跨度 ≤5° 按精确角度显示，≤30° 加 ≈ 前缀，更大视为不可展示。
 # 5° 对齐色相直方图一格（core/color_distribution.HUE_BINS 为 72 格），
 # 30° 对齐技术色名一段（core/color_naming.hue_name 为 12 段）。
@@ -334,15 +337,17 @@ class ColorDistributionDialog(BaseFramelessDialog):
     def _color_name_text(color_name: dict) -> str:
         """结构化色名 → 译文（只翻译 ID 并套词条模板，不在 Python 内拼语序）
 
-        过渡名称只显示两个色系；单名称按 tone/hue_modifier 组合选模板。
+        三态：`named` 按 tone／hue_modifier 组合选模板，`broad` 只出基本色系，
+        `uncertain` 出统一状态词、不拼候选（候选与分歧原因在悬停说明里）。
         灰族修饰词按冷暖分组落到暖灰/冷灰，明暗修饰进入对应暖冷模板；
         其余色系走通用修饰模板。
         """
-        if color_name['secondary_family_id']:
-            return tr('color_name.template_transition',
-                      first=tr(f'color_name.family_{color_name["family_id"]}'),
-                      second=tr(f'color_name.family_{color_name["secondary_family_id"]}'))
+        status = color_name['status']
+        if status == 'uncertain':
+            return tr('color_distribution.color_name_uncertain')
         family = tr(f'color_name.family_{color_name["family_id"]}')
+        if status == 'broad':
+            return tr('color_name.template_plain', family=family)
         tone_id = color_name['tone_id']
         modifier_id = color_name['hue_modifier_id']
         if modifier_id and color_name['family_id'] == 'gray':
@@ -362,6 +367,32 @@ class ColorDistributionDialog(BaseFramelessDialog):
             return tr('color_name.template_tone', family=family, tone=tone)
         return tr('color_name.template_tone_modifier', family=family, tone=tone,
                   modifier=tr(f'color_name.modifier_{modifier_id}'))
+
+    @staticmethod
+    def _family_list(family_ids: list[str]) -> str:
+        """色系 ID 列表 → 已翻译色名列表（分隔符随语言）"""
+        separator = tr('color_distribution.hue_group_list_separator')
+        return separator.join(tr(f'color_name.family_{family_id}')
+                              for family_id in family_ids)
+
+    @staticmethod
+    def _uncertainty_text(reasons: list[str]) -> str:
+        """分歧原因 ID 列表 → 已翻译原因列表（原因词表由命名契约冻结）"""
+        separator = tr('color_distribution.hue_group_list_separator')
+        return separator.join(
+            tr(f'color_distribution.uncertain_reason_{reason}')
+            for reason in reasons)
+
+    @staticmethod
+    def _uncertain_hint(color_name: dict) -> str:
+        """名称不确定时的悬停说明：候选色系与分歧原因；确定名称返回空串"""
+        if color_name['status'] != 'uncertain':
+            return ''
+        return tr('color_distribution.dominant_uncertain_hint',
+                  families=ColorDistributionDialog._family_list(
+                      list(color_name['candidate_family_weights'])),
+                  reasons=ColorDistributionDialog._uncertainty_text(
+                      color_name['uncertainty_reasons']))
 
     def _cast_text(self, cast: dict) -> str:
         """色偏结论文案（含方向/级别参数与低置信后缀）"""
@@ -646,7 +677,11 @@ class ColorDistributionDialog(BaseFramelessDialog):
     @staticmethod
     def _composition_item(item: dict, area_text: str, state: dict,
                           other_label_key: str) -> dict:
-        """构成条目：色系只显示主色系名，其他按父块上下文命名"""
+        """构成条目：色系只显示主色系名，其他按父块上下文命名
+
+        不确定条目不带代表色块与色相，名称是统一状态词；它的分组明细
+        逐项给出候选色系集合与分歧原因。
+        """
         if item['kind'] == 'other':
             name = tr(f'color_distribution.{other_label_key}')
             return {
@@ -663,9 +698,9 @@ class ColorDistributionDialog(BaseFramelessDialog):
                 **ColorDistributionDialog._row_accessibility(name),
             }
         name = ColorDistributionDialog._composition_name(item)
+        expandable = item['kind'] in _EXPANDABLE_ITEM_KINDS
         children = ([ColorDistributionDialog._merged_item(child, state)
-                     for child in item['details']]
-                    if item['kind'] == 'family' else [])
+                     for child in item['details']] if expandable else [])
         return {
             'text': tr('color_distribution.hue_group_item_line',
                        name=name, area=area_text),
@@ -681,11 +716,11 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
     @staticmethod
     def _merged_item(item: dict, state: dict) -> dict:
-        """展开层级条目：色系保留类别子项，类别与明度组为叶项"""
+        """展开层级条目：色系与不确定条目保留子项，类别与明度组为叶项"""
         name = ColorDistributionDialog._composition_name(item)
+        expandable = item['kind'] in _EXPANDABLE_ITEM_KINDS
         children = ([ColorDistributionDialog._merged_item(child, state)
-                     for child in item['details']]
-                    if item['kind'] == 'family' else [])
+                     for child in item['details']] if expandable else [])
         return {
             'text': tr('color_distribution.hue_group_item_line',
                        name=name,
@@ -701,7 +736,7 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
     @staticmethod
     def _item_details(item: dict, state: dict) -> list[str]:
-        """条目详情：面积与 chroma 贡献，保留依据仅在存在时追加"""
+        """条目详情：面积、chroma 贡献、保留依据，不确定分组另列候选与原因"""
         details = [
             ColorDistributionDialog._area_detail(item['area_pct']),
             ColorDistributionDialog._detail_text(
@@ -713,11 +748,21 @@ class ColorDistributionDialog(BaseFramelessDialog):
                 'hue_group_detail_retention',
                 tr(f'color_distribution.hue_group_retention_'
                    f'{item["retention_reason"]}')))
+        candidates = item.get('candidate_family_ids')
+        if candidates:
+            details.append(ColorDistributionDialog._detail_text(
+                'hue_group_detail_candidates',
+                ColorDistributionDialog._family_list(candidates)))
+        reasons = item.get('uncertainty_reasons')
+        if reasons:
+            details.append(ColorDistributionDialog._detail_text(
+                'hue_group_detail_uncertainty',
+                ColorDistributionDialog._uncertainty_text(reasons)))
         return details
 
     @staticmethod
     def _family_label(item: dict) -> str:
-        """色系摘要名：只翻译主色系，不含明暗或次要色系"""
+        """色系摘要名：只翻译主色系，不含明暗或细色相修饰"""
         return tr(f'color_name.family_{item["color_name"]["family_id"]}')
 
     @staticmethod
@@ -777,9 +822,17 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
     @staticmethod
     def _composition_name(item: dict) -> str:
-        """构成条目名称：色系只取主色系，其余取完整色名或固定明度组词条"""
+        """构成条目名称：色系只取主色系；不确定出状态词或候选集合
+
+        其余取完整色名（三态由 _color_name_text 处理）或固定明度组词条。
+        """
         if item['kind'] == 'family':
             return ColorDistributionDialog._family_label(item)
+        if item['kind'] == 'uncertain':
+            return tr('color_distribution.color_name_uncertain')
+        if item['kind'] == 'uncertain_group':
+            return ColorDistributionDialog._family_list(
+                item['candidate_family_ids'])
         if item['color_name'] is not None:
             return ColorDistributionDialog._color_name_text(item['color_name'])
         return tr(f'color_distribution.hue_group_{item["neutral_L_id"]}')
@@ -991,18 +1044,24 @@ class ColorDistributionDialog(BaseFramelessDialog):
     def _palette_view(palette: list) -> list[dict]:
         """主色卡视图模型（色相角由该条色块 RGB 现算，与色块同源）
 
-        hue_hint 是角度不可信时的悬停说明，full_name_hint 带完整色名，供色名
-        被省略时悬停查看；两条提示都由主色条按需拼接，皆为空则不弹提示。
+        每条始终带色块、HEX 来源 rgb 与占比；名称按三态显示，不确定条目的
+        候选色系与分歧原因进 uncertain_hint。hue_hint 是角度不可信时的悬停
+        说明，full_name_hint 带完整色名，供色名被省略时悬停查看；提示都由
+        主色条按需拼接，全为空则不弹提示。
         """
         views = []
         for item in palette:
-            display_name = ColorDistributionDialog._color_name_text(item['color_name'])
+            color_name = item['color_name']
+            display_name = ColorDistributionDialog._color_name_text(color_name)
             hue_text, hue_hint = ColorDistributionDialog._hue_display(item['rgb'])
             views.append({
                 'rgb': item['rgb'], 'pct': item['weight_pct'],
                 'display_name': display_name,
                 'hue_text': hue_text, 'hue_hint': hue_hint,
-                'full_name_hint': tr('color_distribution.full_name_hint', name=display_name),
+                'uncertain_hint': ColorDistributionDialog._uncertain_hint(
+                    color_name),
+                'full_name_hint': tr('color_distribution.full_name_hint',
+                                     name=display_name),
             })
         return views
 

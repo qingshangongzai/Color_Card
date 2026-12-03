@@ -93,6 +93,27 @@ def _other_item(area: float, chroma: float | None,
     }
 
 
+def _uncertain(area: float, chroma: float | None = 10.0,
+               candidates: list[str] | None = None,
+               reasons: list[str] | None = None) -> dict:
+    """名称不确定的顶层构成条目：不带代表色块与色相，明细为分组证据"""
+    group = {
+        'kind': 'uncertain_group', 'color_name': None, 'neutral_L_id': None,
+        'rgb': (135, 79, 87), 'area_pct': area, 'chroma_pct': chroma,
+        'retention_reason': None, 'details': [],
+        'candidate_family_ids': (candidates
+                                 if candidates is not None
+                                 else ['brown', 'red', 'purple']),
+        'uncertainty_reasons': (reasons if reasons is not None
+                                else ['family_competition']),
+    }
+    return {
+        'kind': 'uncertain', 'color_name': None, 'neutral_L_id': None,
+        'rgb': None, 'area_pct': area, 'chroma_pct': chroma,
+        'retention_reason': None, 'details': [group],
+    }
+
+
 def _neutral_category(group: int, area: float,
                       chroma: float | None) -> dict:
     return {
@@ -358,6 +379,55 @@ def test_other_parent_has_no_direction_or_swatch():
     assert 'rgb' not in other
     assert other['area_text'] == '40%'
     assert other['note'] == tr('color_distribution.hue_group_other_note')
+
+
+def test_uncertain_item_shows_status_without_swatch():
+    """不确定条目出状态词、不带代表色块；分组明细给候选集合与分歧原因"""
+    group = _group(area=100.0, composition=[
+        _family(60.0, 40.0, 'both'),
+        _uncertain(40.0, 10.0, ['brown', 'red', 'purple'],
+                   ['family_competition', 'low_chroma_boundary']),
+    ])
+    view = ColorDistributionDialog._hue_groups_view(_hue_groups([group]))
+    items = view['blocks'][0]['sections'][0]['items']
+    item = items[-1]
+    assert item['name'] == tr('color_distribution.color_name_uncertain')
+    assert item['rgb'] is None
+    assert item['badge'] == ''
+    assert item['text'] == tr('color_distribution.hue_group_item_line',
+                              name=item['name'], area='40%')
+    assert sum(_area_of(row['text']) for row in items) == 100
+    child = item['children'][0]
+    assert child['rgb'] is not None
+    assert child['name'] == '、'.join(
+        tr(f'color_name.family_{family}')
+        for family in ('brown', 'red', 'purple'))
+    details = ' '.join(child['details'])
+    assert tr('color_distribution.hue_group_detail_candidates') in details
+    assert tr('color_distribution.hue_group_detail_uncertainty') in details
+    assert tr('color_distribution.uncertain_reason_family_competition') \
+        in details
+    assert tr('color_distribution.uncertain_reason_low_chroma_boundary') \
+        in details
+
+
+def test_family_hint_and_other_preview_ignore_uncertain():
+    """色系摘要与其它预览只读命名色系，不把不确定条目算作已命名色系"""
+    group = _group(composition=[
+        _family(98.0, 50.0, 'both'),
+        _family(1.0, 6.0, 'chroma', rgb=(0, 0, 255)),
+        _uncertain(1.0, 6.0),
+    ])
+    block = _blocks(ColorDistributionDialog._hue_groups_view(
+        _hue_groups([group])), 'group')[0]
+    assert block['family_hint'] == tr(
+        'color_distribution.hue_group_family_hint_single',
+        name=_family_label((0, 0, 255)))
+
+    preview = ColorDistributionDialog._other_preview(
+        [_family(1.0, 1.0, None, rgb=(0, 0, 255)), _uncertain(1.0)])
+    assert preview == tr('color_distribution.hue_group_other_preview_single',
+                         name=_family_label((0, 0, 255)), count=1)
 
 
 # ==================== 摘要与详情分工 ====================
@@ -635,14 +705,16 @@ def test_family_hint_absent_for_other_neutral_and_non_chroma_groups():
 # ==================== 六语言 ====================
 
 def _full_view() -> dict:
-    """涵盖色系提示、其他预览、方向段与近中性零分母的完整视图"""
+    """涵盖色系提示、其他预览、方向段、不确定分组与近中性零分母的完整视图"""
     outside = _range(200.0, 210.0)
     segments = [{'direction_hue': None, 'direction_name': None,
                  'area_pct': 30.0, 'chroma_pct': None,
                  'coverage_ranges': [outside]}]
     group_composition = [
-        _family(99.0, 50.0, 'both'),
-        _family(1.0, 60.0, 'chroma', rgb=(0, 0, 255)),
+        _family(79.0, 50.0, 'both'),
+        _family(11.0, 60.0, 'chroma', rgb=(0, 0, 255)),
+        _uncertain(10.0, 5.0, ['brown', 'red', 'purple'],
+                   ['family_competition', 'low_chroma_boundary']),
     ]
     other_composition = [
         _family(70.0, 10.0, 'area', rgb=(0, 0, 255)),
@@ -700,18 +772,32 @@ def test_view_renders_in_all_locales(lang):
 # ==================== 色名文案模板（原峰视图用例保留部分） ====================
 
 def _color(family: str, tone: str = 'none', modifier: str | None = None,
-           secondary: str | None = None) -> dict:
+           status: str = 'named',
+           candidates: dict | None = None,
+           reasons: list[str] | None = None) -> dict:
+    """结构化色名（schema 2，只给视图实际读取的字段）"""
+    uncertain = status == 'uncertain'
     return {
-        'family_id': family, 'secondary_family_id': secondary, 'tone_id': tone,
-        'hue_modifier_id': modifier, 'confidence': 0.8, 'technical_hue_id': 'red',
+        'schema_version': 2,
+        'status': status,
+        'family_id': None if uncertain else family,
+        'tone_id': tone if status == 'named' else None,
+        'hue_modifier_id': modifier if status == 'named' else None,
+        'candidate_family_weights': (candidates
+                                     if candidates is not None
+                                     else {family: 1.0}),
+        'uncertainty_reasons': (reasons
+                                if reasons is not None else []),
+        'evidence': {},
+        'technical_hue_id': None,
     }
 
 
 def _name(family: str, tone: str = 'none', modifier: str | None = None,
-          secondary: str | None = None) -> str:
+          **kwargs) -> str:
     """视图层期望的色名文案（与对话框同模板，但参数字面量独立给出）"""
     return ColorDistributionDialog._color_name_text(
-        _color(family, tone, modifier, secondary))
+        _color(family, tone, modifier, **kwargs))
 
 
 def test_gray_tone_name_from_model_keeps_lightness():
@@ -737,21 +823,56 @@ def test_color_name_text_covers_tone_modifier_and_gray():
     assert _name('gray', 'light', 'red') == '浅暖灰'
     assert _name('gray', modifier='green') == '绿灰'
     assert _name('gray', 'dark', 'green') == '暗绿灰'
-    assert _name('pink', secondary='magenta') == '粉／品红过渡'
+
+
+def test_color_name_text_covers_broad_and_uncertain():
+    """宽泛只出基本色系（丢弃修饰字段）；不确定只出状态词，不拼候选"""
+    assert _name('blue', 'deep', 'cyan', status='broad') == '蓝'
+    assert _name('red', status='broad') == '红'
+    assert ColorDistributionDialog._color_name_text(
+        _color('red', status='uncertain',
+               candidates={'brown': 0.5, 'red': 0.3},
+               reasons=['family_competition'])) \
+        == tr('color_distribution.color_name_uncertain')
+    assert 'brown' not in ColorDistributionDialog._color_name_text(
+        _color('red', status='uncertain', reasons=['family_competition']))
+
+
+def test_uncertain_hint_lists_candidates_and_reasons():
+    """不确定条目的悬停说明给候选色系与已翻译分歧原因；确定名称无说明"""
+    hint = ColorDistributionDialog._uncertain_hint(
+        _color('red', status='uncertain',
+               candidates={'brown': 0.5, 'red': 0.3, 'purple': 0.2},
+               reasons=['family_competition', 'low_chroma_boundary']))
+    assert hint == tr('color_distribution.dominant_uncertain_hint',
+                      families='、'.join(
+                          tr(f'color_name.family_{family}')
+                          for family in ('brown', 'red', 'purple')),
+                      reasons='、'.join(
+                          tr(f'color_distribution.uncertain_reason_{reason}')
+                          for reason in ('family_competition',
+                                         'low_chroma_boundary')))
+    assert '{' not in hint
+    assert ColorDistributionDialog._uncertain_hint(_color('red')) == ''
 
 
 @pytest.mark.parametrize('lang', LOCALES)
 def test_color_name_templates_render_in_all_locales(lang):
-    """六语言离屏渲染：所有模板均无裸 key、无未替换占位符"""
+    """六语言离屏渲染：三态色名与灰族模板均无裸 key、无未替换占位符"""
     manager = get_locale_manager()
     previous = manager.get_current_language()
     manager.load_language(lang)
     try:
         names = [_color('red', 'deep', 'orange'), _color('gray', modifier='blue'),
                  _color('gray', 'dark', 'blue'), _color('gray', 'light', 'red'),
-                 _color('pink', secondary='magenta'), _color('white')]
+                 _color('blue', status='broad'), _color('white'),
+                 _color('red', status='uncertain',
+                        candidates={'brown': 0.6, 'red': 0.4},
+                        reasons=['family_competition'])]
         for color_name in names:
             text = ColorDistributionDialog._color_name_text(color_name)
             assert text and '{' not in text and 'color_name.' not in text
+            hint = ColorDistributionDialog._uncertain_hint(color_name)
+            assert '{' not in hint and 'color_distribution.' not in hint
     finally:
         manager.load_language(previous)

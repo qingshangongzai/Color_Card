@@ -1,7 +1,13 @@
-"""离线构建 xkcd 感知色名 kNN 模型与独立测试报告
+"""离线构建感知色名 kNN 模型与 dev 选择报告
 
-只使用标准库与 NumPy。通过 importlib 按文件路径加载 core/color_space.py，
-不执行 core/__init__.py，避免把 PySide6 拉进离线构建。
+只使用标准库与 NumPy。按文件路径加载 `core/color_space.py` 与
+`core/color_naming.py`（装入合成包，不执行 `core/__init__.py`），
+避免把 PySide6 拉进离线构建；候选模型直接复用运行时的判定实现，
+不另写一份预测逻辑。
+
+训练样本由原 xkcd train 与代理高共识 train 标签合并；代理标签只提供
+主色系，不带 tone／修饰。代理 dev 只用于主色系错误率、状态覆盖率与
+阈值选择，代理 test 与原 xkcd test 在本构建中不读取、不评估。
 """
 
 from __future__ import annotations
@@ -9,9 +15,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import math
 import random
 import re
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from types import ModuleType
@@ -23,26 +29,37 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMING_DIR = ROOT / 'color_data' / 'naming'
 DATA_PATH = NAMING_DIR / 'xkcd_rgb.txt'
 MAPPING_PATH = NAMING_DIR / 'name_mapping.json'
-BASELINE_MAPPING_PATH = NAMING_DIR / 'baseline_mapping.json'
+AUDIT_PATH = NAMING_DIR / 'boundary_audit.json'
 MODEL_PATH = NAMING_DIR / 'color_name_model.json'
 REPORT_PATH = NAMING_DIR / 'model_report.json'
-BASELINE_SCRIPT_PATH = ROOT / 'scripts' / 'baseline_color_naming.py'
 
+SCHEMA_VERSION = 2
 DATA_ROWS = 949
 SOURCE_URL = 'https://xkcd.com/color/rgb.txt'
 LICENSE = 'CC0 1.0'
 LICENSE_URL = 'https://creativecommons.org/publicdomain/zero/1.0/'
 K_CANDIDATES = (8, 16, 32)
 KNN_EPS = 1e-3
-KNN_EPS_TEXT = f'{KNN_EPS:.0e}'.replace('e-0', 'e-')
-SECONDARY_MARGIN = 0.15
-SPLIT_SEED = 0
 CV_FOLDS = 5
 CV_SEED = 0
+SPLIT_SEED = 0
+TEST_RATIO = 0.2
 BOOTSTRAP_ITERATIONS = 1000
 BOOTSTRAP_SEED = 0
 SMALL_FAMILY_SUPPORT = 5
-TEST_RATIO = 0.2
+MIN_COMPARABLE_SUPPORT = 5
+ACHROMATIC_FAMILIES = ('black', 'white', 'gray')
+STRUCTURES = ('M0', 'M1')
+PREFERRED_STRUCTURE = 'M1'
+# 常见色 UX sanity 检查；只报告模型实际输出，不作准确率、真值或选型依据
+COMMON_COLORS = (
+    ('red', (255, 0, 0)),
+    ('green', (0, 255, 0)),
+    ('blue', (0, 0, 255)),
+    ('black', (0, 0, 0)),
+    ('white', (255, 255, 255)),
+    ('gray', (128, 128, 128)),
+)
 
 FAMILIES = (
     'black', 'white', 'gray', 'red', 'orange', 'yellow', 'green',
@@ -50,24 +67,32 @@ FAMILIES = (
 )
 TONES = ('none', 'vivid', 'deep', 'light', 'dark', 'pale', 'muted')
 HUE_MODIFIERS = ('red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple')
-BASELINE_PNAMES = (
-    'red', 'orange_red', 'yellow', 'yellow_green', 'green', 'cyan_green',
-    'cyan', 'cyan_blue', 'blue', 'purple', 'magenta', 'purple_red',
-    'warm_gray', 'blue_gray', 'gray', 'deep_red', 'maroon', 'brown', 'pink',
-)
+
+_CORE_PACKAGE = '_offline_color_core'
 
 
-def _load_module(module_name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(module_name, path)
+def _load_module(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ValueError(f'无法按路径加载模块: {path}')
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-color_space = _load_module('_color_space', ROOT / 'core' / 'color_space.py')
-baseline_rules = _load_module('_baseline_naming', BASELINE_SCRIPT_PATH)
+def _install_core_package() -> None:
+    """让 core/color_naming.py 的相对导入可用，同时不执行 core/__init__.py"""
+    if _CORE_PACKAGE in sys.modules:
+        return
+    package = ModuleType(_CORE_PACKAGE)
+    package.__path__ = [str(ROOT / 'core')]  # type: ignore[attr-defined]
+    sys.modules[_CORE_PACKAGE] = package
+
+
+_install_core_package()
+color_space = _load_module(f'{_CORE_PACKAGE}.color_space', ROOT / 'core' / 'color_space.py')
+naming = _load_module(f'{_CORE_PACKAGE}.color_naming', ROOT / 'core' / 'color_naming.py')
 
 
 def _require(condition: bool, message: str) -> None:
@@ -80,17 +105,22 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
 
 
-def _model_version(data_sha: str, mapping_sha: str, k: int) -> str:
-    """由数据、映射和模型参数派生版本，保证重建后缓存键随内容变化"""
-    fingerprint = hashlib.sha256(
-        f'{data_sha}:{mapping_sha}:{k}:{KNN_EPS:g}:{SECONDARY_MARGIN:g}'.encode()
-    ).hexdigest()[:12]
-    return f'1.0-{fingerprint}'
+def _round6(value: float) -> float:
+    rounded = round(float(value), 6)
+    return 0.0 if rounded == 0 else rounded
 
 
 def _hex_rgb(value: str) -> tuple[int, int, int]:
     text = value.lstrip('#')
     return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+
+
+def _hex(rgb: tuple[int, int, int]) -> str:
+    return f'#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}'
+
+
+def _rgb_tuple(values: list[int]) -> tuple[int, int, int]:
+    return (int(values[0]), int(values[1]), int(values[2]))
 
 
 def load_rows() -> list[tuple[str, tuple[int, int, int]]]:
@@ -177,12 +207,11 @@ def validate_coverage(rows: list[tuple[str, tuple[int, int, int]]],
     for name, rgb in rows:
         entry = names.get(name)
         if entry is not None:
-            _require(entry['hex'] == f'#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}',
-                     f'{name} 的映射 HEX 与源数据不一致')
+            _require(entry['hex'] == _hex(rgb), f'{name} 的映射 HEX 与源数据不一致')
 
 
-def build_samples(rows: list[tuple[str, tuple[int, int, int]]],
-                  names: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def build_xkcd_samples(rows: list[tuple[str, tuple[int, int, int]]],
+                       names: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     samples = []
     for name, rgb in rows:
         entry = names.get(name)
@@ -191,12 +220,15 @@ def build_samples(rows: list[tuple[str, tuple[int, int, int]]],
         lab = color_space.srgb255_to_oklab(rgb)
         samples.append({
             'name': name,
-            'hex': f'#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}',
+            'hex': _hex(rgb),
             'rgb': list(rgb),
-            'oklab': [_round_float(float(value)) for value in lab],
+            'oklab': [_round6(float(value)) for value in lab],
             'family_id': entry['family_id'],
             'tone_id': entry['tone_id'],
             'hue_modifier_id': entry['hue_modifier_id'],
+            'has_modifier_labels': True,
+            'source': 'xkcd',
+            'group_id': f'xkcd:{name}',
         })
     samples.sort(key=lambda sample: sample['name'])
     _check_duplicate_hex(samples)
@@ -204,9 +236,9 @@ def build_samples(rows: list[tuple[str, tuple[int, int, int]]],
 
 
 def _check_duplicate_hex(samples: list[dict[str, Any]]) -> None:
-    labels: dict[tuple[int, ...], set[tuple[Any, Any, Any]]] = defaultdict(set)
+    labels: dict[tuple[int, int, int], set[tuple[Any, Any, Any]]] = defaultdict(set)
     for sample in samples:
-        key = tuple(int(value) for value in sample['rgb'])
+        key = _rgb_tuple(sample['rgb'])
         labels[key].add((sample['family_id'], sample['tone_id'], sample['hue_modifier_id']))
     conflicts = {key: value for key, value in labels.items() if len(value) > 1}
     _require(not conflicts, f'相同 HEX 存在不同标签: {list(conflicts.items())[:3]}')
@@ -214,7 +246,7 @@ def _check_duplicate_hex(samples: list[dict[str, Any]]) -> None:
 
 def stratified_split(samples: list[dict[str, Any]]
                      ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """按色系分层、固定种子 0 划分 80% 训练 / 20% 测试"""
+    """按色系分层、固定种子 0 划分 xkcd 80% 训练 / 20% 测试"""
     rng = random.Random(SPLIT_SEED)
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for sample in samples:
@@ -233,206 +265,792 @@ def stratified_split(samples: list[dict[str, Any]]
     return train, test
 
 
-def _stack(samples: list[dict[str, Any]]
-           ) -> tuple[np.ndarray, list[str], list[str], list[Any]]:
-    labs = np.asarray([sample['oklab'] for sample in samples], dtype=np.float64)
-    return (labs, [str(sample['family_id']) for sample in samples],
-            [str(sample['tone_id']) for sample in samples],
-            [sample['hue_modifier_id'] for sample in samples])
+def load_audit() -> dict[str, Any]:
+    _require(AUDIT_PATH.is_file(), f'审计数据不存在: {AUDIT_PATH}')
+    payload = json.loads(AUDIT_PATH.read_text(encoding='utf-8'))
+    _require(payload.get('version') == '2.0', '审计数据版本应为 2.0')
+    split = payload.get('split')
+    _require(isinstance(split, dict), '审计数据缺少 split')
+    _require(split['checks']['isolated'] is True, '审计数据未通过分组隔离检查')
+    _require(isinstance(payload.get('consensus'), dict), '审计数据缺少 consensus')
+    _require(isinstance(payload.get('vocabulary'), dict), '审计数据缺少 vocabulary')
+    _require(isinstance(payload.get('acceptance'), dict), '审计数据缺少 acceptance')
+    return payload
 
 
-def _vote(labels: list, indices: np.ndarray, weights: np.ndarray) -> dict:
-    totals: dict[object, float] = defaultdict(float)
-    for index, weight in zip(indices, weights):
-        totals[labels[index]] += float(weight)
-    total = sum(totals.values())
-    return {label: value / total for label, value in totals.items()}
+def _audit_index(audit: dict[str, Any]) -> tuple[dict[str, dict], dict[str, dict]]:
+    samples: dict[str, dict] = {}
+    for batch in audit['batches'].values():
+        for sample in batch['samples']:
+            samples[str(sample['sample_id'])] = sample
+    records = {str(record['sample_id']): record
+               for record in audit['consensus']['records']}
+    return samples, records
 
 
-def _predict_probs(index: tuple, lab: list[float], k: int) -> dict[str, dict]:
-    labs, families, tones, modifiers = index
-    distances = np.linalg.norm(labs - np.asarray(lab, dtype=np.float64), axis=1)
-    count = min(k, len(distances))
-    nearest = np.argsort(distances, kind='stable')[:count]
-    weights = 1.0 / (distances[nearest] + KNN_EPS)
+def build_proxy_train(audit: dict[str, Any],
+                      xkcd_by_rgb: dict[tuple[int, int, int], dict]
+                      ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """代理 train 高共识标签；跨来源同 RGB 先继承 xkcd 原划分"""
+    split = audit['split']
+    records = _audit_index(audit)[1]
+    labels = split['train_labels']['labels']
+    train_ids = set(split['splits']['train']['sample_ids'])
+    proxy: list[dict[str, Any]] = []
+    inherited_train: list[str] = []
+    inherited_test: list[str] = []
+    conflicts: list[dict[str, Any]] = []
+    for label in labels:
+        sample_id = str(label['sample_id'])
+        _require(sample_id in train_ids, f'{sample_id} 不在 train 划分中')
+        record = records[sample_id]
+        rgb = _rgb_tuple(label['rgb'])
+        duplicate = xkcd_by_rgb.get(rgb)
+        if duplicate is not None:
+            entry = {'sample_id': sample_id, 'rgb': list(rgb),
+                     'proxy_family': label['family_id'],
+                     'xkcd_name': duplicate['name'],
+                     'xkcd_family': duplicate['family_id']}
+            if duplicate['family_id'] != label['family_id']:
+                conflicts.append({**entry, 'reason': 'source_conflict'})
+            elif duplicate['xkcd_split'] == 'train':
+                inherited_train.append(sample_id)
+            else:
+                inherited_test.append(sample_id)
+            continue
+        proxy.append({
+            'name': sample_id,
+            'hex': _hex(rgb),
+            'rgb': list(rgb),
+            'oklab': [_round6(float(value))
+                      for value in color_space.srgb255_to_oklab(rgb)],
+            'family_id': label['family_id'],
+            'tone_id': None,
+            'hue_modifier_id': None,
+            'has_modifier_labels': False,
+            'source': 'proxy',
+            'group_id': str(record['group_id']),
+        })
+    excluded = split['train_labels']['excluded_from_training']
+    report = {
+        'train_labels': len(labels),
+        'excluded_from_training': len(excluded),
+        'proxy_train_samples': len(proxy),
+        'duplicate_inherited_train': inherited_train,
+        'duplicate_inherited_test': inherited_test,
+        'source_conflicts': conflicts,
+    }
+    return proxy, report
+
+
+def build_dev_samples(audit: dict[str, Any],
+                      xkcd_by_rgb: dict[tuple[int, int, int], dict]
+                      ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """代理 dev 样本；高共识才带 family 真值，跨来源重复不参与 dev 评估"""
+    split = audit['split']
+    samples, records = _audit_index(audit)
+    rows: list[dict[str, Any]] = []
+    duplicates: list[dict[str, Any]] = []
+    for sample_id in split['splits']['dev']['sample_ids']:
+        sample = samples.get(str(sample_id))
+        _require(sample is not None, f'dev 样本不存在: {sample_id}')
+        assert sample is not None
+        record = records[str(sample_id)]
+        rgb = _rgb_tuple(sample['rgb'])
+        duplicate = xkcd_by_rgb.get(rgb)
+        if duplicate is not None:
+            duplicates.append({'sample_id': sample_id, 'rgb': list(rgb),
+                               'xkcd_name': duplicate['name'],
+                               'xkcd_split': duplicate['xkcd_split']})
+            continue
+        rows.append({
+            'sample_id': sample_id,
+            'rgb': list(rgb),
+            'oklab': [_round6(float(value))
+                      for value in color_space.srgb255_to_oklab(rgb)],
+            'stratum': str(record['stratum']),
+            'group_id': str(record['group_id']),
+            'family_id': (record['family_id']
+                          if record['status'] == 'high_consensus' else None),
+            'tone_id': None,
+            'hue_modifier_id': None,
+            'has_modifier_labels': False,
+            'source': 'proxy',
+        })
+    return rows, duplicates
+
+
+def _merge_train(xkcd_train: list[dict[str, Any]],
+                 proxy_train: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged = list(xkcd_train)
+    seen = {_rgb_tuple(sample['rgb']) for sample in merged}
+    for sample in proxy_train:
+        key = _rgb_tuple(sample['rgb'])
+        _require(key not in seen, f'代理样本与 xkcd 或彼此 RGB 重复: {sample["name"]}')
+        seen.add(key)
+        merged.append(sample)
+    merged.sort(key=lambda sample: str(sample['name']))
+    return merged
+
+
+def _thresholds(family_margin: float, top_weight: float, effective_ratio: float,
+                tone_margin: float) -> dict[str, float]:
     return {
-        'family': _vote(families, nearest, weights),
-        'tone': _vote(tones, nearest, weights),
-        'hue_modifier': _vote(modifiers, nearest, weights),
+        'family_margin': float(family_margin),
+        'family_top_weight': float(top_weight),
+        'effective_samples_per_k': float(effective_ratio),
+        'tone_margin': float(tone_margin),
+        'modifier_margin': float(tone_margin),
     }
 
 
-def _top_label(probabilities: dict) -> str:
-    return max(sorted(probabilities), key=lambda label: probabilities[label])
+def _configs(grid: dict[str, list[float]]) -> list[dict[str, Any]]:
+    configs = []
+    for family_margin in grid['family_margin']:
+        for top_weight in grid['family_top_weight']:
+            for effective_ratio in grid['effective_samples_per_k']:
+                for chroma_max in grid['low_chroma_c_max']:
+                    for tone_margin in grid['tone_margin']:
+                        configs.append({
+                            'family_margin': float(family_margin),
+                            'family_top_weight': float(top_weight),
+                            'effective_samples_per_k': float(effective_ratio),
+                            'low_chroma_c_max': float(chroma_max),
+                            'tone_margin': float(tone_margin),
+                        })
+    return configs
 
 
-def _confusion_matrix(y_true: list[str], y_pred: list[str]) -> list[list[int]]:
-    positions = {family: index for index, family in enumerate(FAMILIES)}
-    matrix = [[0] * len(FAMILIES) for _ in FAMILIES]
-    for true, pred in zip(y_true, y_pred):
-        matrix[positions[true]][positions[pred]] += 1
-    return matrix
-
-
-def _metrics(y_true: list[str], y_pred: list[str],
-             evaluated: list[str]) -> dict[str, Any]:
-    matrix = _confusion_matrix(y_true, y_pred)
-    positions = {family: index for index, family in enumerate(FAMILIES)}
-    support = Counter(y_true)
-    predicted = Counter(y_pred)
-    per_family: dict[str, dict[str, Any]] = {}
-    evaluated_f1: list[float] = []
-    for family in FAMILIES:
-        column = positions[family]
-        tp = matrix[column][column]
-        fp = predicted[family] - tp
-        fn = support[family] - tp
-        precision = tp / (tp + fp) if tp + fp else 0.0
-        recall = tp / (tp + fn) if tp + fn else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        is_evaluated = family in evaluated
-        if is_evaluated:
-            evaluated_f1.append(f1)
-        per_family[family] = {
-            'test_support': support[family],
-            'predicted_count': predicted[family],
-            'precision': _round_float(precision) if is_evaluated else None,
-            'recall': _round_float(recall) if is_evaluated else 'N/A',
-            'f1': _round_float(f1) if is_evaluated else 'N/A',
-            'evaluated': is_evaluated,
-        }
-    macro_f1 = sum(evaluated_f1) / len(evaluated_f1)
-    micro_f1 = sum(matrix[index][index] for index in range(len(FAMILIES))) / len(y_true)
+def _payload(structure: str, k: int, config: dict[str, Any],
+             samples: list[dict[str, Any]], allowed_tones: dict[str, list[str]],
+             allowed_modifiers: dict[str, list[str]]) -> dict[str, Any]:
     return {
-        'per_family': per_family,
-        'macro_f1': _round_float(macro_f1),
-        'micro_f1': _round_float(micro_f1),
-        'confusion_labels': list(FAMILIES),
-        'confusion_matrix': matrix,
+        'version': 'candidate',
+        'schema_version': SCHEMA_VERSION,
+        'model_type': 'oklab_knn',
+        'structure': structure,
+        'k': k,
+        'knn_eps': KNN_EPS,
+        'status_thresholds': _thresholds(config['family_margin'],
+                                         config['family_top_weight'],
+                                         config['effective_samples_per_k'],
+                                         config['tone_margin']),
+        'low_chroma': {'chroma_max': config['low_chroma_c_max']},
+        'allowed_tones': allowed_tones,
+        'allowed_hue_modifiers': allowed_modifiers,
+        'samples': samples,
     }
 
 
-def _macro_f1(y_true: list[str], y_pred: list[str], evaluated: list[str]) -> float:
+def _classify_rows(train: list[dict[str, Any]], queries: list[dict[str, Any]],
+                   structure: str, k: int, config: dict[str, Any],
+                   allowed_tones: dict[str, list[str]],
+                   allowed_modifiers: dict[str, list[str]]) -> list[dict[str, Any]]:
+    model = naming.KnnColorModel(
+        _payload(structure, k, config, train, allowed_tones, allowed_modifiers),
+        'candidate')
+    return [{'sample': sample, 'output': model.classify(tuple(sample['rgb']))}
+            for sample in queries]
+
+
+def _dev_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    determinate = [row for row in rows if row['output']['status'] != 'uncertain']
+    labelled = [row for row in rows if row['sample']['family_id'] is not None]
+    determinate_labelled = [row for row in determinate
+                            if row['sample']['family_id'] is not None]
+    wrong = sum(1 for row in determinate_labelled
+                if row['output']['family_id'] != row['sample']['family_id'])
+    count = len(determinate_labelled)
+    return {
+        'samples': len(rows),
+        'labelled': len(labelled),
+        'determinate': len(determinate),
+        'determinate_labelled': count,
+        'determinate_coverage': _round6(len(determinate) / len(rows)) if rows else 0.0,
+        'uncertain_coverage': _round6(1.0 - len(determinate) / len(rows)) if rows else 0.0,
+        'family_error': _round6(wrong / count) if count else None,
+        'family_correct': count - wrong,
+        'status_counts': dict(sorted(Counter(row['output']['status']
+                                             for row in rows).items())),
+    }
+
+
+def _acceptance_pass(metrics: dict[str, Any], acceptance: dict[str, Any]) -> bool:
+    error = metrics['family_error']
+    return (metrics['determinate_coverage'] >= acceptance['proxy_test_determined_coverage_min']
+            and error is not None
+            and error <= acceptance['proxy_test_determined_error_max']
+            and metrics['uncertain_coverage'] <= acceptance['proxy_test_uncertain_coverage_max'])
+
+
+def _select_thresholds(train: list[dict[str, Any]], dev: list[dict[str, Any]],
+                       structure: str, k: int,
+                       grid: dict[str, list[float]], acceptance: dict[str, Any],
+                       allowed_tones: dict[str, list[str]],
+                       allowed_modifiers: dict[str, list[str]]
+                       ) -> tuple[dict[str, Any], dict[str, Any], int]:
+    tested = 0
+    best: tuple[tuple, dict[str, Any], dict[str, Any]] | None = None
+    for config in _configs(grid):
+        rows = _classify_rows(train, dev, structure, k, config,
+                              allowed_tones, allowed_modifiers)
+        metrics = _dev_metrics(rows)
+        tested += 1
+        passed = _acceptance_pass(metrics, acceptance)
+        error = metrics['family_error'] if metrics['family_error'] is not None else 1.0
+        rank = (1 if passed else 0, -error, metrics['determinate_coverage'])
+        if best is None or rank > best[0]:
+            best = (rank, config, metrics)
+    assert best is not None
+    return best[1], best[2], tested
+
+
+def _chosen_config(entry: dict[str, Any]) -> dict[str, Any]:
+    return {key: entry[key] for key in ('family_margin', 'family_top_weight',
+                                        'effective_samples_per_k', 'low_chroma_c_max',
+                                        'tone_margin')}
+
+
+def _grouped_folds(samples: list[dict[str, Any]], folds: int = CV_FOLDS,
+                   seed: int = CV_SEED) -> list[list[int]]:
+    """按 group_id 分组后分折，同一组只进一折"""
+    groups: dict[str, list[int]] = defaultdict(list)
+    for position, sample in enumerate(samples):
+        groups[str(sample['group_id'])].append(position)
+    keys = sorted(groups)
+    random.Random(seed).shuffle(keys)
+    parts: list[list[int]] = [[] for _ in range(folds)]
+    for offset, key in enumerate(keys):
+        parts[offset % folds].extend(groups[key])
+    return parts
+
+
+def _top_family(output: dict[str, Any]) -> str | None:
+    """不看状态阈值时的色系预测：uncertain 取候选权重第一名"""
+    if output['family_id'] is not None:
+        return str(output['family_id'])
+    weights = output['candidate_family_weights']
+    return str(next(iter(weights))) if weights else None
+
+
+def _macro_f1(rows: list[dict[str, Any]], evaluated: list[str], *,
+              status_free: bool = False) -> float:
     tp: Counter = Counter()
     fp: Counter = Counter()
     fn: Counter = Counter()
-    for true, pred in zip(y_true, y_pred):
-        if true == pred:
-            tp[true] += 1
+    for row in rows:
+        truth = row['sample']['family_id']
+        predicted = (_top_family(row['output']) if status_free
+                     else row['output']['family_id'])
+        if truth is None:
+            continue
+        if truth == predicted:
+            tp[truth] += 1
         else:
-            fp[pred] += 1
-            fn[true] += 1
+            fp[predicted] += 1
+            fn[truth] += 1
     scores = []
     for family in evaluated:
         precision = tp[family] / (tp[family] + fp[family]) if tp[family] + fp[family] else 0.0
         recall = tp[family] / (tp[family] + fn[family]) if tp[family] + fn[family] else 0.0
         scores.append(2 * precision * recall / (precision + recall)
                       if precision + recall else 0.0)
-    return sum(scores) / len(scores)
+    return _round6(sum(scores) / len(scores)) if scores else 0.0
 
 
-def _folds(samples: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    rng = random.Random(CV_SEED)
+def _complete_name_row(row: dict[str, Any]) -> bool:
+    output = row['output']
+    sample = row['sample']
+    return (output['status'] == 'named'
+            and output['family_id'] == sample['family_id']
+            and output['tone_id'] == sample['tone_id']
+            and output['hue_modifier_id'] == sample['hue_modifier_id'])
+
+
+def _cv_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    labelled = [row for row in rows if row['sample']['family_id'] is not None]
+    support = Counter(row['sample']['family_id'] for row in labelled)
+    evaluated = [family for family in FAMILIES
+                 if support[family] >= SMALL_FAMILY_SUPPORT]
+    correct = sum(1 for row in labelled
+                  if row['output']['family_id'] == row['sample']['family_id'])
+    top_correct = sum(1 for row in labelled
+                      if _top_family(row['output']) == row['sample']['family_id'])
+    xkcd_rows = [row for row in rows if row['sample']['source'] == 'xkcd']
+    named = [row for row in xkcd_rows if row['output']['status'] == 'named']
+    complete = sum(1 for row in xkcd_rows if _complete_name_row(row))
+    named_complete = sum(1 for row in named if _complete_name_row(row))
+    return {
+        'rows': len(rows),
+        'labelled': len(labelled),
+        'evaluated_families': evaluated,
+        'family_macro_f1': _macro_f1(labelled, evaluated),
+        'family_micro_f1': _round6(correct / len(labelled)) if labelled else 0.0,
+        'family_top_macro_f1': _macro_f1(labelled, evaluated, status_free=True),
+        'family_top_micro_f1': (_round6(top_correct / len(labelled))
+                                if labelled else 0.0),
+        'family_error': _dev_metrics(rows)['family_error'],
+        'xkcd_rows': len(xkcd_rows),
+        'xkcd_named': len(named),
+        'xkcd_named_coverage': (_round6(len(named) / len(xkcd_rows))
+                                if xkcd_rows else 0.0),
+        'xkcd_complete_name_correct': complete,
+        'xkcd_complete_name_accuracy': (_round6(complete / len(xkcd_rows))
+                                        if xkcd_rows else 0.0),
+        'xkcd_named_complete_accuracy': (_round6(named_complete / len(named))
+                                         if named else None),
+    }
+
+
+def _cross_validate(samples: list[dict[str, Any]], structure: str, k: int,
+                    config: dict[str, Any], allowed_tones: dict[str, list[str]],
+                    allowed_modifiers: dict[str, list[str]]) -> dict[str, Any]:
+    parts = _grouped_folds(samples)
+    rows: list[dict[str, Any]] = []
+    for held_out in parts:
+        held_set = set(held_out)
+        train = [sample for position, sample in enumerate(samples)
+                 if position not in held_set]
+        model = naming.KnnColorModel(
+            _payload(structure, k, config, train, allowed_tones, allowed_modifiers),
+            'candidate')
+        for position in held_out:
+            sample = samples[position]
+            rows.append({'sample': sample,
+                         'output': model.classify(tuple(sample['rgb']))})
+    metrics = _cv_metrics(rows)
+    metrics['folds'] = CV_FOLDS
+    metrics['seed'] = CV_SEED
+    return metrics
+
+
+def _by_stratum(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for sample in samples:
-        groups[str(sample['family_id'])].append(sample)
-    parts: list[list[dict[str, Any]]] = [[] for _ in range(CV_FOLDS)]
-    for family in sorted(groups):
-        items = sorted(groups[family], key=lambda sample: str(sample['name']))
-        rng.shuffle(items)
-        for offset, item in enumerate(items):
-            parts[offset % CV_FOLDS].append(item)
-    return parts
+    for row in rows:
+        groups[row['sample']['stratum']].append(row)
+    return {stratum: _dev_metrics(items) for stratum, items in sorted(groups.items())}
 
 
-def cross_validate(samples: list[dict[str, Any]], k: int,
-                   evaluated: list[str]) -> dict[str, Any]:
-    parts = _folds(samples)
-    y_true: list[str] = []
-    y_pred: list[str] = []
-    for fold_index, fold in enumerate(parts):
-        train = [item for index, part in enumerate(parts) if index != fold_index for item in part]
-        index = _stack(train)
-        for sample in fold:
-            probabilities = _predict_probs(index, sample['oklab'], k)
-            y_true.append(str(sample['family_id']))
-            y_pred.append(_top_label(probabilities['family']))
-    metrics = _metrics(y_true, y_pred, evaluated)
-    recall = {
-        family: metrics['per_family'][family]['recall']
-        for family in FAMILIES
-    }
-    return {
-        'k': k,
-        'macro_f1': metrics['macro_f1'],
-        'micro_f1': metrics['micro_f1'],
-        'recall': recall,
-    }
+def _dev_rows(train: list[dict[str, Any]], dev: list[dict[str, Any]],
+              config: dict[str, Any], structure: str, k: int,
+              allowed_tones: dict[str, list[str]],
+              allowed_modifiers: dict[str, list[str]]) -> list[dict[str, Any]]:
+    return _classify_rows(train, dev, structure, k, config,
+                          allowed_tones, allowed_modifiers)
 
 
-def baseline_family(sample: dict[str, Any], mapping: dict[str, str]) -> str:
-    lightness, a_value, b_value = sample['oklab']
-    chroma = math.hypot(a_value, b_value)
-    rgb = np.asarray([sample['rgb']], dtype=np.float64) / 255.0
-    hue_hsb = float(color_space.srgb_hsb_hue(rgb)[0])
-    pname = baseline_rules.perceptual_color_name(lightness, chroma, hue_hsb)
-    _require(pname in mapping, f'基线色名未在 baseline_mapping.json 登记: {pname}')
-    return mapping[pname]
+def _stratified_regressions(dev_rows: list[dict[str, Any]],
+                            baseline_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    new_by = _by_stratum(dev_rows)
+    old_by = _by_stratum(baseline_rows)
+    detail: dict[str, Any] = {}
+    regressions = []
+    comparable = []
+    for stratum, metrics in new_by.items():
+        old = old_by.get(stratum)
+        old_error = old['family_error'] if old else None
+        count = metrics['labelled']
+        entry = {
+            'labelled': count,
+            'new_error': metrics['family_error'],
+            'baseline_error': old_error,
+            'comparable': count >= MIN_COMPARABLE_SUPPORT and metrics['family_error'] is not None
+                          and old_error is not None,
+        }
+        if entry['comparable']:
+            comparable.append(stratum)
+            if metrics['family_error'] > old_error:
+                regressions.append(stratum)
+                entry['regression'] = True
+        detail[stratum] = entry
+    return {'by_stratum': detail, 'comparable_strata': comparable,
+            'regressions': regressions}
 
 
-def load_baseline_mapping() -> dict[str, str]:
-    data = json.loads(BASELINE_MAPPING_PATH.read_text(encoding='utf-8'))
-    mapping = data.get('mapping')
-    _require(isinstance(mapping, dict), 'baseline_mapping.json 缺少 mapping')
-    _require(set(mapping) == set(BASELINE_PNAMES), '基线映射的色名集合不完整')
-    _require(all(family in FAMILIES for family in mapping.values()), '基线映射含非法色系')
-    return mapping
-
-
-def _transition(rows: list[tuple[dict[str, Any], dict[str, float]]],
-                margin: float) -> dict[str, Any]:
-    count = 0
-    hits = 0
-    for sample, probabilities in rows:
-        ranked = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))
-        if len(ranked) < 2 or ranked[0][1] - ranked[1][1] >= margin:
-            continue
-        count += 1
-        if sample['family_id'] in (ranked[0][0], ranked[1][0]):
-            hits += 1
-    return {
-        'count': count,
-        'share': _round_float(count / len(rows)),
-        'hit_rate': _round_float(hits / count) if count else 'N/A',
-    }
-
-
-def bootstrap_delta(y_true: list[str], new_pred: list[str],
-                    baseline_pred: list[str], evaluated: list[str]) -> dict[str, Any]:
+def _bootstrap(dev: list[dict[str, Any]], dev_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    groups: dict[str, list[int]] = defaultdict(list)
+    for position, row in enumerate(dev_rows):
+        groups[str(dev[position]['group_id'])].append(position)
+    keys = sorted(groups)
     rng = np.random.default_rng(BOOTSTRAP_SEED)
-    count = len(y_true)
-    deltas = []
+    coverage: list[float] = []
+    error: list[float] = []
+    uncertain: list[float] = []
     for _ in range(BOOTSTRAP_ITERATIONS):
-        indices = rng.integers(0, count, size=count)
-        sample_true = [y_true[index] for index in indices]
-        sample_new = [new_pred[index] for index in indices]
-        sample_base = [baseline_pred[index] for index in indices]
-        deltas.append(_macro_f1(sample_true, sample_new, evaluated)
-                      - _macro_f1(sample_true, sample_base, evaluated))
-    lower, upper = np.percentile(deltas, [2.5, 97.5])
+        picks = rng.integers(0, len(keys), size=len(keys))
+        rows = [dev_rows[position]
+                for pick in picks for position in groups[keys[int(pick)]]]
+        metrics = _dev_metrics(rows)
+        coverage.append(metrics['determinate_coverage'])
+        uncertain.append(metrics['uncertain_coverage'])
+        if metrics['family_error'] is not None:
+            error.append(metrics['family_error'])
     return {
         'iterations': BOOTSTRAP_ITERATIONS,
         'seed': BOOTSTRAP_SEED,
-        'delta_mean': _round_float(float(np.mean(deltas))),
-        'ci_lower': _round_float(float(lower)),
-        'ci_upper': _round_float(float(upper)),
-        'conclusion': '优于基线' if lower > 0 else '未证明优于基线',
+        'unit': 'anchor_group',
+        'groups': len(keys),
+        'determinate_coverage': _interval(coverage),
+        'family_error': _interval(error),
+        'uncertain_coverage': _interval(uncertain),
     }
 
 
-def _round_float(value: float) -> float:
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
+def _interval(values: list[float]) -> dict[str, Any]:
+    if not values:
+        return {'count': 0, 'lower': None, 'upper': None}
+    lower, upper = np.percentile(np.asarray(values), [2.5, 97.5])
+    return {'count': len(values), 'lower': _round6(float(lower)),
+            'upper': _round6(float(upper))}
+
+
+def _model_version(source: dict[str, Any], structure: str, k: int,
+                   config: dict[str, Any]) -> str:
+    text = json.dumps({
+        'schema_version': SCHEMA_VERSION,
+        'structure': structure,
+        'k': k,
+        'knn_eps': KNN_EPS,
+        'status_thresholds': _thresholds(config['family_margin'],
+                                         config['family_top_weight'],
+                                         config['effective_samples_per_k'],
+                                         config['tone_margin']),
+        'low_chroma': {'chroma_max': config['low_chroma_c_max']},
+        'data_sha256': source['data_sha256'],
+        'mapping_sha256': source['mapping_sha256'],
+        'audit_sha256': source['audit_sha256'],
+        'vocabulary_fingerprint': source['vocabulary_fingerprint'],
+        'acceptance_fingerprint': source['acceptance_fingerprint'],
+    }, sort_keys=True, separators=(',', ':'))
+    return f'2.0-{hashlib.sha256(text.encode()).hexdigest()[:12]}'
+
+
+def _source_payload(included_rows: int, excluded: dict[str, str],
+                    audit: dict[str, Any], proxy_report: dict[str, Any],
+                    dev_count: int) -> dict[str, Any]:
+    split = audit['split']
+    return {
+        'url': SOURCE_URL,
+        'license': LICENSE,
+        'license_url': LICENSE_URL,
+        'data_rows': DATA_ROWS,
+        'included_rows': included_rows,
+        'excluded_rows': len(excluded),
+        'data_sha256': _sha256(DATA_PATH),
+        'mapping_sha256': _sha256(MAPPING_PATH),
+        'audit_path': 'color_data/naming/boundary_audit.json',
+        'audit_sha256': _sha256(AUDIT_PATH),
+        'audit_version': str(audit['version']),
+        'vocabulary_version': str(audit['vocabulary']['version']),
+        'vocabulary_fingerprint': str(audit['vocabulary']['fingerprint']),
+        'acceptance_fingerprint': str(audit['acceptance']['fingerprint']),
+        'proxy': {
+            **proxy_report,
+            'dev_samples': dev_count,
+            'test_samples': len(split['splits']['test']['sample_ids']),
+            'test_evaluated': False,
+        },
+    }
+
+
+def _model_payload(structure: str, k: int, config: dict[str, Any],
+                   train: list[dict[str, Any]],
+                   allowed_tones: dict[str, list[str]],
+                   allowed_modifiers: dict[str, list[str]],
+                   source: dict[str, Any], version: str) -> dict[str, Any]:
+    return {
+        'version': version,
+        'schema_version': SCHEMA_VERSION,
+        'model_type': 'oklab_knn',
+        'structure': structure,
+        'k': k,
+        'knn_eps': KNN_EPS,
+        'status_thresholds': _thresholds(config['family_margin'],
+                                         config['family_top_weight'],
+                                         config['effective_samples_per_k'],
+                                         config['tone_margin']),
+        'low_chroma': {'chroma_max': config['low_chroma_c_max']},
+        'families': list(FAMILIES),
+        'tones': list(TONES),
+        'hue_modifiers': list(HUE_MODIFIERS),
+        'allowed_tones': allowed_tones,
+        'allowed_hue_modifiers': allowed_modifiers,
+        'achromatic_families': list(ACHROMATIC_FAMILIES),
+        'samples': train,
+        'split': {
+            'seed': SPLIT_SEED,
+            'test_ratio': TEST_RATIO,
+            'train_samples': len(train),
+            'xkcd_train_samples': sum(1 for sample in train
+                                      if sample['source'] == 'xkcd'),
+            'proxy_train_samples': sum(1 for sample in train
+                                       if sample['source'] == 'proxy'),
+            'dev_samples': source['proxy']['dev_samples'],
+            'proxy_test_samples': source['proxy']['test_samples'],
+        },
+        'source': source,
+    }
+
+
+def _ux_sanity(model_payload: dict[str, Any]) -> dict[str, Any]:
+    """常见色 sanity 检查：只暴露最终模型的交互表现，不参与选型或验收"""
+    model = naming.KnnColorModel(model_payload, model_payload['version'])
+    samples = []
+    for name, rgb in COMMON_COLORS:
+        output = model.classify(rgb)
+        samples.append({
+            'name': name,
+            'rgb': list(rgb),
+            'hex': _hex(rgb),
+            'status': output['status'],
+            'family_id': output['family_id'],
+            'tone_id': output['tone_id'],
+            'hue_modifier_id': output['hue_modifier_id'],
+            'uncertainty_reasons': output['uncertainty_reasons'],
+        })
+    return {
+        'definition': ('纯红／绿／蓝、黑／白／中灰的最终模型输出；用来看常见色是否被'
+                       '误判为不确定，不构成准确率、真值或选型依据。'),
+        'samples': samples,
+    }
+
+
+def _report_payload(model_payload: dict[str, Any], dev_rows: list[dict[str, Any]],
+                    selected: dict[str, Any], matrix: list[dict[str, Any]],
+                    regressions: dict[str, Any], bootstrap: dict[str, Any],
+                    acceptance: dict[str, Any], generated_at: str) -> dict[str, Any]:
+    metrics = _dev_metrics(dev_rows)
+    return {
+        'version': '2.0',
+        'schema_version': SCHEMA_VERSION,
+        'generated_at': generated_at,
+        'model': {
+            'version': model_payload['version'],
+            'structure': model_payload['structure'],
+            'k': model_payload['k'],
+            'status_thresholds': model_payload['status_thresholds'],
+            'low_chroma': model_payload['low_chroma'],
+            'train_samples': len(model_payload['samples']),
+            'xkcd_train_samples': model_payload['split']['xkcd_train_samples'],
+            'proxy_train_samples': model_payload['split']['proxy_train_samples'],
+        },
+        'source': model_payload['source'],
+        'selection': {
+            'order': ['k 由分组 CV 的 family-top 宏 F1 选定（不看状态阈值）',
+                      '关键分层不退化', 'dev 主色系错误率',
+                      'dev 确定输出覆盖率', 'M1 优先'],
+            'k_comparison': _k_comparison(matrix),
+            'candidates': matrix,
+            'thresholds_evaluated': sum(entry['thresholds_evaluated']
+                                        for entry in matrix),
+            'selected': {'structure': model_payload['structure'],
+                         'k': model_payload['k'],
+                         'config': _chosen_config(selected['config']),
+                         'metrics': metrics},
+        },
+        'dev': {
+            **metrics,
+            'by_stratum': _by_stratum(dev_rows),
+            'min_support': acceptance['min_support']['dev_high_consensus_per_stratum'],
+            'bootstrap': bootstrap,
+        },
+        'stratified_regressions': regressions,
+        'acceptance': {
+            'scope': 'dev_proxy',
+            'values': acceptance['acceptance'],
+            'pass': _acceptance_pass(metrics, acceptance['acceptance']),
+        },
+        'xkcd_test': {'status': 'reserved', 'evaluated': False,
+                      'reason': '冻结测试集只在最终验收时评估一次'},
+        'proxy_test': {'status': 'reserved', 'evaluated': False,
+                       'reason': '冻结测试集只在最终验收时评估一次'},
+        'ux_sanity': _ux_sanity(model_payload),
+        'notes': _report_notes(),
+    }
+
+
+def _report_notes() -> list[str]:
+    return [
+        ('代理标签只提供主色系，tone 与修饰只来自原 xkcd 训练样本；'
+         '代理 dev 只用于主色系错误率、状态覆盖率与阈值选择。'),
+        ('dev 的分层支持数不足时只报告 bootstrap 区间与缺口，不宣称通过；'
+         '区间按锚点组重采样 1000 次、seed 0、95%。'),
+        ('代理 test 与原 xkcd test 在本报告中未评估；两个结果块只预留结构。'),
+        ('xkcd 是英文众包屏幕色名，代理标签是单模型协议产物，两者都不构成'
+         '中文真人感知标定。'),
+        ('完整名称准确率只在 xkcd 分组交叉验证中计算；代理样本没有 tone 与修饰真值。'),
+        ('低彩路由只改变低彩输入的候选证据判定与 uncertain 原因，'
+         '不改变近邻窗口，也不复用审计采样窗口的数值。'),
+        ('k 由合并 train 的分组交叉验证 family-top 宏 F1 选定；该指标不读状态阈值，'
+         'dev 只用于结构、阈值与状态覆盖率，不参与 k 选择。'),
+        ('ux_sanity 只列常见色的最终输出，用来看是否被误判为不确定；'
+         '它不是准确率、不是真值，也不参与选型。'),
+    ]
+
+
+def _matrix_entry(structure: str, k: int, config: dict[str, Any],
+                  metrics: dict[str, Any], tested: int) -> dict[str, Any]:
+    return {'structure': structure, 'k': k, 'config': _chosen_config(config),
+            'thresholds_evaluated': tested, 'dev': metrics}
+
+
+def _k_scores(entries: list[dict[str, Any]]) -> dict[int, float]:
+    """k 的对照指标：只看 M1 的 family-top 宏 F1，不受状态阈值影响"""
+    scores: dict[int, float] = {}
+    for entry in entries:
+        if entry['structure'] != PREFERRED_STRUCTURE:
+            continue
+        scores[int(entry['k'])] = entry['cv']['family_top_macro_f1']
+    return dict(sorted(scores.items()))
+
+
+def _choose_candidate(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """k 先由合并 train 的分组 CV family-top 宏 F1 选定，再在选定 k 内比较 dev
+
+    family-top 指标不读状态阈值，避免 dev 调好的阈值反过来影响 k 选择；
+    dev 只用于结构、阈值与状态覆盖率。k 定后按
+    分层不退化 → 错误率 → 覆盖率 → M1 优先 选择结构。
+    """
+    scores = _k_scores(candidates)
+    chosen_k = min(scores, key=lambda k: (-scores[k], k))
+    same_k = [entry for entry in candidates if entry['k'] == chosen_k]
+
+    def rank(entry: dict[str, Any]) -> tuple:
+        error = entry['dev']['family_error']
+        return (0 if not entry['regressions'] else 1,
+                error if error is not None else 1.0,
+                -entry['dev']['determinate_coverage'],
+                0 if entry['structure'] == PREFERRED_STRUCTURE else 1)
+    return min(same_k, key=rank)
+
+
+def _k_comparison(matrix: list[dict[str, Any]]) -> dict[str, float]:
+    """每个 k 的 family-top CV 宏 F1，供报告直接核对 k 选择"""
+    return {str(k): score for k, score in _k_scores(matrix).items()}
+
+
+def _select_candidates(train: list[dict[str, Any]], dev: list[dict[str, Any]],
+                       baseline_rows: list[dict[str, Any]], audit: dict[str, Any],
+                       allowed_tones: dict[str, list[str]],
+                       allowed_modifiers: dict[str, list[str]]
+                       ) -> tuple[dict[str, Any], dict[tuple[str, int], dict[str, Any]],
+                                  list[dict[str, Any]]]:
+    """对预注册的 2 结构与 3 个 k 组合选择 dev 阈值，并按固定顺序比较"""
+    grid = audit['acceptance']['threshold_grid']
+    acceptance = audit['acceptance']['acceptance']
+    matrix: list[dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
+    configs: dict[tuple[str, int], dict[str, Any]] = {}
+    for structure in STRUCTURES:
+        for k in K_CANDIDATES:
+            config, metrics, tested = _select_thresholds(
+                train, dev, structure, k, grid, acceptance, allowed_tones,
+                allowed_modifiers)
+            entry = _matrix_entry(structure, k, config, metrics, tested)
+            dev_rows = _dev_rows(train, dev, config, structure, k,
+                                 allowed_tones, allowed_modifiers)
+            entry['cv'] = _cross_validate(train, structure, k, config,
+                                          allowed_tones, allowed_modifiers)
+            entry['stratified_regressions'] = _stratified_regressions(
+                dev_rows, baseline_rows)
+            entry['regressions'] = entry['stratified_regressions']['regressions']
+            matrix.append(entry)
+            candidates.append(entry)
+            configs[(structure, k)] = config
+    return _choose_candidate(candidates), configs, matrix
+
+
+def build() -> None:
+    rows = load_rows()
+    names, excluded, allowed_tones, allowed_modifiers = load_mapping()
+    validate_coverage(rows, names, excluded)
+    xkcd_all = build_xkcd_samples(rows, names)
+    xkcd_train, xkcd_test = stratified_split(xkcd_all)
+    xkcd_by_rgb = {_rgb_tuple(sample['rgb']): sample for sample in xkcd_all}
+    for sample in xkcd_all:
+        sample['xkcd_split'] = ('test' if sample in xkcd_test else 'train')
+    audit = load_audit()
+    proxy_train, proxy_report = build_proxy_train(audit, xkcd_by_rgb)
+    dev, dev_duplicates = build_dev_samples(audit, xkcd_by_rgb)
+    for sample in xkcd_all:
+        sample.pop('xkcd_split', None)
+    train = _merge_train(xkcd_train, proxy_train)
+    _require(len(xkcd_train) == 751, f'xkcd train 应为 751 条，实际 {len(xkcd_train)}')
+    check_achromatic(train, allowed_tones, allowed_modifiers)
+
+    baseline_rows = _baseline_rows(xkcd_train, dev)
+    chosen, configs, matrix = _select_candidates(
+        train, dev, baseline_rows, audit, allowed_tones, allowed_modifiers)
+    selected_config = configs[(chosen['structure'], chosen['k'])]
+    dev_rows = _dev_rows(train, dev, selected_config, chosen['structure'],
+                         chosen['k'], allowed_tones, allowed_modifiers)
+    regressions = _stratified_regressions(dev_rows, baseline_rows)
+    bootstrap = _bootstrap(dev, dev_rows)
+    source = _source_payload(len(names), excluded, audit, proxy_report, len(dev))
+    source['proxy']['dev_duplicates'] = dev_duplicates
+    version = _model_version(source, chosen['structure'], chosen['k'], selected_config)
+    model_payload = _model_payload(chosen['structure'], chosen['k'], selected_config,
+                                   train, allowed_tones, allowed_modifiers,
+                                   source, version)
+    report = _report_payload(model_payload, dev_rows, chosen, matrix,
+                             regressions, bootstrap, audit['acceptance'], _now())
+    write_json(MODEL_PATH, model_payload)
+    write_json(REPORT_PATH, report)
+    print(f'模型已写入 {MODEL_PATH.name}: version={version}, '
+          f'structure={chosen["structure"]}, k={chosen["k"]}, train={len(train)}')
+    print(f'dev: 确定覆盖 {report["dev"]["determinate_coverage"]}, '
+          f'错误率 {report["dev"]["family_error"]}, '
+          f'不确定覆盖 {report["dev"]["uncertain_coverage"]}, '
+          f'验收 {"通过" if report["acceptance"]["pass"] else "未通过"}')
+
+
+def check_achromatic(train: list[dict[str, Any]], allowed_tones: dict[str, list[str]],
+                     allowed_modifiers: dict[str, list[str]]) -> None:
+    """严格无彩色硬约束：全部 256 个 (v,v,v) 只能返回 black／white／gray 候选"""
+    baseline = {'family_margin': 0.0, 'family_top_weight': 0.0,
+                'effective_samples_per_k': 0.0, 'low_chroma_c_max': 0.0,
+                'tone_margin': 0.0}
+    model = naming.KnnColorModel(
+        _payload(PREFERRED_STRUCTURE, K_CANDIDATES[0], baseline, train,
+                 allowed_tones, allowed_modifiers), 'constraint')
+    for value in range(256):
+        output = model.classify((value, value, value))
+        candidates = set(output['candidate_family_weights'])
+        _require(candidates <= set(ACHROMATIC_FAMILIES),
+                 f'无彩轴 {value} 返回有彩候选: {sorted(candidates)}')
+        _require(output['technical_hue_id'] is None,
+                 f'无彩轴 {value} 返回技术色相: {output["technical_hue_id"]}')
+        _require(output['status'] != 'uncertain' or output['family_id'] is None,
+                 f'无彩轴 {value} 的 uncertain 泄露 family_id')
+
+
+def _baseline_rows(xkcd_train: list[dict[str, Any]],
+                   dev: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """旧模型基线：只用 xkcd train、全样本 k=8 逆距离投票，不加无彩约束与三态
+
+    这里只复现旧模型的 family 输出，因为分层退化比较只用 family 真值；
+    旧模型的 tone／修饰不是本比较的指标。
+    """
+    labels = np.asarray([sample['oklab'] for sample in xkcd_train], dtype=np.float64)
+    families = [str(sample['family_id']) for sample in xkcd_train]
+    rows: list[dict[str, Any]] = []
+    for sample in dev:
+        lab = color_space.srgb255_to_oklab(tuple(sample['rgb']))
+        distances = np.linalg.norm(labels - lab, axis=1)
+        nearest = np.argsort(distances, kind='stable')[:K_CANDIDATES[0]]
+        weights = 1.0 / (distances[nearest] + KNN_EPS)
+        totals: dict[str, float] = defaultdict(float)
+        for index, weight in zip(nearest, weights):
+            totals[families[int(index)]] += float(weight)
+        family = min(totals, key=lambda name: (-totals[name], name))
+        rows.append({'sample': sample,
+                     'output': {'family_id': family, 'status': 'named'}})
+    return rows
+
+
+def _now() -> str:
+    from datetime import datetime
+    return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
 def _clean(value: object) -> object:
@@ -443,7 +1061,7 @@ def _clean(value: object) -> object:
     if isinstance(value, np.integer):
         return int(value)
     if isinstance(value, (np.floating, float)):
-        return _round_float(float(value))
+        return _round6(float(value))
     return value
 
 
@@ -451,176 +1069,6 @@ def write_json(path: Path, payload: dict) -> None:
     text = json.dumps(_clean(payload), ensure_ascii=False, sort_keys=True, indent=2) + '\n'
     with path.open('w', encoding='utf-8', newline='\n') as handle:
         handle.write(text)
-
-
-def _support(samples: list[dict[str, Any]]) -> Counter:
-    return Counter(str(sample['family_id']) for sample in samples)
-
-
-def _source_metadata(samples: list[dict[str, Any]], excluded: dict[str, str],
-                     data_sha: str, mapping_sha: str) -> dict[str, Any]:
-    return {
-        'url': SOURCE_URL,
-        'license': LICENSE,
-        'license_url': LICENSE_URL,
-        'data_rows': DATA_ROWS,
-        'included_rows': len(samples),
-        'excluded_rows': len(excluded),
-        'data_sha256': data_sha,
-        'mapping_sha256': mapping_sha,
-    }
-
-
-def _support_data(samples: list[dict[str, Any]], train: list[dict[str, Any]],
-                  test: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
-    total = _support(samples)
-    train_support = _support(train)
-    test_support = _support(test)
-    return {
-        family: {
-            'total': total[family],
-            'train': train_support[family],
-            'test': test_support[family],
-        }
-        for family in FAMILIES
-    }
-
-
-def _report_notes() -> list[str]:
-    return [
-        (f'KNN_EPS = {KNN_EPS_TEXT} 用于避免零距离除零，并匹配 OKLab 距离量级'
-         '（约 0.05~0.3）；1e-6 会使权重退化为最近邻。'),
-        (f'宏平均 F1 只统计总数 >= {SMALL_FAMILY_SUPPORT} 的色系；'
-         '小样本色系仍参与训练，单列支持数、N/A 召回率与预测计数。'),
-        (f'过渡名称占比按次高色系概率差 < {SECONDARY_MARGIN:g} 统计；'
-         '过渡命中率指真值等于主色系或次色系。'),
-        ('xkcd 数据是英文众包屏幕色名，不等同于中文人眼感知真值；'
-         '本报告只证明模型相对基线的改进。'),
-    ]
-
-
-def _model_payload(k: int, train: list[dict[str, Any]], test: list[dict[str, Any]],
-                   allowed_tones: dict[str, list[str]],
-                   allowed_modifiers: dict[str, list[str]],
-                   source: dict[str, Any], version: str) -> dict[str, Any]:
-    return {
-        'version': version,
-        'model_type': 'oklab_knn',
-        'k': k,
-        'knn_eps': KNN_EPS,
-        'secondary_margin': SECONDARY_MARGIN,
-        'families': list(FAMILIES),
-        'tones': list(TONES),
-        'hue_modifiers': list(HUE_MODIFIERS),
-        'allowed_tones': allowed_tones,
-        'allowed_hue_modifiers': allowed_modifiers,
-        'samples': [
-            {
-                'name': sample['name'],
-                'hex': sample['hex'],
-                'rgb': sample['rgb'],
-                'oklab': sample['oklab'],
-                'family_id': sample['family_id'],
-                'tone_id': sample['tone_id'],
-                'hue_modifier_id': sample['hue_modifier_id'],
-            }
-            for sample in train
-        ],
-        'split': {
-            'seed': SPLIT_SEED,
-            'test_ratio': TEST_RATIO,
-            'train_samples': len(train),
-            'test_samples': len(test),
-        },
-        'source': source,
-    }
-
-
-def _report_payload(source: dict[str, Any], train: list[dict[str, Any]],
-                    test: list[dict[str, Any]],
-                    support_data: dict[str, dict[str, int]],
-                    excluded: dict[str, str], evaluated: list[str],
-                    candidates: list[dict[str, Any]], k: int,
-                    test_rows: list[tuple[dict[str, Any], dict[str, dict]]],
-                    baseline_mapping: dict[str, str]) -> dict[str, Any]:
-    y_true = [str(sample['family_id']) for sample in test]
-    new_pred = [_top_label(probabilities['family']) for _, probabilities in test_rows]
-    baseline_pred = [baseline_family(sample, baseline_mapping) for sample in test]
-    return {
-        'version': '1.0',
-        'source': source,
-        'data': {
-            'family_support': support_data,
-            'evaluated_families': evaluated,
-            'small_families': [family for family in FAMILIES if family not in evaluated],
-            'excluded': excluded,
-        },
-        'split': {
-            'method': (f'按 family_id 分层，固定随机种子 {SPLIT_SEED}，'
-                       f'{1 - TEST_RATIO:.0%} 训练 / {TEST_RATIO:.0%} 最终测试'),
-            'seed': SPLIT_SEED,
-            'test_ratio': TEST_RATIO,
-            'train_samples': len(train),
-            'test_samples': len(test),
-        },
-        'cv': {
-            'folds': CV_FOLDS,
-            'seed': CV_SEED,
-            'selection_metric': f'macro_f1（仅统计总数 >= {SMALL_FAMILY_SUPPORT} 的色系）',
-            'candidates': candidates,
-            'selected_k': k,
-        },
-        'test': {
-            'model': _metrics(y_true, new_pred, evaluated),
-            'baseline': _metrics(y_true, baseline_pred, evaluated),
-        },
-        'transition': _transition(
-            [(sample, probabilities['family']) for sample, probabilities in test_rows],
-            SECONDARY_MARGIN,
-        ),
-        'bootstrap': bootstrap_delta(y_true, new_pred, baseline_pred, evaluated),
-        'baseline': {
-            'commit': '666a081',
-            'mapping_sha256': _sha256(BASELINE_MAPPING_PATH),
-            'pname_to_family': baseline_mapping,
-        },
-        'notes': _report_notes(),
-    }
-
-
-def build() -> None:
-    rows = load_rows()
-    names, excluded, allowed_tones, allowed_modifiers = load_mapping()
-    validate_coverage(rows, names, excluded)
-    baseline_mapping = load_baseline_mapping()
-    samples = build_samples(rows, names)
-    train, test = stratified_split(samples)
-    support_data = _support_data(samples, train, test)
-    evaluated = [family for family in FAMILIES
-                 if support_data[family]['total'] >= SMALL_FAMILY_SUPPORT]
-
-    candidates = [cross_validate(train, k, evaluated) for k in K_CANDIDATES]
-    selected = max(candidates, key=lambda item: (item['macro_f1'], -item['k']))
-    k = int(selected['k'])
-
-    index = _stack(train)
-    test_rows = [(sample, _predict_probs(index, sample['oklab'], k)) for sample in test]
-    data_sha = _sha256(DATA_PATH)
-    mapping_sha = _sha256(MAPPING_PATH)
-    source = _source_metadata(samples, excluded, data_sha, mapping_sha)
-    version = _model_version(data_sha, mapping_sha, k)
-    model_payload = _model_payload(k, train, test, allowed_tones, allowed_modifiers,
-                                   source, version)
-    report_payload = _report_payload(source, train, test, support_data, excluded,
-                                     evaluated, candidates, k, test_rows, baseline_mapping)
-
-    write_json(MODEL_PATH, model_payload)
-    write_json(REPORT_PATH, report_payload)
-    print(f'模型已写入 {MODEL_PATH.name}: version={version}, k={k}, '
-          f'train={len(train)}, test={len(test)}')
-    print(f'测试宏平均 F1: 新模型 {report_payload["test"]["model"]["macro_f1"]}, '
-          f'基线 {report_payload["test"]["baseline"]["macro_f1"]}')
-    print(f'bootstrap 95% CI: {report_payload["bootstrap"]}')
 
 
 if __name__ == '__main__':

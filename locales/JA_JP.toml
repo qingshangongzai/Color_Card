@@ -745,6 +745,15 @@ hue_approx_hint = "≈ は色相角がおおよその位置であることを示
 hue_neutral_hint = "RGB が等しい純粋な無彩色には色相角がありません"
 hue_unstable_hint = "ほぼ無彩色のため、±1 チャンネルの近傍で色相角の幅が 30° を超えるため、角度を表示できません"
 full_name_hint = "完全な色名：{name}"
+color_name_uncertain = "名称不確定"
+uncertain_reason_family_competition = "色系の競合"
+uncertain_reason_modifier_competition = "修飾の競合"
+uncertain_reason_sparse_neighbors = "近傍が疎"
+uncertain_reason_low_chroma_boundary = "低彩度の境界"
+hue_group_detail_candidates = "候補の色系"
+hue_group_detail_uncertainty = "不一致の理由"
+hue_group_list_separator = "、"
+dominant_uncertain_hint = "名称不確定 · 候補の色系：{families} · 不一致の理由：{reasons}"
 
 [color_name]
 family_black = "黒"
@@ -783,7 +792,6 @@ gray_warm_dark = "暗い暖かいグレー"
 gray_cool = "冷たいグレー"
 gray_cool_light = "明るい冷たいグレー"
 gray_cool_dark = "暗い冷たいグレー"
-template_transition = "{first}・{second}の移行"
 
 [common]
 delete = "削除"

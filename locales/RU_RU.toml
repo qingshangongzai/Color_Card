@@ -745,6 +745,15 @@ hue_approx_hint = "≈ означает приблизительный угол 
 hue_neutral_hint = "Каналы равны: у чистого нейтрального цвета нет угла оттенка"
 hue_unstable_hint = "Цвет близок к нейтральному: разброс угла оттенка в окрестности ±1 по каналам превышает 30°, поэтому угол не показан"
 full_name_hint = "Полное название цвета: {name}"
+color_name_uncertain = "название не определено"
+uncertain_reason_family_competition = "конкуренция семейств"
+uncertain_reason_modifier_competition = "конкуренция модификатора"
+uncertain_reason_sparse_neighbors = "разреженные соседи"
+uncertain_reason_low_chroma_boundary = "граница низкой насыщенности"
+hue_group_detail_candidates = "семейства-кандидаты"
+hue_group_detail_uncertainty = "причины расхождения"
+hue_group_list_separator = ", "
+dominant_uncertain_hint = "название не определено · семейства-кандидаты: {families} · причины расхождения: {reasons}"
 
 [color_name]
 family_black = "чёрный"
@@ -783,7 +792,6 @@ gray_warm_dark = "тёмно-тёплый серый"
 gray_cool = "холодный серый"
 gray_cool_light = "светло-холодный серый"
 gray_cool_dark = "тёмно-холодный серый"
-template_transition = "{first} — {second} (переход)"
 
 [common]
 delete = "Удалить"

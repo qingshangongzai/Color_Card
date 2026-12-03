@@ -23,15 +23,20 @@ HUE_MODIFIERS = {'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple'}
 
 
 def test_classify_color_name_contract():
-    """结构化色名字段固定，ID 均属词表，置信度在 0~1"""
+    """结构化色名 schema 2：三态状态、ID 属词表（完整字段契约见 tests/color_naming）"""
     name = naming.classify_color_name((180, 146, 170))
-    assert set(name) == {'family_id', 'secondary_family_id', 'tone_id',
-                         'hue_modifier_id', 'confidence', 'technical_hue_id'}
+    assert name['schema_version'] == 2
+    assert name['status'] in {'named', 'broad', 'uncertain'}
+    assert abs(sum(name['candidate_family_weights'].values()) - 1.0) < 1e-9
+    if name['status'] == 'uncertain':
+        assert name['family_id'] is None
+        assert name['uncertainty_reasons']
+        return
     assert name['family_id'] in FAMILIES
-    assert name['secondary_family_id'] is None or name['secondary_family_id'] in FAMILIES
-    assert name['tone_id'] in TONES
-    assert name['hue_modifier_id'] is None or name['hue_modifier_id'] in HUE_MODIFIERS
-    assert 0.0 < name['confidence'] <= 1.0
+    assert (name['tone_id'] in TONES
+            or (name['status'] == 'broad' and name['tone_id'] is None))
+    assert (name['hue_modifier_id'] is None
+            or name['hue_modifier_id'] in HUE_MODIFIERS)
     assert name['technical_hue_id'] == 'purple_red'
 
 
@@ -43,17 +48,27 @@ def _load_model_artifact() -> dict:
 
 
 def test_classify_color_name_projects_to_allowed_combinations():
-    """全色域抽样：tone 与细色相修饰始终落在模型的允许集合内"""
+    """全色域抽样：确定输出的 tone 与细色相修饰始终落在模型允许集合内"""
     model = _load_model_artifact()
     allowed_tones = model['allowed_tones']
     allowed_modifiers = model['allowed_hue_modifiers']
+    named = 0
     for r in range(0, 256, 51):
         for g in range(0, 256, 51):
             for b in range(0, 256, 51):
                 name = naming.classify_color_name((r, g, b))
+                if name['status'] == 'uncertain':
+                    assert name['family_id'] is None
+                    assert name['uncertainty_reasons']
+                    continue
                 family = name['family_id']
                 assert family in FAMILIES
-                assert name['tone_id'] in TONES
+                if name['status'] == 'broad':
+                    assert name['tone_id'] is None
+                    assert name['hue_modifier_id'] is None
+                    assert name['uncertainty_reasons'] == ['modifier_competition']
+                    continue
+                named += 1
                 assert name['tone_id'] in allowed_tones[family]
                 assert name['hue_modifier_id'] != family
                 assert (name['hue_modifier_id'] is None
@@ -61,10 +76,11 @@ def test_classify_color_name_projects_to_allowed_combinations():
                 if family in ('black', 'white'):
                     assert name['tone_id'] == 'none'
                     assert name['hue_modifier_id'] is None
+    assert named, '抽样网格里没有 named 样本，断言未生效'
 
 
 def test_classify_color_name_known_anchors():
-    """最终 RGB 锚点：纯色落到对应色系，近黑按暗色处理而非满通道蓝"""
+    """最终 RGB 锚点：纯色落到对应色系，近黑落在无彩候选内"""
     assert naming.classify_color_name((255, 0, 0))['family_id'] == 'red'
     assert naming.classify_color_name((0, 255, 0))['family_id'] == 'green'
     assert naming.classify_color_name((0, 0, 255))['family_id'] == 'blue'
@@ -72,8 +88,8 @@ def test_classify_color_name_known_anchors():
     assert naming.classify_color_name((255, 255, 255))['family_id'] == 'white'
     assert naming.classify_color_name((0, 0, 0))['family_id'] == 'black'
     near_black = naming.classify_color_name((0, 0, 1))
-    assert near_black['tone_id'] != 'vivid'
-    assert near_black['confidence'] < 1.0
+    assert near_black['family_id'] == 'black'
+    assert set(near_black['candidate_family_weights']) <= {'black', 'white', 'gray'}
 
 
 def test_classify_color_name_stable():
@@ -88,13 +104,26 @@ def test_naming_model_version_matches_artifact():
 
 
 def test_cache_key_includes_naming_model_version(monkeypatch):
-    """缓存键含模型版本：更换模型版本后旧分析结果不再命中"""
+    """缓存键含模型版本：更换模型版本后旧分析结果不再命中
+
+    模型版本由构建器从 schema、结构、k、状态阈值、低彩参数、训练数据与词表
+    指纹派生，因此模型或词表更换都会换键。
+    """
     cache = e.ColorDistributionCache(max_size=2)
     monkeypatch.setattr(e, 'get_naming_model_version', lambda: 'v1')
     cache.set('img', {'palette': []}, 'fast')
     assert cache.get('img', 'fast') == {'palette': []}
     monkeypatch.setattr(e, 'get_naming_model_version', lambda: 'v2')
     assert cache.get('img', 'fast') is None
+
+
+def test_cache_key_includes_naming_schema_version(monkeypatch):
+    """缓存键含命名契约 schema 版本：契约升版而模型未换时旧结果也不命中"""
+    cache = e.ColorDistributionCache(max_size=2)
+    cache.set('img', {'palette': []}, 'fast')
+    with monkeypatch.context() as patch:
+        patch.setattr(e, 'MODEL_SCHEMA_VERSION', e.MODEL_SCHEMA_VERSION + 1)
+        assert cache.get('img', 'fast') is None
 
 
 # 与 core.color_distribution._hue_group_token() 同源：新增口径常量须同步此表

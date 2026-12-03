@@ -28,6 +28,7 @@ from .color import (
     luminance_zone_pcts,
 )
 from .color_naming import (
+    MODEL_SCHEMA_VERSION,
     PERCEPT_COOL_NAMES,
     PERCEPT_WARM_NAMES,
     PERCEPT_ZONE_MIX_MIN_PCT,
@@ -1123,15 +1124,83 @@ def _hue_group_grid_cells(lab: np.ndarray, C: np.ndarray, weights: np.ndarray,
     return cells, rgb, counts[occupied], chroma[occupied]
 
 
+def _hue_group_family_accumulate(families: dict, name: dict,
+                                 rgb: tuple[int, int, int], area: float,
+                                 chroma: float, index: int) -> None:
+    """把一个已命名格累加到主色系聚合（面积、chroma、代表格与色名类别）
+
+    色系维护面积最大与 chroma 贡献最大两种代表候选，格索引用于稳定决胜；
+    色名类别只维护面积最大候选。
+    """
+    family = families.get(name['family_id'])
+    if family is None:
+        family = {'area': 0.0, 'chroma': 0.0, 'categories': {},
+                  'area_best': (-1.0, -1.0, 0),
+                  'chroma_best': (-1.0, -1.0, 0)}
+        families[name['family_id']] = family
+    family['area'] += area
+    family['chroma'] += chroma
+    area_candidate = (area, chroma, -index)
+    if area_candidate > family['area_best']:
+        family['area_best'] = area_candidate
+        family['area_rgb'] = rgb
+        family['area_name'] = name
+    chroma_candidate = (chroma, area, -index)
+    if chroma_candidate > family['chroma_best']:
+        family['chroma_best'] = chroma_candidate
+        family['chroma_rgb'] = rgb
+        family['chroma_name'] = name
+    key = (name['family_id'], name['tone_id'], name['hue_modifier_id'])
+    category = family['categories'].get(key)
+    if category is None:
+        category = {'name': name, 'rgb': rgb, 'area': 0.0, 'chroma': 0.0,
+                    'best': (-1.0, -1.0, 0)}
+        family['categories'][key] = category
+    category['area'] += area
+    category['chroma'] += chroma
+    candidate = (area, chroma, -index)
+    if candidate > category['best']:
+        category['best'] = candidate
+        category['rgb'] = rgb
+        category['name'] = name
+
+
+def _hue_group_uncertain_accumulate(uncertain: dict, name: dict,
+                                    rgb: tuple[int, int, int], area: float,
+                                    chroma: float, index: int) -> None:
+    """把名称不确定的格按（候选色系集合, 分歧原因）分组累加
+
+    分组键取候选权重表的色系顺序与原因顺序，二者由模型稳定给出；同组只留
+    面积最大的代表格。候选色系不获得任何面积。
+    """
+    key = (tuple(name['candidate_family_weights']),
+           tuple(name['uncertainty_reasons']))
+    entry = uncertain.get(key)
+    if entry is None:
+        entry = {'area': 0.0, 'chroma': 0.0,
+                 'candidate_family_ids': list(key[0]),
+                 'uncertainty_reasons': list(key[1]),
+                 'best': (-1.0, -1.0, 0)}
+        uncertain[key] = entry
+    entry['area'] += area
+    entry['chroma'] += chroma
+    candidate = (area, chroma, -index)
+    if candidate > entry['best']:
+        entry['best'] = candidate
+        entry['rgb'] = rgb
+
+
 def _hue_group_named_families(cells: np.ndarray, cell_rgb: np.ndarray,
                               cell_area: np.ndarray, cell_chroma: np.ndarray,
-                              name_cache: dict) -> dict:
-    """按主色系汇总格面积/chroma，同时保留色系内四字段类别
+                              name_cache: dict) -> tuple[dict, dict]:
+    """按命名状态拆分格面积/chroma：命名色系聚合与不确定聚合两部分
 
-    每个格心只按主色系归入一个色系；色系维护面积最大与 chroma 贡献最大
-    两种代表候选，格索引用于稳定决胜；四字段类别只维护面积最大候选。
+    每个格心只进一个桶：`named`／`broad` 按主色系归入色系聚合，`uncertain`
+    归入不确定聚合，键为（候选色系集合, 分歧原因）。色系内保留明暗与细色相
+    修饰的三字段类别。
     """
     families: dict[str, dict] = {}
+    uncertain: dict[tuple, dict] = {}
     for i in range(len(cells)):
         rgb = (int(cell_rgb[i][0]), int(cell_rgb[i][1]), int(cell_rgb[i][2]))
         name = name_cache.get(rgb)
@@ -1140,39 +1209,12 @@ def _hue_group_named_families(cells: np.ndarray, cell_rgb: np.ndarray,
             name_cache[rgb] = name
         area = float(cell_area[i])
         chroma = float(cell_chroma[i])
-        family = families.get(name['family_id'])
-        if family is None:
-            family = {'area': 0.0, 'chroma': 0.0, 'categories': {},
-                      'area_best': (-1.0, -1.0, 0),
-                      'chroma_best': (-1.0, -1.0, 0)}
-            families[name['family_id']] = family
-        family['area'] += area
-        family['chroma'] += chroma
-        area_candidate = (area, chroma, -i)
-        if area_candidate > family['area_best']:
-            family['area_best'] = area_candidate
-            family['area_rgb'] = rgb
-            family['area_name'] = name
-        chroma_candidate = (chroma, area, -i)
-        if chroma_candidate > family['chroma_best']:
-            family['chroma_best'] = chroma_candidate
-            family['chroma_rgb'] = rgb
-            family['chroma_name'] = name
-        key = (name['family_id'], name['secondary_family_id'],
-               name['tone_id'], name['hue_modifier_id'])
-        category = family['categories'].get(key)
-        if category is None:
-            category = {'name': name, 'rgb': rgb, 'area': 0.0, 'chroma': 0.0,
-                        'best': (-1.0, -1.0, 0)}
-            family['categories'][key] = category
-        category['area'] += area
-        category['chroma'] += chroma
-        candidate = (area, chroma, -i)
-        if candidate > category['best']:
-            category['best'] = candidate
-            category['rgb'] = rgb
-            category['name'] = name
-    return families
+        if name['status'] == 'uncertain':
+            _hue_group_uncertain_accumulate(uncertain, name, rgb, area,
+                                            chroma, i)
+        else:
+            _hue_group_family_accumulate(families, name, rgb, area, chroma, i)
+    return families, uncertain
 
 
 def _hue_group_composition_sort_key(item: dict) -> tuple:
@@ -1193,9 +1235,13 @@ def _hue_group_other_item(merged: list[dict],
     }
 
 
-def _hue_group_split_retained(items: list[dict],
+def _hue_group_split_retained(items: list[dict], uncertain_item: dict | None,
                               parent_chroma: float) -> list[dict]:
-    """按保留门槛拆分条目，未保留的合并为 `其他` 条目（排最后）"""
+    """按保留门槛拆分条目，未保留的合并为 `其他` 条目（排最后）
+
+    不确定条目始终保留：它不经过面积／chroma 门槛，也不并入 `其他`，
+    只参与同层的面积排序。
+    """
     kept: list[dict] = []
     merged: list[dict] = []
     for item in items:
@@ -1205,6 +1251,8 @@ def _hue_group_split_retained(items: list[dict],
         else:
             item['retention_reason'] = reason
             kept.append(item)
+    if uncertain_item is not None:
+        kept.append(uncertain_item)
     kept.sort(key=_hue_group_composition_sort_key)
     merged.sort(key=_hue_group_composition_sort_key)
     if merged:
@@ -1214,7 +1262,7 @@ def _hue_group_split_retained(items: list[dict],
 
 def _hue_group_family_item(entry: dict, parent_area: float,
                            parent_chroma: float) -> dict:
-    """色系条目：按保留原因选代表格，明细保留全部四字段类别"""
+    """色系条目：按保留原因选代表格，明细保留全部三字段色名类别"""
     area_pct = entry['area'] / parent_area * 100.0
     chroma_pct = (entry['chroma'] / parent_chroma * 100.0
                   if parent_chroma > 0 else None)
@@ -1235,7 +1283,7 @@ def _hue_group_family_item(entry: dict, parent_area: float,
 
 def _hue_group_category_item(entry: dict, parent_area: float,
                              parent_chroma: float) -> dict:
-    """色系内四字段类别：面积最大格代表，不再单独参与保留门槛"""
+    """色系内三字段色名类别：面积最大格代表，不再单独参与保留门槛"""
     return {
         'kind': 'category', 'color_name': entry['name'], 'neutral_L_id': None,
         'rgb': entry['rgb'], 'area_pct': entry['area'] / parent_area * 100.0,
@@ -1245,21 +1293,62 @@ def _hue_group_category_item(entry: dict, parent_area: float,
     }
 
 
+def _hue_group_uncertain_group(entry: dict, parent_area: float,
+                               parent_chroma: float) -> dict:
+    """不确定格的分组明细：候选集合与分歧原因相同的一组，保留代表格"""
+    return {
+        'kind': 'uncertain_group', 'color_name': None, 'neutral_L_id': None,
+        'rgb': entry['rgb'],
+        'area_pct': entry['area'] / parent_area * 100.0,
+        'chroma_pct': (entry['chroma'] / parent_chroma * 100.0
+                       if parent_chroma > 0 else None),
+        'retention_reason': None, 'details': [],
+        'candidate_family_ids': list(entry['candidate_family_ids']),
+        'uncertainty_reasons': list(entry['uncertainty_reasons']),
+    }
+
+
+def _hue_group_uncertain_item(groups: dict, parent_area: float,
+                              parent_chroma: float) -> dict:
+    """名称不确定的格汇总为单个顶层条目（不经过保留门槛）
+
+    顶层不带代表色块与色相：这些格没有稳定色名，给一个代表色会被读成该
+    区域的名称；分组明细保留各自代表格、面积与 chroma。
+    """
+    details = [_hue_group_uncertain_group(entry, parent_area, parent_chroma)
+               for entry in groups.values()]
+    details.sort(key=_hue_group_composition_sort_key)
+    area = sum(entry['area'] for entry in groups.values())
+    chroma = (sum(entry['chroma'] for entry in groups.values())
+              / parent_chroma * 100.0 if parent_chroma > 0 else None)
+    return {
+        'kind': 'uncertain', 'color_name': None, 'neutral_L_id': None,
+        'rgb': None, 'area_pct': area / parent_area * 100.0,
+        'chroma_pct': chroma, 'retention_reason': None, 'details': details,
+    }
+
+
 def _hue_group_grid_composition(lab: np.ndarray, C: np.ndarray,
                                 weights: np.ndarray, sel: np.ndarray,
                                 name_cache: dict) -> list[dict]:
-    """固定格命名估算：格心按主色系汇总，色系内保留全部四字段类别"""
+    """固定格命名估算：格心按命名状态汇总，色系内保留全部三字段类别
+
+    名称不确定的格单列为顶层条目，命名色系继续按面积／chroma 门槛保留。
+    """
     parent_area = float(weights[sel].sum())
     if parent_area <= 0.0:
         return []
     parent_chroma = float(np.sum(weights[sel] * C[sel]))
     cells, cell_rgb, cell_area, cell_chroma = _hue_group_grid_cells(
         lab, C, weights, sel)
-    families = _hue_group_named_families(cells, cell_rgb, cell_area,
-                                         cell_chroma, name_cache)
+    families, uncertain = _hue_group_named_families(
+        cells, cell_rgb, cell_area, cell_chroma, name_cache)
     items = [_hue_group_family_item(entry, parent_area, parent_chroma)
              for entry in families.values()]
-    return _hue_group_split_retained(items, parent_chroma)
+    uncertain_item = (_hue_group_uncertain_item(uncertain, parent_area,
+                                                parent_chroma)
+                      if uncertain else None)
+    return _hue_group_split_retained(items, uncertain_item, parent_chroma)
 
 
 def _hue_group_neutral_composition(lab: np.ndarray, C: np.ndarray,
@@ -1297,7 +1386,7 @@ def _hue_group_neutral_composition(lab: np.ndarray, C: np.ndarray,
             'area_pct': area_pct, 'chroma_pct': chroma_pct,
             'retention_reason': None, 'details': [],
         })
-    return _hue_group_split_retained(items, parent_chroma)
+    return _hue_group_split_retained(items, None, parent_chroma)
 
 
 def _hue_group_build_entry(lab: np.ndarray, C: np.ndarray, h: np.ndarray,
@@ -1602,8 +1691,8 @@ class ColorDistributionCache(BaseCache):
 
     使用LRU策略管理分析结果缓存，避免重复计算同一张图片的色彩分布。
 
-    缓存键格式: (image_fingerprint, naming_model_version, sampling_mode,
-    hue_group_token)
+    缓存键格式: (image_fingerprint, naming_model_version,
+    naming_schema_version, sampling_mode, hue_group_token)
     """
 
     def __init__(self, max_size: int = 20):
@@ -1639,7 +1728,12 @@ class ColorDistributionCache(BaseCache):
         self._set_to_cache(key, result)
 
     def _get_key(self, image_key: str, sampling_mode: str) -> tuple:
-        """生成缓存键（含色名模型版本、采样模式与色相群口径，任一变化即不命中）
+        """生成缓存键（任一构成变化即不命中）
+
+        键含图片指纹、命名模型版本、命名契约 schema 版本、采样模式与色相群
+        口径。模型版本由构建器从 schema、结构、k、状态阈值、低彩参数、训练
+        数据与词表指纹派生，因此模型或词表更换都会换键；schema 版本另列，
+        使契约升版而模型文件未同步时旧结果也不会命中。
 
         Args:
             image_key: 图片指纹键
@@ -1648,8 +1742,8 @@ class ColorDistributionCache(BaseCache):
         Returns:
             tuple: 缓存键元组
         """
-        return (image_key, get_naming_model_version(), sampling_mode,
-                _hue_group_token())
+        return (image_key, get_naming_model_version(), MODEL_SCHEMA_VERSION,
+                sampling_mode, _hue_group_token())
 
 
 # 全局缓存实例

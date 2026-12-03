@@ -22,21 +22,32 @@ def _load_locale():
     manager.load_language(previous)
 
 
-def _color() -> dict:
-    """主色条目用的结构化色名（只给色名模板实际读取的四个字段）"""
+def _color(status: str = 'named', family: str = 'gray',
+           candidates: dict | None = None,
+           reasons: list[str] | None = None) -> dict:
+    """主色条目用的结构化色名（schema 2，只给视图实际读取的字段）"""
+    uncertain = status == 'uncertain'
     return {
-        'family_id': 'gray', 'secondary_family_id': None, 'tone_id': 'none',
+        'schema_version': 2, 'status': status,
+        'family_id': None if uncertain else family,
+        'tone_id': 'none' if status == 'named' else None,
         'hue_modifier_id': None,
+        'candidate_family_weights': (candidates
+                                     if candidates is not None
+                                     else {family: 1.0}),
+        'uncertainty_reasons': (reasons if reasons is not None else []),
+        'evidence': {}, 'technical_hue_id': None,
     }
 
 
-def _palette(rgb: tuple[int, int, int]) -> list[dict]:
-    """单条主色卡数据（占比 100%，本用例只关心色块与色相角）"""
-    return [{'rgb': rgb, 'weight_pct': 100.0, 'color_name': _color()}]
+def _palette(rgb: tuple[int, int, int], color: dict | None = None) -> list[dict]:
+    """单条主色卡数据（占比 100%，本用例只关心色块、色相角与名称）"""
+    return [{'rgb': rgb, 'weight_pct': 100.0,
+             'color_name': color if color is not None else _color()}]
 
 
-def _view(rgb: tuple[int, int, int]) -> dict:
-    return ColorDistributionDialog._palette_view(_palette(rgb))[0]
+def _view(rgb: tuple[int, int, int], color: dict | None = None) -> dict:
+    return ColorDistributionDialog._palette_view(_palette(rgb, color))[0]
 
 
 def _hue_text(rgb: tuple[int, int, int]) -> str:
@@ -105,13 +116,32 @@ def test_span_thresholds_include_boundary(monkeypatch):
 
 
 def test_palette_view_carries_hue_hints():
-    """视图注入色相角与两条悬停说明，不再带行号标签与可信度状态"""
+    """视图注入色相角、两条悬停说明与空的不确定说明"""
     approx = _view((225, 231, 233))
     assert set(approx) == {'rgb', 'pct', 'display_name', 'hue_text',
-                           'hue_hint', 'full_name_hint'}
+                           'hue_hint', 'uncertain_hint', 'full_name_hint'}
     assert approx['hue_hint'] == tr('color_distribution.hue_approx_hint')
+    assert approx['uncertain_hint'] == ''
     assert approx['full_name_hint'] == tr('color_distribution.full_name_hint',
                                           name=approx['display_name'])
 
     exact = _view((133, 180, 197))
     assert exact['hue_hint'] == ''
+
+
+def test_palette_uncertain_row_keeps_swatch_and_explains():
+    """不确定条目保留色块与占比，名称出状态词，悬停给候选与分歧原因"""
+    color = _color('uncertain', candidates={'brown': 0.5, 'red': 0.3,
+                                            'purple': 0.2},
+                   reasons=['family_competition'])
+    view = _view((141, 81, 90), color)
+    assert view['rgb'] == (141, 81, 90)
+    assert view['pct'] == 100.0
+    assert view['display_name'] == tr('color_distribution.color_name_uncertain')
+    assert view['hue_text'] == '351°'
+    assert tr('color_distribution.color_name_uncertain') \
+        in view['full_name_hint']
+    assert tr('color_distribution.uncertain_reason_family_competition') \
+        in view['uncertain_hint']
+    for family in ('brown', 'red', 'purple'):
+        assert tr(f'color_name.family_{family}') in view['uncertain_hint']

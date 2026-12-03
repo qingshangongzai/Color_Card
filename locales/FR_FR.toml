@@ -745,6 +745,15 @@ hue_approx_hint = "≈ signale un angle de teinte approximatif : une variation d
 hue_neutral_hint = "Canaux égaux : un neutre pur n'a pas d'angle de teinte"
 hue_unstable_hint = "Quasi neutre : les angles de teinte du voisinage ±1 par canal s'étendent sur plus de 30°, il n'est donc pas affiché"
 full_name_hint = "Nom complet de la couleur : {name}"
+color_name_uncertain = "nom incertain"
+uncertain_reason_family_competition = "familles en concurrence"
+uncertain_reason_modifier_competition = "modificateur en concurrence"
+uncertain_reason_sparse_neighbors = "voisins trop rares"
+uncertain_reason_low_chroma_boundary = "limite de faible chroma"
+hue_group_detail_candidates = "familles candidates"
+hue_group_detail_uncertainty = "motifs de divergence"
+hue_group_list_separator = ", "
+dominant_uncertain_hint = "nom incertain · familles candidates : {families} · motifs de divergence : {reasons}"
 
 [color_name]
 family_black = "noir"
@@ -783,7 +792,6 @@ gray_warm_dark = "gris chaud sombre"
 gray_cool = "gris froid"
 gray_cool_light = "gris froid clair"
 gray_cool_dark = "gris froid sombre"
-template_transition = "{first}-{second} (transition)"
 
 [common]
 delete = "Supprimer"

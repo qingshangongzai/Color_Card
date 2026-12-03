@@ -1,12 +1,12 @@
 """感知色名边界审计：分层采样、色块联系表、基线输出、回答导入与报告
 
-离线工具，只使用标准库、NumPy 与 Pillow。通过 importlib 按文件路径加载
-core/color_space.py，不执行 core/__init__.py，避免把 PySide6 拉进审计流程。
-审计真源为 color_data/naming/boundary_audit.json，报告写入
+离线工具，只使用标准库、NumPy 与 Pillow。按文件路径把 core/color_space.py
+与 core/color_naming.py 装入合成包，不执行 core/__init__.py，避免把 PySide6
+拉进审计流程。审计真源为 color_data/naming/boundary_audit.json，报告写入
 color_data/naming/boundary_audit_report.json，临时素材放 output/color_name_audit/。
 
-classify 与 evidence 是 core/color_naming.py 当前模型行为的离线只读副本，
-只用于记录审计基线，不参与应用运行；运行时代码变更后须同步本文件。
+审计直接复用运行时命名实现，不维护预测逻辑副本；报告字段沿用既有结构，
+报告字段的迁移另行处理。
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import importlib.util
 import json
 import math
 import random
+import sys
 from collections import Counter
 from datetime import datetime
 from itertools import product
@@ -34,6 +35,7 @@ REPORT_PATH = NAMING_DIR / 'boundary_audit_report.json'
 MODEL_PATH = NAMING_DIR / 'color_name_model.json'
 OUTPUT_ROOT = ROOT / 'output' / 'color_name_audit'
 COLOR_SPACE_PATH = ROOT / 'core' / 'color_space.py'
+COLOR_NAMING_PATH = ROOT / 'core' / 'color_naming.py'
 
 AUDIT_VERSION = '2.0'
 PROTOCOL_VERSION = '1.0'
@@ -137,12 +139,6 @@ SHEET_MARGIN = 32
 SHEET_BACKGROUND = (128, 128, 128)
 SHEET_TEXT = (32, 32, 32)
 LABEL_FONT_SIZE = 20
-
-# 与 core/color_naming.py 的 _HUE_NAMES 保持同序，审计只读副本
-TECHNICAL_HUE_NAMES = (
-    'red', 'orange_red', 'yellow', 'yellow_green', 'green', 'cyan_green',
-    'cyan', 'cyan_blue', 'blue', 'purple', 'magenta', 'purple_red',
-)
 
 # 五个登记边界样本；锚点编号只用于分组与报告，不代表目标名称
 REGISTERED_SAMPLES = (
@@ -253,11 +249,24 @@ def _load_module(module_name: str, path: Path) -> ModuleType:
     if spec is None or spec.loader is None:
         raise ValueError(f'无法按路径加载模块: {path}')
     module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
 
 
-color_space = _load_module('_boundary_audit_color_space', COLOR_SPACE_PATH)
+def _install_core_package() -> None:
+    """让 core/color_naming.py 的相对导入可用，同时不执行 core/__init__.py"""
+    if _CORE_PACKAGE in sys.modules:
+        return
+    package = ModuleType(_CORE_PACKAGE)
+    package.__path__ = [str(ROOT / 'core')]  # type: ignore[attr-defined]
+    sys.modules[_CORE_PACKAGE] = package
+
+
+_CORE_PACKAGE = '_audit_color_core'
+_install_core_package()
+color_space = _load_module(f'{_CORE_PACKAGE}.color_space', COLOR_SPACE_PATH)
+naming = _load_module(f'{_CORE_PACKAGE}.color_naming', COLOR_NAMING_PATH)
 
 
 def _require(condition: bool, message: str) -> None:
@@ -697,103 +706,64 @@ def _write_materials(batch_id: str, seed: int, samples: list[dict[str, Any]],
     return sheets, tasks, prompts
 
 
-def _vote(labels: list, indices: np.ndarray,
-          weights: np.ndarray) -> dict[Any, float]:
-    totals: dict[Any, float] = {}
-    for index, weight in zip(indices, weights):
-        label = labels[int(index)]
-        totals[label] = totals.get(label, 0.0) + float(weight)
-    total = sum(totals.values())
-    return {label: value / total for label, value in totals.items()}
-
-
-def _top_label(probabilities: dict[Any, float]) -> Any:
-    return min(probabilities.items(),
-               key=lambda item: (-item[1], '' if item[0] is None else str(item[0])))[0]
-
-
 def _full_name_id(output: dict[str, Any]) -> str:
+    if output['family_id'] is None:
+        return 'uncertain'
     return (f'{output["family_id"]}/{output["tone_id"]}/'
             f'{output["hue_modifier_id"] or "-"}')
 
 
 class _BaselineModel:
-    """当前 kNN 模型的离线只读副本，只用于记录审计基线"""
+    """运行时命名模型的离线只读包装，供审计报告记录当前输出与近邻证据
+
+    报告字段沿用既有结构：确定输出不写 secondary_family_id，
+    confidence 取主色系首位权重份额；两者都不是新契约的字段。
+    """
 
     def __init__(self, path: Path) -> None:
         payload = _load_json(path)
         _require(payload.get('model_type') == 'oklab_knn',
                  f'模型格式不支持: {payload.get("model_type")!r}')
+        _require(payload.get('schema_version') == 2,
+                 f'模型 schema 不支持: {payload.get("schema_version")!r}')
         self.version = str(payload['version'])
         self.k = int(payload['k'])
         self.eps = float(payload['knn_eps'])
-        self.secondary_margin = float(payload['secondary_margin'])
-        self.allowed_tones = payload['allowed_tones']
-        self.allowed_modifiers = payload['allowed_hue_modifiers']
-        samples = payload['samples']
-        self.oklab = np.asarray([sample['oklab'] for sample in samples],
-                                dtype=np.float64)
-        self.families = [str(sample['family_id']) for sample in samples]
-        self.tones = [str(sample['tone_id']) for sample in samples]
-        self.modifiers = [sample['hue_modifier_id'] for sample in samples]
-
-    def _neighbors(self, rgb: tuple[int, int, int]
-                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        lab = color_space.srgb255_to_oklab(rgb)
-        distances = np.linalg.norm(self.oklab - lab, axis=1)
-        nearest = np.argsort(distances, kind='stable')[:self.k]
-        weights = 1.0 / (distances[nearest] + self.eps)
-        return nearest, weights, distances
+        self.schema_version = int(payload['schema_version'])
+        self.structure = str(payload['structure'])
+        self.thresholds = payload['status_thresholds']
+        self.low_chroma = payload['low_chroma']
+        self.train_samples = len(payload['samples'])
+        self._model = naming.KnnColorModel(payload, self.version)
 
     def classify(self, rgb: tuple[int, int, int]) -> dict[str, Any]:
-        """与 core/color_naming.classify_color_name 相同的旧六字段输出"""
-        nearest, weights, _ = self._neighbors(rgb)
-        family_probs = _vote(self.families, nearest, weights)
-        ranked = sorted(family_probs.items(), key=lambda item: (-item[1], item[0]))
-        family_id, confidence = ranked[0]
-        secondary_id = None
-        if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < self.secondary_margin:
-            secondary_id = ranked[1][0]
-        tone_id = _top_label(_vote(self.tones, nearest, weights))
-        modifier_id = _top_label(_vote(self.modifiers, nearest, weights))
-        if (modifier_id == family_id
-                or modifier_id not in self.allowed_modifiers.get(family_id, ())):
-            modifier_id = None
-        if tone_id not in self.allowed_tones.get(family_id, ('none',)):
-            tone_id = 'none'
-        hue = float(color_space.srgb_hsb_hue(np.asarray(rgb, dtype=np.float64) / 255.0))
+        """运行时判定结果映射到审计报告沿用的六字段
+
+        新契约没有次色系字段：色系竞争一律进入 uncertain，因此确定输出不写
+        secondary_family_id；候选全量在 evidence.candidate_family_weights。
+        """
+        output = self._model.classify(rgb)
         return {
-            'family_id': family_id,
-            'secondary_family_id': secondary_id,
-            'tone_id': tone_id,
-            'hue_modifier_id': modifier_id,
-            'confidence': _round6(confidence),
-            'technical_hue_id': TECHNICAL_HUE_NAMES[int(((hue + 15.0) % 360.0) // 30.0)],
+            'family_id': output['family_id'],
+            'secondary_family_id': None,
+            'tone_id': output['tone_id'],
+            'hue_modifier_id': output['hue_modifier_id'],
+            'confidence': _round6(output['evidence']['family_top_weight']),
+            'technical_hue_id': output['technical_hue_id'],
         }
 
     def evidence(self, rgb: tuple[int, int, int]) -> dict[str, Any]:
         """当前近邻窗口的投票份额、主次差、有效样本数与距离"""
-        nearest, weights, distances = self._neighbors(rgb)
-        family_probs = _vote(self.families, nearest, weights)
-        tone_probs = _vote(self.tones, nearest, weights)
-        family_ranked = sorted(family_probs.items(), key=lambda item: (-item[1], item[0]))
-        tone_ranked = sorted(tone_probs.items(), key=lambda item: (-item[1], item[0]))
-        effective = float(weights.sum() ** 2 / np.square(weights).sum())
-        window_distances = distances[nearest]
-        return {
-            'k': self.k,
-            'nearest_distance': _round6(float(window_distances.min())),
-            'window_distance': _round6(float(window_distances.max())),
-            'effective_samples': _round6(effective),
-            'family_top_weight': _round6(family_ranked[0][1]),
-            'family_margin': (_round6(family_ranked[0][1] - family_ranked[1][1])
-                              if len(family_ranked) > 1 else None),
-            'tone_margin': (_round6(tone_ranked[0][1] - tone_ranked[1][1])
-                            if len(tone_ranked) > 1 else None),
-            'candidate_family_weights': {
-                str(label): _round6(weight) for label, weight in family_ranked
-            },
+        output = self._model.classify(rgb)
+        evidence = dict(output['evidence'])
+        evidence['k'] = self.k
+        evidence['status'] = output['status']
+        evidence['candidate_family_weights'] = {
+            str(family): _round6(weight)
+            for family, weight in output['candidate_family_weights'].items()
         }
+        evidence['uncertainty_reasons'] = list(output['uncertainty_reasons'])
+        return evidence
 
 
 def _registered_baseline(model: _BaselineModel, anchor_id: str,
@@ -1871,15 +1841,16 @@ def _flip_audit(model: _BaselineModel) -> dict[str, Any]:
 
 
 def _baseline_summary(proxy: list[dict[str, Any]]) -> dict[str, Any]:
-    family_counts = Counter(item['output']['family_id'] for item in proxy)
-    tone_counts = Counter(item['output']['tone_id'] for item in proxy)
+    family_counts = Counter(item['output']['family_id'] or 'uncertain'
+                            for item in proxy)
+    tone_counts = Counter(item['output']['tone_id'] or 'none' for item in proxy)
     modifier_counts = Counter(item['output']['hue_modifier_id'] or 'none'
                               for item in proxy)
     secondary_counts = Counter(item['output']['secondary_family_id'] or 'none'
                                for item in proxy)
     by_stratum = {
         stratum: dict(sorted(Counter(
-            item['output']['family_id'] for item in proxy
+            item['output']['family_id'] or 'uncertain' for item in proxy
             if item['stratum'] == stratum).items()))
         for stratum in STRATA
     }
@@ -1894,7 +1865,8 @@ def _baseline_summary(proxy: list[dict[str, Any]]) -> dict[str, Any]:
         'achromatic_input_count': len(achromatic_inputs),
         'achromatic_input_chromatic_family_count': sum(
             1 for item in achromatic_inputs
-            if item['output']['family_id'] not in ACHROMATIC_FAMILIES),
+            if item['output']['family_id'] is not None
+            and item['output']['family_id'] not in ACHROMATIC_FAMILIES),
     }
 
 
@@ -1910,10 +1882,13 @@ def _model_report(model: _BaselineModel, audit: dict[str, Any],
         'path': _relative(MODEL_PATH),
         'version': model.version,
         'sha256': current_sha,
+        'schema_version': model.schema_version,
+        'structure': model.structure,
         'k': model.k,
         'knn_eps': model.eps,
-        'secondary_margin': model.secondary_margin,
-        'train_samples': int(model.oklab.shape[0]),
+        'status_thresholds': model.thresholds,
+        'low_chroma': model.low_chroma,
+        'train_samples': model.train_samples,
         'generation_version': recorded.get('version'),
         'generation_sha256': recorded.get('sha256'),
         'matches_generation': recorded.get('sha256') == current_sha,
@@ -1927,8 +1902,10 @@ def _report_notes() -> list[str]:
          '代理准确率不在本报告中计算，代理标签的共识状态与使用范围见审计数据。'),
         ('近邻证据 nearest_distance、window_distance、effective_samples 只描述'
          '当前 k 个近邻的分布，不解释为感知差异单位。'),
-        ('严格无彩轴统计按 (v,v,v) 逐个取值；非 black／white／gray 的色系计数'
-         '只作为当前行为证据，不作为验收结论。'),
+        ('严格无彩轴统计按 (v,v,v) 逐个取值；报告的 family_id 必须只含'
+         'black／white／gray 或为空，出现其他色系即表示模型违反无彩硬约束。'),
+        ('报告字段 secondary_family_id 与 confidence 沿用旧结构：确定输出不写'
+         '次色系，confidence 取主色系首位权重份额，两者都不是新契约字段。'),
         ('联系表回读只能证明发送前 PNG 的色块像素正确，不能证明外部服务未缩放、'
          '压缩或重编码。'),
         ('output/color_name_audit/ 为临时素材目录，不进入版本库；'

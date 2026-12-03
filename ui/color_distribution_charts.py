@@ -703,7 +703,11 @@ class HueGroupsWidget(_ChartBase):
          'blocks': [{'kind', 'title', 'note', 'badge', 'hue', 'area_pct',
                      'area_text', 'details',
                      'sections': [{'title', 'note', 'items': [...]}]}]}
-    行与条目均为整行点击展开；同一时间只展开一个顶层行。
+    构成条目按 kind 区分：family／category 是已命名色系与其色名类别，
+    other 是未达保留门槛的色系汇总，uncertain 是名称不确定的面积（不带
+    代表色块与色相槽位，rgb 恒为 None），uncertain_group 是它的分组明细
+    （保留代表色块，候选色系与分歧原因在详情）。行与条目均为整行点击展开；
+    同一时间只展开一个顶层行。
     """
 
     def __init__(self, parent: QWidget | None = None):
@@ -1033,7 +1037,7 @@ class DominantColorsBarWidget(_ChartBase):
 
     视图模型（对话框注入）：
     [{'rgb': (r, g, b), 'pct': float, 'display_name': str, 'hue_text': str,
-      'hue_hint': str, 'full_name_hint': str}, ...]
+      'hue_hint': str, 'uncertain_hint': str, 'full_name_hint': str}, ...]
     """
 
     copy_requested = Signal(str)  # 信号：该行 HEX（#RRGGBB）
@@ -1224,18 +1228,19 @@ class DominantColorsBarWidget(_ChartBase):
 
     @staticmethod
     def _tooltip_text(item: dict, name_elided: bool) -> str:
-        """整行悬停提示：省略的色名附全名，角度不可信时附说明
+        """整行悬停提示：省略的色名附全名，不确定名称与角度不可信时各附说明
 
-        两项都由对话框翻译后注入；空项不占一行。
+        三项都由对话框翻译后注入；空项不占一行。
 
         Args:
-            item: 该行视图条目（读取 hue_hint 与 full_name_hint）
+            item: 该行视图条目（读取 full_name_hint／uncertain_hint／hue_hint）
             name_elided: 色名是否被省略
 
         Returns:
-            str: 换行拼接后的提示；两项皆空时为空串（不弹气泡）
+            str: 换行拼接后的提示；三项皆空时为空串（不弹气泡）
         """
         parts = [item['full_name_hint']] if name_elided else []
+        parts.append(item['uncertain_hint'])
         parts.append(item['hue_hint'])
         return '\n'.join(part for part in parts if part)
 

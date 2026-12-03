@@ -114,3 +114,84 @@ def test_hue_display_keys_and_placeholders():
             got = set(_PLACEHOLDER.findall(flat[key]))
             assert got == expected, f'{lang} 词条 {key} 占位符 {sorted(got)}'
 
+
+# 与 color_data/naming/color_name_model.json 的 families／allowed_tones 键同源；本文件不 import core
+_COLOR_NAME_FAMILIES = (
+    'black', 'white', 'gray', 'red', 'orange', 'yellow', 'green', 'cyan',
+    'blue', 'purple', 'magenta', 'pink', 'brown',
+)
+_COLOR_NAME_TONES = ('vivid', 'deep', 'light', 'dark', 'pale', 'muted')
+_COLOR_NAME_MODIFIERS = ('red', 'orange', 'yellow', 'green', 'cyan', 'blue',
+                         'purple')
+_COLOR_NAME_TEMPLATES = ('plain', 'tone', 'modifier', 'tone_modifier')
+_GRAY_NAME_KEYS = ('gray_warm', 'gray_warm_light', 'gray_warm_dark',
+                   'gray_cool', 'gray_cool_light', 'gray_cool_dark')
+
+
+def test_color_name_section_is_closed_vocabulary():
+    """`[color_name]` 只由 13 色系×6 明暗×7 修饰×4 模板＋6 暖冷灰构成
+
+    名称只能在模板里由上述 ID 组合出来：出现第四类名称即失败，旧过渡模板
+    也在禁止之列（三态改造后由「名称不确定」取代，不设替代品）。
+    """
+    expected = ({f'family_{name}' for name in _COLOR_NAME_FAMILIES}
+                | {f'tone_{name}' for name in _COLOR_NAME_TONES}
+                | {f'modifier_{name}' for name in _COLOR_NAME_MODIFIERS}
+                | {f'template_{name}' for name in _COLOR_NAME_TEMPLATES}
+                | set(_GRAY_NAME_KEYS))
+    for lang in LOCALES:
+        flat = _load(lang)
+        keys = {key.split('.', 1)[1] for key in flat
+                if key.startswith('color_name.')}
+        assert keys == expected, f'{lang} 多出或缺少: {sorted(keys ^ expected)}'
+        assert 'color_name.template_transition' not in flat
+
+
+def test_single_char_family_names_do_not_cross_families():
+    """汉语基本色系词互斥：不得出现跨两个色系的单字（「青」= 青草与青天）
+
+    日语用「青」指蓝是本语言习惯，与汉语的歧义不是同一问题，只在汉语两份
+    语言包里检查。
+    """
+    ambiguous = {'青'}
+    for lang in ('HY_JT', 'HY_FT'):
+        flat = _load(lang)
+        hits = sorted(key for key, value in flat.items()
+                      if key.startswith('color_name.family_')
+                      and value in ambiguous)
+        assert not hits, f'{lang} 单字色名跨色系: {hits}'
+        assert flat['color_name.family_cyan'] == '青色'
+
+
+def test_legacy_transition_template_has_no_consumer():
+    """旧过渡模板已删除：语言包与运行时代码都不再出现该词条"""
+    for lang in LOCALES:
+        assert 'color_name.template_transition' not in _load(lang)
+    for folder in ('core', 'dialogs', 'ui'):
+        for path in (ROOT / folder).rglob('*.py'):
+            assert 'template_transition' not in path.read_text(encoding='utf-8'), \
+                path
+
+
+_UNCERTAIN_KEYS = {
+    'color_distribution.color_name_uncertain': set(),
+    'color_distribution.uncertain_reason_family_competition': set(),
+    'color_distribution.uncertain_reason_modifier_competition': set(),
+    'color_distribution.uncertain_reason_sparse_neighbors': set(),
+    'color_distribution.uncertain_reason_low_chroma_boundary': set(),
+    'color_distribution.hue_group_detail_candidates': set(),
+    'color_distribution.hue_group_detail_uncertainty': set(),
+    'color_distribution.hue_group_list_separator': set(),
+    'color_distribution.dominant_uncertain_hint': {'families', 'reasons'},
+}
+
+
+def test_uncertain_keys_and_placeholders():
+    """三态、分歧原因、候选说明与不确定聚合词条在六份语言包中逐一存在"""
+    for lang in LOCALES:
+        flat = _load(lang)
+        for key, expected in _UNCERTAIN_KEYS.items():
+            assert key in flat, f'{lang} 缺失词条: {key}'
+            got = set(_PLACEHOLDER.findall(flat[key]))
+            assert got == expected, f'{lang} 词条 {key} 占位符 {sorted(got)}'
+

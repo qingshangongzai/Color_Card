@@ -60,6 +60,12 @@ def _neutral_view() -> dict:
     return ColorDistributionDialog._hue_groups_view(e.analyze_hue_groups(img))
 
 
+def _uncertain_view() -> dict:
+    """名称不确定的视图模型：整图落在候选色系竞争的固定格心"""
+    img = np.full((32, 32, 3), (141, 81, 90), dtype=np.uint8)
+    return ColorDistributionDialog._hue_groups_view(e.analyze_hue_groups(img))
+
+
 def _category(area: float, chroma: float,
               rgb: tuple[int, int, int] = (200, 30, 30)) -> dict:
     return {
@@ -412,6 +418,22 @@ def test_collapsing_other_row_keeps_item_expansion(qtbot):
     assert not first._details.isHidden()
     assert not item._details.isHidden()
     assert item._children
+
+
+def test_uncertain_item_has_no_swatch_but_groups_do(qtbot):
+    """不确定条目行不带代表色块，也不占色相槽位；分组明细行带代表色块"""
+    view = _uncertain_view()
+    assert all(block['kind'] != 'uncertain' for block in view['blocks'])
+    widget = _build_widget(qtbot, view)
+    row = widget._rows[0]
+    assert row._swatches
+    row.toggle()
+    item = row._items[0]
+    assert item._swatches == []
+    assert item._expandable
+    item.toggle()
+    assert item._children
+    assert all(child._swatches for child in item._children)
 
 
 def test_nested_expansion_scrolls_into_view(qtbot):

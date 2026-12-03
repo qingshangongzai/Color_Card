@@ -304,14 +304,14 @@ def test_report_conservation(audit: ModuleType, batch: dict) -> None:
     assert report['notes']
 
 
-def test_registered_samples_match_documented_baseline(audit: ModuleType) -> None:
+def test_registered_samples_match_current_model(audit: ModuleType) -> None:
     model = audit._BaselineModel(MODEL_PATH)
     expected = {
-        (100, 100, 100): ('brown', None, 'none', None, 0.535906),
-        (0, 0, 1): ('blue', None, 'dark', None, 0.550347),
-        (241, 243, 247): ('blue', None, 'light', None, 0.566899),
-        (141, 81, 90): ('purple', None, 'light', None, 0.650182),
-        (245, 229, 218): ('orange', 'gray', 'light', None, 0.262916),
+        (100, 100, 100): ('gray', None, 'dark', None, 1.0),
+        (0, 0, 1): ('black', None, 'none', None, 1.0),
+        (241, 243, 247): ('white', None, None, None, 1.0),
+        (141, 81, 90): (None, None, None, None, 0.359105),
+        (245, 229, 218): ('white', None, None, None, 0.851765),
     }
     for rgb, values in expected.items():
         family, secondary, tone, modifier, confidence = values

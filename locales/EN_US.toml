@@ -745,6 +745,15 @@ hue_approx_hint = "≈ marks an approximate hue angle: a ±1 channel change move
 hue_neutral_hint = "Equal channels: a pure neutral has no hue angle"
 hue_unstable_hint = "Near neutral: hue angles within the ±1 channel neighborhood span more than 30°, so no angle is shown"
 full_name_hint = "Full color name: {name}"
+color_name_uncertain = "name uncertain"
+uncertain_reason_family_competition = "family competition"
+uncertain_reason_modifier_competition = "modifier competition"
+uncertain_reason_sparse_neighbors = "sparse neighbors"
+uncertain_reason_low_chroma_boundary = "low-chroma boundary"
+hue_group_detail_candidates = "candidate families"
+hue_group_detail_uncertainty = "disagreement reasons"
+hue_group_list_separator = ", "
+dominant_uncertain_hint = "name uncertain · candidate families: {families} · disagreement reasons: {reasons}"
 
 [color_name]
 family_black = "black"
@@ -783,7 +792,6 @@ gray_warm_dark = "dark warm gray"
 gray_cool = "cool gray"
 gray_cool_light = "light cool gray"
 gray_cool_dark = "dark cool gray"
-template_transition = "{first}–{second} transition"
 
 [common]
 delete = "Delete"

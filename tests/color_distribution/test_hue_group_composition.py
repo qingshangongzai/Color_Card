@@ -13,7 +13,6 @@ from core import color_distribution as e
 
 RED_CELLS = ((255, 0, 0), (200, 10, 20), (150, 0, 10), (120, 20, 20))
 BLUE = (0, 0, 255)
-GRAY = (128, 128, 128)
 
 
 def _solid(rgb, size=32):
@@ -29,19 +28,10 @@ def _chroma(lab):
 
 
 def _name_matches(item):
-    """条目名称必须由条目自身 RGB 计算，四字段类别键一致"""
+    """条目名称必须由条目自身 RGB 计算，三字段色名与状态一致"""
     name = e.classify_color_name(item['rgb'])
-    for key in ('family_id', 'secondary_family_id', 'tone_id',
-                'hue_modifier_id'):
+    for key in ('status', 'family_id', 'tone_id', 'hue_modifier_id'):
         assert item['color_name'][key] == name[key]
-
-
-def _center(rgb):
-    """单个样本量化后的固定格心 RGB"""
-    lab = _to_lab([rgb])
-    _, centers, _, _ = e._hue_group_grid_cells(
-        lab, np.zeros(1), np.ones(1), np.ones(1, dtype=bool))
-    return tuple(int(v) for v in centers[0])
 
 
 def _composition(spec, background_area=0.0, background_chroma=0.0,
@@ -219,10 +209,10 @@ def test_naming_model_called_only_on_cell_centers(monkeypatch):
 
 def test_cell_center_clipping_is_used_for_name():
     """越界格心经裁剪量化后命名：代表 RGB 不沿用原始像素"""
-    result = e.analyze_hue_groups(_solid((90, 0, 184)))
+    result = e.analyze_hue_groups(_solid(BLUE))
     item = result['groups'][0]['composition'][0]
     assert item['kind'] == 'family'
-    assert item['rgb'] != (90, 0, 184)
+    assert item['rgb'] != BLUE
     _name_matches(item)
 
 
@@ -313,34 +303,128 @@ def test_family_order_ties_use_representative_rgb():
 
 
 def test_category_order_ties_use_representative_rgb():
-    """色系内四字段类别使用同一排序规则，并列时按代表 RGB 决胜"""
+    """色系内三字段类别使用同一排序规则，并列时按代表 RGB 决胜"""
     spec = [(rgb, 1.0, 0.25) for rgb in RED_CELLS]
     composition, _, _, _ = _composition(
         spec, background_area=96.0, background_chroma=0.0)
     red = _family(composition, 'red')
     details = red['details']
-    assert len(details) == 4
+    assert len(details) == 3
     assert details == sorted(details, key=_sort_key)
     assert all(detail['retention_reason'] is None for detail in details)
+    keys = {(detail['color_name']['tone_id'],
+             detail['color_name']['hue_modifier_id']) for detail in details}
+    assert len(keys) == 3
 
 
-def test_secondary_family_is_not_double_counted():
-    """带次要色系的类别只归主色系，不在次要色系下重复计数"""
-    primary = _center((0, 136, 153))
-    name = e.classify_color_name(primary)
-    assert name['secondary_family_id'] is not None
-    composition, _, _, _ = _composition(
-        [((0, 136, 153), 60.0, 30.0)],
-        background_area=40.0, background_chroma=0.0, background=GRAY)
-    families = list(_tree_families(composition))
-    family_ids = [item['color_name']['family_id'] for item in families]
-    assert family_ids.count(name['family_id']) == 1
-    assert name['secondary_family_id'] not in family_ids
-    detail_ids = [detail['color_name']['secondary_family_id']
-                  for item in families for detail in item['details']]
-    assert detail_ids.count(name['secondary_family_id']) == 1
+# ==================== 名称不确定 ====================
+
+UNCERTAIN_RGB = (141, 81, 90)      # 格心 (135, 79, 87)：purple／brown／red 竞争
+BROAD_RGB = (118, 44, 62)          # 格心即自身：red 色系稳定、修饰竞争
+
+
+def _uncertain_of(composition):
+    return [item for item in composition if item['kind'] == 'uncertain']
+
+
+def test_uncertain_cells_form_single_top_level_item():
+    """全部格不确定：一个不带代表色块与色相的顶层条目，明细给分组证据"""
+    composition, _, _, _ = _composition([(UNCERTAIN_RGB, 100.0, 5.0)])
+    assert len(composition) == 1
+    item = composition[0]
+    assert item['kind'] == 'uncertain'
+    assert item['color_name'] is None
+    assert item['rgb'] is None
+    assert item['retention_reason'] is None
+    assert item['area_pct'] == pytest.approx(100.0)
+    assert len(item['details']) == 1
+    group = item['details'][0]
+    assert group['kind'] == 'uncertain_group'
+    assert group['rgb'] is not None
+    assert len(group['candidate_family_ids']) >= 2
+    assert group['uncertainty_reasons']
+    name = e.classify_color_name(group['rgb'])
+    assert group['candidate_family_ids'] == list(name['candidate_family_weights'])
+    assert group['uncertainty_reasons'] == name['uncertainty_reasons']
+
+
+def test_uncertain_area_ignores_retention_threshold():
+    """不确定面积不经过保留门槛：0.5% 也单列，且不被合并进其他"""
+    composition, _, _, _ = _composition([
+        (RED_CELLS[1], 99.0, 40.0), (UNCERTAIN_RGB, 0.5, 0.05),
+        (BLUE, 0.5, 0.0001)])
+    uncertain = _uncertain_of(composition)
+    assert len(uncertain) == 1
+    assert uncertain[0]['area_pct'] == pytest.approx(0.5, abs=1e-9)
+    assert uncertain[0]['retention_reason'] is None
+    others = [item for item in composition if item['kind'] == 'other']
+    assert len(others) == 1
+    assert [child['kind'] for child in others[0]['details']] == ['family']
     assert sum(item['area_pct'] for item in composition) == \
         pytest.approx(100.0, abs=1e-9)
+
+
+def test_uncertain_candidates_get_no_area():
+    """不确定格的候选色系不获得面积：只有不确定条目，没有色系与其他条目"""
+    composition, _, _, _ = _composition([(UNCERTAIN_RGB, 60.0, 3.0)])
+    assert [item['kind'] for item in composition] == ['uncertain']
+    assert sum(item['area_pct'] for item in composition) == \
+        pytest.approx(100.0, abs=1e-9)
+
+
+def test_uncertain_area_and_chroma_conserve_with_families():
+    """色系＋不确定＋其他三类合计 100%，有效 chroma 同样守恒"""
+    spec = [(RED_CELLS[0], 55.0, 2.0), (UNCERTAIN_RGB, 30.0, 1.5),
+            (BROAD_RGB, 10.0, 0.5)]
+    composition, _, _, _ = _composition(
+        spec, background_area=5.0, background_chroma=0.25)
+    assert sum(item['area_pct'] for item in composition) == \
+        pytest.approx(100.0, abs=1e-9)
+    assert sum(item['chroma_pct'] for item in composition) == \
+        pytest.approx(100.0, abs=1e-9)
+    assert _uncertain_of(composition)
+    assert sum(item['area_pct'] for item in composition
+               if item['kind'] == 'uncertain') == \
+        pytest.approx(30.0, abs=1e-9)
+
+
+def test_uncertain_groups_split_by_candidates_and_reasons():
+    """不确定明细按（候选集合, 分歧原因）分组，组内合并、组间不合并"""
+    groups = {
+        (('brown', 'red'), ('family_competition',)): {
+            'area': 3.0, 'chroma': 0.3, 'candidate_family_ids': ['brown', 'red'],
+            'uncertainty_reasons': ['family_competition'],
+            'best': (3.0, 0.3, 0), 'rgb': (120, 60, 50)},
+        (('brown', 'red'), ('family_competition', 'low_chroma_boundary')): {
+            'area': 1.0, 'chroma': 0.1, 'candidate_family_ids': ['brown', 'red'],
+            'uncertainty_reasons': ['family_competition', 'low_chroma_boundary'],
+            'best': (1.0, 0.1, 0), 'rgb': (110, 80, 70)},
+        (('blue',), ('sparse_neighbors',)): {
+            'area': 2.0, 'chroma': 0.2, 'candidate_family_ids': ['blue'],
+            'uncertainty_reasons': ['sparse_neighbors'],
+            'best': (2.0, 0.2, 0), 'rgb': (20, 30, 90)},
+    }
+    item = e._hue_group_uncertain_item(groups, 100.0, 10.0)
+    assert item['area_pct'] == pytest.approx(6.0)
+    assert item['chroma_pct'] == pytest.approx(6.0)
+    assert [group['area_pct'] for group in item['details']] == \
+        pytest.approx([3.0, 2.0, 1.0])
+    assert [group['candidate_family_ids'] for group in item['details']] == \
+        [['brown', 'red'], ['blue'], ['brown', 'red']]
+    assert item['details'][0]['uncertainty_reasons'] == ['family_competition']
+    assert item['details'][2]['uncertainty_reasons'] == [
+        'family_competition', 'low_chroma_boundary']
+
+
+def test_broad_names_stay_in_family_bucket():
+    """色系稳定、修饰竞争（broad）的格仍归色系，不进入不确定聚合"""
+    composition, _, _, _ = _composition([(BROAD_RGB, 100.0, 5.0)])
+    assert [item['kind'] for item in composition] == ['family']
+    assert composition[0]['color_name']['status'] == 'broad'
+    item = composition[0]
+    assert item['color_name']['family_id'] == 'red'
+    assert item['color_name']['tone_id'] is None
+    assert not _uncertain_of(composition)
 
 
 def test_zero_chroma_parent_returns_none_percentages():

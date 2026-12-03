@@ -1,4 +1,4 @@
-"""xkcd 感知色名数据、映射、模型与报告的契约测试"""
+"""xkcd 感知色名数据、映射、schema 2 模型与 dev 报告的契约测试"""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ NAMING_DIR = ROOT / 'color_data' / 'naming'
 DATA_PATH = NAMING_DIR / 'xkcd_rgb.txt'
 MAPPING_PATH = NAMING_DIR / 'name_mapping.json'
 BASELINE_MAPPING_PATH = NAMING_DIR / 'baseline_mapping.json'
+AUDIT_PATH = NAMING_DIR / 'boundary_audit.json'
 MODEL_PATH = NAMING_DIR / 'color_name_model.json'
 REPORT_PATH = NAMING_DIR / 'model_report.json'
 BASELINE_SCRIPT_PATH = ROOT / 'scripts' / 'baseline_color_naming.py'
@@ -137,88 +138,174 @@ def test_mapping_uses_legal_combinations() -> None:
 
 def test_model_metadata_and_samples(color_space: ModuleType) -> None:
     model = _load_json(MODEL_PATH)
-    report = _load_json(REPORT_PATH)
-    assert model['version'].startswith('1.0-')
+    assert model['version'].startswith('2.0-')
+    assert model['schema_version'] == 2
     assert model['model_type'] == 'oklab_knn'
+    assert model['structure'] in {'M0', 'M1'}
     assert model['k'] in {8, 16, 32}
     assert model['knn_eps'] == 0.001
-    assert model['secondary_margin'] == 0.15
-    assert model['families'] == report['test']['model']['confusion_labels']
-    assert model['split']['train_samples'] == report['split']['train_samples']
-    assert model['split']['test_samples'] == report['split']['test_samples']
-    assert len(model['samples']) == model['split']['train_samples']
+    assert set(model['status_thresholds']) == {
+        'family_margin', 'family_top_weight', 'effective_samples_per_k',
+        'tone_margin', 'modifier_margin',
+    }
+    assert set(model['low_chroma']) == {'chroma_max'}
+    assert set(model['families']) == FAMILIES
+    assert model['split']['train_samples'] == len(model['samples'])
+    assert model['split']['xkcd_train_samples'] + model['split']['proxy_train_samples'] == (
+        len(model['samples']))
+    assert len(model['samples']) == 882
 
     source = model['source']
     assert source['url'] == 'https://xkcd.com/color/rgb.txt'
     assert source['license'] == 'CC0 1.0'
     assert source['data_rows'] == 949
+    assert source['included_rows'] == 938
     assert source['data_sha256'] == _file_sha256(DATA_PATH)
     assert source['mapping_sha256'] == _file_sha256(MAPPING_PATH)
-    expected_version = hashlib.sha256(
-        f'{source["data_sha256"]}:{source["mapping_sha256"]}:{model["k"]}:'
-        f'{model["knn_eps"]:g}:{model["secondary_margin"]:g}'.encode()
-    ).hexdigest()[:12]
-    assert model['version'] == f'1.0-{expected_version}'
+    assert source['audit_sha256'] == _file_sha256(AUDIT_PATH)
+    audit = _load_json(AUDIT_PATH)
+    assert source['vocabulary_fingerprint'] == audit['vocabulary']['fingerprint']
+    assert source['acceptance_fingerprint'] == audit['acceptance']['fingerprint']
+    expected = hashlib.sha256(json.dumps({
+        'schema_version': model['schema_version'],
+        'structure': model['structure'],
+        'k': model['k'],
+        'knn_eps': model['knn_eps'],
+        'status_thresholds': model['status_thresholds'],
+        'low_chroma': model['low_chroma'],
+        'data_sha256': source['data_sha256'],
+        'mapping_sha256': source['mapping_sha256'],
+        'audit_sha256': source['audit_sha256'],
+        'vocabulary_fingerprint': source['vocabulary_fingerprint'],
+        'acceptance_fingerprint': source['acceptance_fingerprint'],
+    }, sort_keys=True, separators=(',', ':')).encode()).hexdigest()[:12]
+    assert model['version'] == f'2.0-{expected}'
 
     names = [sample['name'] for sample in model['samples']]
     assert names == sorted(names)
     assert len(set(names)) == len(names)
+    rgb_keys = {tuple(sample['rgb']) for sample in model['samples']}
+    assert len(rgb_keys) == len(model['samples'])
+    xkcd_count = 0
+    proxy_count = 0
     for sample in model['samples']:
         assert sample['family_id'] in FAMILIES
-        assert sample['tone_id'] in TONES
-        assert sample['hue_modifier_id'] is None or sample['hue_modifier_id'] in HUE_MODIFIERS
-        assert sample['hue_modifier_id'] != sample['family_id']
+        assert sample['source'] in {'xkcd', 'proxy'}
+        assert sample['group_id']
         assert all(isinstance(value, int) and 0 <= value <= 255 for value in sample['rgb'])
         assert sample['hex'] == '#{:02x}{:02x}{:02x}'.format(*sample['rgb'])
-        expected = color_space.srgb255_to_oklab(tuple(sample['rgb']))
-        np.testing.assert_allclose(sample['oklab'], expected, atol=1e-6)
+        expected_lab = color_space.srgb255_to_oklab(tuple(sample['rgb']))
+        np.testing.assert_allclose(sample['oklab'], expected_lab, atol=1e-6)
+        if sample['source'] == 'xkcd':
+            xkcd_count += 1
+            assert sample['has_modifier_labels'] is True
+            assert sample['tone_id'] in TONES
+            assert (sample['hue_modifier_id'] is None
+                    or sample['hue_modifier_id'] in HUE_MODIFIERS)
+        else:
+            proxy_count += 1
+            assert sample['has_modifier_labels'] is False
+            assert sample['tone_id'] is None
+            assert sample['hue_modifier_id'] is None
+    assert xkcd_count == model['split']['xkcd_train_samples']
+    assert proxy_count == model['split']['proxy_train_samples']
 
 
-def test_report_metrics_transition_and_small_families() -> None:
+def test_model_uses_only_proxy_train_labels() -> None:
+    model = _load_json(MODEL_PATH)
+    audit = _load_json(AUDIT_PATH)
+    split = audit['split']
+    assert split['train_labels']['status_counts']['high_consensus'] == 132
+    assert len(split['train_labels']['excluded_from_training']) == 118
+    proxy_ids = {sample['name'] for sample in model['samples']
+                 if sample['source'] == 'proxy'}
+    assert proxy_ids <= set(split['splits']['train']['sample_ids'])
+    assert proxy_ids.isdisjoint(split['splits']['dev']['sample_ids'])
+    assert proxy_ids.isdisjoint(split['splits']['test']['sample_ids'])
+    xkcd_test_rgb = {
+        tuple(sample['rgb'])
+        for batch in audit['batches'].values()
+        for sample in batch['samples']
+        if sample['sample_id'] in set(split['splits']['test']['sample_ids'])
+    }
+    proxy_rgb = {tuple(sample['rgb']) for sample in model['samples']
+                 if sample['source'] == 'proxy'}
+    assert proxy_rgb.isdisjoint(xkcd_test_rgb)
+
+
+def test_report_records_dev_selection_and_reserves_tests() -> None:
     report = _load_json(REPORT_PATH)
     model = _load_json(MODEL_PATH)
-    test_count = report['split']['test_samples']
-    assert report['data']['excluded'] == _load_json(MAPPING_PATH)['excluded']
-    assert len(report['data']['excluded']) == 11
-    assert report['data']['small_families'] == ['black']
-    assert set(report['data']['evaluated_families']) == FAMILIES - {'black'}
+    assert report['version'] == '2.0'
+    assert report['schema_version'] == 2
+    assert report['model']['version'] == model['version']
+    assert report['model']['structure'] == model['structure']
+    assert report['model']['k'] == model['k']
+    assert report['model']['status_thresholds'] == model['status_thresholds']
+    assert report['model']['low_chroma'] == model['low_chroma']
+    assert report['source'] == model['source']
 
-    for name in ('model', 'baseline'):
-        metrics = report['test'][name]
-        assert metrics['confusion_labels'] == list(model['families'])
-        matrix = metrics['confusion_matrix']
-        assert len(matrix) == 13 and all(len(row) == 13 for row in matrix)
-        assert sum(sum(row) for row in matrix) == test_count
-        support = [metrics['per_family'][family]['test_support']
-                   for family in metrics['confusion_labels']]
-        assert [sum(row) for row in matrix] == support
-        assert isinstance(metrics['micro_f1'], float)
-        assert isinstance(metrics['macro_f1'], float)
-        for family in report['data']['evaluated_families']:
-            entry = metrics['per_family'][family]
-            assert entry['evaluated'] is True
-            assert isinstance(entry['recall'], float)
-            assert isinstance(entry['precision'], float)
-            assert isinstance(entry['f1'], float)
-        for family in report['data']['small_families']:
-            entry = metrics['per_family'][family]
-            assert entry['evaluated'] is False
-            assert entry['recall'] == 'N/A'
-            assert entry['f1'] == 'N/A'
-            assert isinstance(entry['predicted_count'], int)
+    candidates = report['selection']['candidates']
+    assert len(candidates) == 6
+    assert {(item['structure'], item['k']) for item in candidates} == {
+        (structure, k) for structure in ('M0', 'M1') for k in (8, 16, 32)
+    }
+    for item in candidates:
+        assert set(item['config']) == {
+            'family_margin', 'family_top_weight', 'effective_samples_per_k',
+            'low_chroma_c_max', 'tone_margin',
+        }
+        metrics = item['dev']
+        assert metrics['samples'] == 80
+        assert metrics['labelled'] == 37
+        assert sum(metrics['status_counts'].values()) == 80
+        assert metrics['determinate_coverage'] + metrics['uncertain_coverage'] == 1.0
+        assert metrics['determinate_labelled'] <= metrics['labelled']
+        assert item['cv']['folds'] == 5
+        assert 0.0 <= item['cv']['family_macro_f1'] <= 1.0
+        assert 0.0 <= item['cv']['family_micro_f1'] <= 1.0
+        assert 0.0 <= item['cv']['family_top_macro_f1'] <= 1.0
+        assert 0.0 <= item['cv']['family_top_micro_f1'] <= 1.0
+    assert set(report['selection']['k_comparison']) == {'8', '16', '32'}
+    best_k = min(report['selection']['k_comparison'],
+                 key=lambda key: (-report['selection']['k_comparison'][key], int(key)))
+    assert str(model['k']) == best_k
+    selected = report['selection']['selected']
+    assert selected['structure'] == model['structure']
+    assert selected['k'] == model['k']
+    assert selected['config'] == {
+        key: model['status_thresholds'][key] if key != 'low_chroma_c_max'
+        else model['low_chroma']['chroma_max']
+        for key in selected['config']
+    }
 
-    transition = report['transition']
-    assert 0.0 <= transition['share'] <= 1.0
-    assert transition['hit_rate'] == 'N/A' or 0.0 <= transition['hit_rate'] <= 1.0
-    bootstrap = report['bootstrap']
-    assert bootstrap['iterations'] == 1000
-    assert bootstrap['seed'] == 0
-    assert isinstance(bootstrap['ci_lower'], float)
-    assert isinstance(bootstrap['ci_upper'], float)
-    assert bootstrap['ci_lower'] <= bootstrap['ci_upper']
-    assert bootstrap['conclusion'] == ('优于基线' if bootstrap['ci_lower'] > 0
-                                        else '未证明优于基线')
-    assert any('KNN_EPS = 1e-3' in note for note in report['notes'])
+    dev = report['dev']
+    assert dev['samples'] == 80
+    assert dev['labelled'] == 37
+    assert dev['status_counts'] == selected['metrics']['status_counts']
+    assert sum(dev['by_stratum'][name]['samples']
+               for name in dev['by_stratum']) == 80
+    assert sum(dev['by_stratum'][name]['labelled']
+               for name in dev['by_stratum']) == 37
+    assert dev['bootstrap']['iterations'] == 1000
+    assert dev['bootstrap']['seed'] == 0
+    assert dev['bootstrap']['unit'] == 'anchor_group'
+    assert dev['bootstrap']['groups'] > 0
+    assert report['acceptance']['scope'] == 'dev_proxy'
+    assert report['acceptance']['pass'] is True
+    assert report['xkcd_test']['evaluated'] is False
+    assert report['proxy_test']['evaluated'] is False
+    assert 'test' not in report
+    sanity = report['ux_sanity']
+    assert len(sanity['samples']) == 6
+    assert {sample['name'] for sample in sanity['samples']} == {
+        'red', 'green', 'blue', 'black', 'white', 'gray',
+    }
+    for sample in sanity['samples']:
+        assert sample['status'] in {'named', 'broad', 'uncertain'}
+        if sample['status'] != 'uncertain':
+            assert sample['uncertainty_reasons'] == []
+    assert not any('阶段' in note for note in report['notes'])
 
 
 def test_baseline_mapping_and_rules_are_frozen(baseline_rules: ModuleType) -> None:
@@ -248,5 +335,6 @@ def test_naming_files_are_not_palette_sources() -> None:
     root_jsons = {path.name for path in (ROOT / 'color_data').glob('*.json')}
     assert 'color_name_model.json' not in root_jsons
     for filename in ('xkcd_rgb.txt', 'name_mapping.json', 'baseline_mapping.json',
-                     'color_name_model.json', 'model_report.json'):
+                     'color_name_model.json', 'model_report.json',
+                     'boundary_audit.json', 'boundary_audit_report.json'):
         assert (NAMING_DIR / filename).is_file()

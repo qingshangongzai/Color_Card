@@ -1,211 +1,926 @@
 {
-  "baseline": {
-    "commit": "666a081",
-    "mapping_sha256": "a61a45c94246606d9814b0084eb2520aad22b5a373edbae6e1a68dd700f45776",
-    "pname_to_family": {
-      "blue": "blue",
-      "blue_gray": "gray",
-      "brown": "brown",
-      "cyan": "cyan",
-      "cyan_blue": "blue",
-      "cyan_green": "cyan",
-      "deep_red": "red",
-      "gray": "gray",
-      "green": "green",
-      "magenta": "magenta",
-      "maroon": "red",
-      "orange_red": "orange",
-      "pink": "pink",
-      "purple": "purple",
-      "purple_red": "magenta",
-      "red": "red",
-      "warm_gray": "gray",
-      "yellow": "yellow",
-      "yellow_green": "green"
+  "acceptance": {
+    "pass": true,
+    "scope": "dev_proxy",
+    "values": {
+      "achromatic_chromatic_count": 0,
+      "area_conservation_error": 0.0,
+      "note": "test 冻结后只评估一次；某分层的高共识支持数低于 min_support 时只报告置信区间，不宣称通过",
+      "proxy_test_determined_coverage_min": 0.65,
+      "proxy_test_determined_error_max": 0.15,
+      "proxy_test_uncertain_coverage_max": 0.35,
+      "repeat_call_identical": true
     }
   },
-  "bootstrap": {
-    "ci_lower": 0.168253,
-    "ci_upper": 0.37946,
-    "conclusion": "优于基线",
-    "delta_mean": 0.274379,
-    "iterations": 1000,
-    "seed": 0
-  },
-  "cv": {
-    "candidates": [
-      {
-        "k": 8,
-        "macro_f1": 0.738323,
-        "micro_f1": 0.816245,
-        "recall": {
-          "black": "N/A",
-          "blue": 0.888889,
-          "brown": 0.8,
-          "cyan": 0.684211,
-          "gray": 0.392857,
-          "green": 0.973545,
-          "magenta": 0.52381,
-          "orange": 0.583333,
-          "pink": 0.755102,
-          "purple": 0.813333,
-          "red": 0.843137,
-          "white": 0.833333,
-          "yellow": 0.793103
-        }
+  "dev": {
+    "bootstrap": {
+      "determinate_coverage": {
+        "count": 1000,
+        "lower": 0.648036,
+        "upper": 0.863014
       },
-      {
-        "k": 16,
-        "macro_f1": 0.731616,
-        "micro_f1": 0.808256,
-        "recall": {
-          "black": "N/A",
-          "blue": 0.898148,
-          "brown": 0.777778,
-          "cyan": 0.578947,
-          "gray": 0.285714,
-          "green": 0.978836,
-          "magenta": 0.52381,
-          "orange": 0.555556,
-          "pink": 0.77551,
-          "purple": 0.813333,
-          "red": 0.882353,
-          "white": 0.833333,
-          "yellow": 0.775862
-        }
+      "family_error": {
+        "count": 1000,
+        "lower": 0.0,
+        "upper": 0.0
       },
-      {
-        "k": 32,
-        "macro_f1": 0.691924,
-        "micro_f1": 0.789614,
-        "recall": {
-          "black": "N/A",
-          "blue": 0.898148,
-          "brown": 0.788889,
-          "cyan": 0.315789,
-          "gray": 0.214286,
-          "green": 0.989418,
-          "magenta": 0.47619,
-          "orange": 0.361111,
-          "pink": 0.77551,
-          "purple": 0.813333,
-          "red": 0.921569,
-          "white": 0.833333,
-          "yellow": 0.793103
-        }
-      }
-    ],
-    "folds": 5,
-    "seed": 0,
-    "selected_k": 8,
-    "selection_metric": "macro_f1（仅统计总数 >= 5 的色系）"
-  },
-  "data": {
-    "evaluated_families": [
-      "white",
-      "gray",
-      "red",
-      "orange",
-      "yellow",
-      "green",
-      "cyan",
-      "blue",
-      "purple",
-      "magenta",
-      "pink",
-      "brown"
-    ],
-    "excluded": {
-      "blue/green": "斜杠并列两种色名，无法确定单一主色系",
-      "blue/grey": "斜杠并列两种色名，无法确定单一主色系",
-      "blue/purple": "斜杠并列两种色名，无法确定单一主色系",
-      "green/blue": "斜杠并列两种色名，无法确定单一主色系",
-      "green/yellow": "斜杠并列两种色名，无法确定单一主色系",
-      "grey/blue": "斜杠并列两种色名，无法确定单一主色系",
-      "grey/green": "斜杠并列两种色名，无法确定单一主色系",
-      "pink/purple": "斜杠并列两种色名，无法确定单一主色系",
-      "purple/blue": "斜杠并列两种色名，无法确定单一主色系",
-      "purple/pink": "斜杠并列两种色名，无法确定单一主色系",
-      "yellow/green": "斜杠并列两种色名，无法确定单一主色系"
+      "groups": 73,
+      "iterations": 1000,
+      "seed": 0,
+      "uncertain_coverage": {
+        "count": 1000,
+        "lower": 0.136986,
+        "upper": 0.351964
+      },
+      "unit": "anchor_group"
     },
-    "family_support": {
-      "black": {
-        "test": 1,
-        "total": 3,
-        "train": 2
+    "by_stratum": {
+      "dark_red_brown": {
+        "determinate": 10,
+        "determinate_coverage": 0.909091,
+        "determinate_labelled": 7,
+        "family_correct": 7,
+        "family_error": 0.0,
+        "labelled": 7,
+        "samples": 11,
+        "status_counts": {
+          "broad": 3,
+          "named": 7,
+          "uncertain": 1
+        },
+        "uncertain_coverage": 0.090909
       },
-      "blue": {
-        "test": 27,
-        "total": 135,
-        "train": 108
+      "five_anchor_neighborhood": {
+        "determinate": 3,
+        "determinate_coverage": 0.375,
+        "determinate_labelled": 1,
+        "family_correct": 1,
+        "family_error": 0.0,
+        "labelled": 1,
+        "samples": 8,
+        "status_counts": {
+          "named": 3,
+          "uncertain": 5
+        },
+        "uncertain_coverage": 0.625
       },
-      "brown": {
-        "test": 22,
-        "total": 112,
-        "train": 90
+      "full_gamut": {
+        "determinate": 5,
+        "determinate_coverage": 0.714286,
+        "determinate_labelled": 3,
+        "family_correct": 3,
+        "family_error": 0.0,
+        "labelled": 4,
+        "samples": 7,
+        "status_counts": {
+          "named": 5,
+          "uncertain": 2
+        },
+        "uncertain_coverage": 0.285714
       },
-      "cyan": {
-        "test": 9,
-        "total": 47,
-        "train": 38
+      "low_chroma": {
+        "determinate": 10,
+        "determinate_coverage": 0.714286,
+        "determinate_labelled": 4,
+        "family_correct": 4,
+        "family_error": 0.0,
+        "labelled": 6,
+        "samples": 14,
+        "status_counts": {
+          "broad": 1,
+          "named": 9,
+          "uncertain": 4
+        },
+        "uncertain_coverage": 0.285714
       },
-      "gray": {
-        "test": 7,
-        "total": 35,
-        "train": 28
+      "near_white": {
+        "determinate": 12,
+        "determinate_coverage": 0.857143,
+        "determinate_labelled": 7,
+        "family_correct": 7,
+        "family_error": 0.0,
+        "labelled": 7,
+        "samples": 14,
+        "status_counts": {
+          "broad": 4,
+          "named": 8,
+          "uncertain": 2
+        },
+        "uncertain_coverage": 0.142857
       },
-      "green": {
-        "test": 47,
-        "total": 236,
-        "train": 189
+      "red_purple": {
+        "determinate": 9,
+        "determinate_coverage": 0.75,
+        "determinate_labelled": 5,
+        "family_correct": 5,
+        "family_error": 0.0,
+        "labelled": 7,
+        "samples": 12,
+        "status_counts": {
+          "broad": 2,
+          "named": 7,
+          "uncertain": 3
+        },
+        "uncertain_coverage": 0.25
       },
-      "magenta": {
-        "test": 5,
-        "total": 26,
-        "train": 21
-      },
-      "orange": {
-        "test": 9,
-        "total": 45,
-        "train": 36
-      },
-      "pink": {
-        "test": 12,
-        "total": 61,
-        "train": 49
-      },
-      "purple": {
-        "test": 19,
-        "total": 94,
-        "train": 75
-      },
-      "red": {
-        "test": 13,
-        "total": 64,
-        "train": 51
-      },
-      "white": {
-        "test": 2,
-        "total": 8,
-        "train": 6
-      },
-      "yellow": {
-        "test": 14,
-        "total": 72,
-        "train": 58
+      "very_dark": {
+        "determinate": 11,
+        "determinate_coverage": 0.785714,
+        "determinate_labelled": 4,
+        "family_correct": 4,
+        "family_error": 0.0,
+        "labelled": 5,
+        "samples": 14,
+        "status_counts": {
+          "broad": 7,
+          "named": 4,
+          "uncertain": 3
+        },
+        "uncertain_coverage": 0.214286
       }
     },
-    "small_families": [
-      "black"
-    ]
+    "determinate": 60,
+    "determinate_coverage": 0.75,
+    "determinate_labelled": 31,
+    "family_correct": 31,
+    "family_error": 0.0,
+    "labelled": 37,
+    "min_support": 5,
+    "samples": 80,
+    "status_counts": {
+      "broad": 17,
+      "named": 43,
+      "uncertain": 20
+    },
+    "uncertain_coverage": 0.25
+  },
+  "generated_at": "2026-12-03T16:17:51+08:00",
+  "model": {
+    "k": 8,
+    "low_chroma": {
+      "chroma_max": 0.03
+    },
+    "proxy_train_samples": 131,
+    "status_thresholds": {
+      "effective_samples_per_k": 0.35,
+      "family_margin": 0.05,
+      "family_top_weight": 0.5,
+      "modifier_margin": 0.05,
+      "tone_margin": 0.05
+    },
+    "structure": "M1",
+    "train_samples": 882,
+    "version": "2.0-69f4d33d6c99",
+    "xkcd_train_samples": 751
   },
   "notes": [
-    "KNN_EPS = 1e-3 用于避免零距离除零，并匹配 OKLab 距离量级（约 0.05~0.3）；1e-6 会使权重退化为最近邻。",
-    "宏平均 F1 只统计总数 >= 5 的色系；小样本色系仍参与训练，单列支持数、N/A 召回率与预测计数。",
-    "过渡名称占比按次高色系概率差 < 0.15 统计；过渡命中率指真值等于主色系或次色系。",
-    "xkcd 数据是英文众包屏幕色名，不等同于中文人眼感知真值；本报告只证明模型相对基线的改进。"
+    "代理标签只提供主色系，tone 与修饰只来自原 xkcd 训练样本；代理 dev 只用于主色系错误率、状态覆盖率与阈值选择。",
+    "dev 的分层支持数不足时只报告 bootstrap 区间与缺口，不宣称通过；区间按锚点组重采样 1000 次、seed 0、95%。",
+    "代理 test 与原 xkcd test 在本报告中未评估；两个结果块只预留结构。",
+    "xkcd 是英文众包屏幕色名，代理标签是单模型协议产物，两者都不构成中文真人感知标定。",
+    "完整名称准确率只在 xkcd 分组交叉验证中计算；代理样本没有 tone 与修饰真值。",
+    "低彩路由只改变低彩输入的候选证据判定与 uncertain 原因，不改变近邻窗口，也不复用审计采样窗口的数值。",
+    "k 由合并 train 的分组交叉验证 family-top 宏 F1 选定；该指标不读状态阈值，dev 只用于结构、阈值与状态覆盖率，不参与 k 选择。",
+    "ux_sanity 只列常见色的最终输出，用来看是否被误判为不确定；它不是准确率、不是真值，也不参与选型。"
   ],
+  "proxy_test": {
+    "evaluated": false,
+    "reason": "冻结测试集只在最终验收时评估一次",
+    "status": "reserved"
+  },
+  "schema_version": 2,
+  "selection": {
+    "candidates": [
+      {
+        "config": {
+          "effective_samples_per_k": 0.35,
+          "family_margin": 0.05,
+          "family_top_weight": 0.5,
+          "low_chroma_c_max": 0.03,
+          "tone_margin": 0.05
+        },
+        "cv": {
+          "evaluated_families": [
+            "black",
+            "white",
+            "gray",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "cyan",
+            "blue",
+            "purple",
+            "magenta",
+            "pink",
+            "brown"
+          ],
+          "family_error": 0.132005,
+          "family_macro_f1": 0.756352,
+          "family_micro_f1": 0.790249,
+          "family_top_macro_f1": 0.759582,
+          "family_top_micro_f1": 0.824263,
+          "folds": 5,
+          "labelled": 882,
+          "rows": 882,
+          "seed": 0,
+          "xkcd_complete_name_accuracy": 0.424767,
+          "xkcd_complete_name_correct": 319,
+          "xkcd_named": 627,
+          "xkcd_named_complete_accuracy": 0.508772,
+          "xkcd_named_coverage": 0.834887,
+          "xkcd_rows": 751
+        },
+        "dev": {
+          "determinate": 60,
+          "determinate_coverage": 0.75,
+          "determinate_labelled": 31,
+          "family_correct": 31,
+          "family_error": 0.0,
+          "labelled": 37,
+          "samples": 80,
+          "status_counts": {
+            "broad": 9,
+            "named": 51,
+            "uncertain": 20
+          },
+          "uncertain_coverage": 0.25
+        },
+        "k": 8,
+        "regressions": [],
+        "stratified_regressions": {
+          "by_stratum": {
+            "dark_red_brown": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "five_anchor_neighborhood": {
+              "baseline_error": 0.0,
+              "comparable": false,
+              "labelled": 1,
+              "new_error": 0.0
+            },
+            "full_gamut": {
+              "baseline_error": 0.25,
+              "comparable": false,
+              "labelled": 4,
+              "new_error": 0.0
+            },
+            "low_chroma": {
+              "baseline_error": 0.5,
+              "comparable": true,
+              "labelled": 6,
+              "new_error": 0.0
+            },
+            "near_white": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "red_purple": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "very_dark": {
+              "baseline_error": 1.0,
+              "comparable": true,
+              "labelled": 5,
+              "new_error": 0.0
+            }
+          },
+          "comparable_strata": [
+            "dark_red_brown",
+            "low_chroma",
+            "near_white",
+            "red_purple",
+            "very_dark"
+          ],
+          "regressions": []
+        },
+        "structure": "M0",
+        "thresholds_evaluated": 216
+      },
+      {
+        "config": {
+          "effective_samples_per_k": 0.35,
+          "family_margin": 0.05,
+          "family_top_weight": 0.4,
+          "low_chroma_c_max": 0.03,
+          "tone_margin": 0.05
+        },
+        "cv": {
+          "evaluated_families": [
+            "black",
+            "white",
+            "gray",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "cyan",
+            "blue",
+            "purple",
+            "magenta",
+            "pink",
+            "brown"
+          ],
+          "family_error": 0.147771,
+          "family_macro_f1": 0.726399,
+          "family_micro_f1": 0.758503,
+          "family_top_macro_f1": 0.752187,
+          "family_top_micro_f1": 0.81746,
+          "folds": 5,
+          "labelled": 882,
+          "rows": 882,
+          "seed": 0,
+          "xkcd_complete_name_accuracy": 0.40213,
+          "xkcd_complete_name_correct": 302,
+          "xkcd_named": 609,
+          "xkcd_named_complete_accuracy": 0.495895,
+          "xkcd_named_coverage": 0.810919,
+          "xkcd_rows": 751
+        },
+        "dev": {
+          "determinate": 64,
+          "determinate_coverage": 0.8,
+          "determinate_labelled": 31,
+          "family_correct": 31,
+          "family_error": 0.0,
+          "labelled": 37,
+          "samples": 80,
+          "status_counts": {
+            "broad": 1,
+            "named": 63,
+            "uncertain": 16
+          },
+          "uncertain_coverage": 0.2
+        },
+        "k": 16,
+        "regressions": [],
+        "stratified_regressions": {
+          "by_stratum": {
+            "dark_red_brown": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "five_anchor_neighborhood": {
+              "baseline_error": 0.0,
+              "comparable": false,
+              "labelled": 1,
+              "new_error": 0.0
+            },
+            "full_gamut": {
+              "baseline_error": 0.25,
+              "comparable": false,
+              "labelled": 4,
+              "new_error": 0.0
+            },
+            "low_chroma": {
+              "baseline_error": 0.5,
+              "comparable": true,
+              "labelled": 6,
+              "new_error": 0.0
+            },
+            "near_white": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "red_purple": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "very_dark": {
+              "baseline_error": 1.0,
+              "comparable": true,
+              "labelled": 5,
+              "new_error": 0.0
+            }
+          },
+          "comparable_strata": [
+            "dark_red_brown",
+            "low_chroma",
+            "near_white",
+            "red_purple",
+            "very_dark"
+          ],
+          "regressions": []
+        },
+        "structure": "M0",
+        "thresholds_evaluated": 216
+      },
+      {
+        "config": {
+          "effective_samples_per_k": 0.35,
+          "family_margin": 0.05,
+          "family_top_weight": 0.3,
+          "low_chroma_c_max": 0.03,
+          "tone_margin": 0.05
+        },
+        "cv": {
+          "evaluated_families": [
+            "black",
+            "white",
+            "gray",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "cyan",
+            "blue",
+            "purple",
+            "magenta",
+            "pink",
+            "brown"
+          ],
+          "family_error": 0.165101,
+          "family_macro_f1": 0.674754,
+          "family_micro_f1": 0.705215,
+          "family_top_macro_f1": 0.714657,
+          "family_top_micro_f1": 0.797052,
+          "folds": 5,
+          "labelled": 882,
+          "rows": 882,
+          "seed": 0,
+          "xkcd_complete_name_accuracy": 0.348868,
+          "xkcd_complete_name_correct": 262,
+          "xkcd_named": 566,
+          "xkcd_named_complete_accuracy": 0.462898,
+          "xkcd_named_coverage": 0.753662,
+          "xkcd_rows": 751
+        },
+        "dev": {
+          "determinate": 67,
+          "determinate_coverage": 0.8375,
+          "determinate_labelled": 33,
+          "family_correct": 33,
+          "family_error": 0.0,
+          "labelled": 37,
+          "samples": 80,
+          "status_counts": {
+            "broad": 11,
+            "named": 56,
+            "uncertain": 13
+          },
+          "uncertain_coverage": 0.1625
+        },
+        "k": 32,
+        "regressions": [],
+        "stratified_regressions": {
+          "by_stratum": {
+            "dark_red_brown": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "five_anchor_neighborhood": {
+              "baseline_error": 0.0,
+              "comparable": false,
+              "labelled": 1,
+              "new_error": null
+            },
+            "full_gamut": {
+              "baseline_error": 0.25,
+              "comparable": false,
+              "labelled": 4,
+              "new_error": 0.0
+            },
+            "low_chroma": {
+              "baseline_error": 0.5,
+              "comparable": true,
+              "labelled": 6,
+              "new_error": 0.0
+            },
+            "near_white": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "red_purple": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "very_dark": {
+              "baseline_error": 1.0,
+              "comparable": true,
+              "labelled": 5,
+              "new_error": 0.0
+            }
+          },
+          "comparable_strata": [
+            "dark_red_brown",
+            "low_chroma",
+            "near_white",
+            "red_purple",
+            "very_dark"
+          ],
+          "regressions": []
+        },
+        "structure": "M0",
+        "thresholds_evaluated": 216
+      },
+      {
+        "config": {
+          "effective_samples_per_k": 0.35,
+          "family_margin": 0.05,
+          "family_top_weight": 0.5,
+          "low_chroma_c_max": 0.03,
+          "tone_margin": 0.05
+        },
+        "cv": {
+          "evaluated_families": [
+            "black",
+            "white",
+            "gray",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "cyan",
+            "blue",
+            "purple",
+            "magenta",
+            "pink",
+            "brown"
+          ],
+          "family_error": 0.132005,
+          "family_macro_f1": 0.756352,
+          "family_micro_f1": 0.790249,
+          "family_top_macro_f1": 0.759582,
+          "family_top_micro_f1": 0.824263,
+          "folds": 5,
+          "labelled": 882,
+          "rows": 882,
+          "seed": 0,
+          "xkcd_complete_name_accuracy": 0.426099,
+          "xkcd_complete_name_correct": 320,
+          "xkcd_named": 648,
+          "xkcd_named_complete_accuracy": 0.493827,
+          "xkcd_named_coverage": 0.86285,
+          "xkcd_rows": 751
+        },
+        "dev": {
+          "determinate": 60,
+          "determinate_coverage": 0.75,
+          "determinate_labelled": 31,
+          "family_correct": 31,
+          "family_error": 0.0,
+          "labelled": 37,
+          "samples": 80,
+          "status_counts": {
+            "broad": 17,
+            "named": 43,
+            "uncertain": 20
+          },
+          "uncertain_coverage": 0.25
+        },
+        "k": 8,
+        "regressions": [],
+        "stratified_regressions": {
+          "by_stratum": {
+            "dark_red_brown": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "five_anchor_neighborhood": {
+              "baseline_error": 0.0,
+              "comparable": false,
+              "labelled": 1,
+              "new_error": 0.0
+            },
+            "full_gamut": {
+              "baseline_error": 0.25,
+              "comparable": false,
+              "labelled": 4,
+              "new_error": 0.0
+            },
+            "low_chroma": {
+              "baseline_error": 0.5,
+              "comparable": true,
+              "labelled": 6,
+              "new_error": 0.0
+            },
+            "near_white": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "red_purple": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "very_dark": {
+              "baseline_error": 1.0,
+              "comparable": true,
+              "labelled": 5,
+              "new_error": 0.0
+            }
+          },
+          "comparable_strata": [
+            "dark_red_brown",
+            "low_chroma",
+            "near_white",
+            "red_purple",
+            "very_dark"
+          ],
+          "regressions": []
+        },
+        "structure": "M1",
+        "thresholds_evaluated": 216
+      },
+      {
+        "config": {
+          "effective_samples_per_k": 0.35,
+          "family_margin": 0.05,
+          "family_top_weight": 0.4,
+          "low_chroma_c_max": 0.03,
+          "tone_margin": 0.05
+        },
+        "cv": {
+          "evaluated_families": [
+            "black",
+            "white",
+            "gray",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "cyan",
+            "blue",
+            "purple",
+            "magenta",
+            "pink",
+            "brown"
+          ],
+          "family_error": 0.147771,
+          "family_macro_f1": 0.726399,
+          "family_micro_f1": 0.758503,
+          "family_top_macro_f1": 0.752187,
+          "family_top_micro_f1": 0.81746,
+          "folds": 5,
+          "labelled": 882,
+          "rows": 882,
+          "seed": 0,
+          "xkcd_complete_name_accuracy": 0.396804,
+          "xkcd_complete_name_correct": 298,
+          "xkcd_named": 620,
+          "xkcd_named_complete_accuracy": 0.480645,
+          "xkcd_named_coverage": 0.825566,
+          "xkcd_rows": 751
+        },
+        "dev": {
+          "determinate": 64,
+          "determinate_coverage": 0.8,
+          "determinate_labelled": 31,
+          "family_correct": 31,
+          "family_error": 0.0,
+          "labelled": 37,
+          "samples": 80,
+          "status_counts": {
+            "broad": 17,
+            "named": 47,
+            "uncertain": 16
+          },
+          "uncertain_coverage": 0.2
+        },
+        "k": 16,
+        "regressions": [],
+        "stratified_regressions": {
+          "by_stratum": {
+            "dark_red_brown": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "five_anchor_neighborhood": {
+              "baseline_error": 0.0,
+              "comparable": false,
+              "labelled": 1,
+              "new_error": 0.0
+            },
+            "full_gamut": {
+              "baseline_error": 0.25,
+              "comparable": false,
+              "labelled": 4,
+              "new_error": 0.0
+            },
+            "low_chroma": {
+              "baseline_error": 0.5,
+              "comparable": true,
+              "labelled": 6,
+              "new_error": 0.0
+            },
+            "near_white": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "red_purple": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "very_dark": {
+              "baseline_error": 1.0,
+              "comparable": true,
+              "labelled": 5,
+              "new_error": 0.0
+            }
+          },
+          "comparable_strata": [
+            "dark_red_brown",
+            "low_chroma",
+            "near_white",
+            "red_purple",
+            "very_dark"
+          ],
+          "regressions": []
+        },
+        "structure": "M1",
+        "thresholds_evaluated": 216
+      },
+      {
+        "config": {
+          "effective_samples_per_k": 0.35,
+          "family_margin": 0.05,
+          "family_top_weight": 0.3,
+          "low_chroma_c_max": 0.03,
+          "tone_margin": 0.05
+        },
+        "cv": {
+          "evaluated_families": [
+            "black",
+            "white",
+            "gray",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "cyan",
+            "blue",
+            "purple",
+            "magenta",
+            "pink",
+            "brown"
+          ],
+          "family_error": 0.165101,
+          "family_macro_f1": 0.674754,
+          "family_micro_f1": 0.705215,
+          "family_top_macro_f1": 0.714657,
+          "family_top_micro_f1": 0.797052,
+          "folds": 5,
+          "labelled": 882,
+          "rows": 882,
+          "seed": 0,
+          "xkcd_complete_name_accuracy": 0.352863,
+          "xkcd_complete_name_correct": 265,
+          "xkcd_named": 575,
+          "xkcd_named_complete_accuracy": 0.46087,
+          "xkcd_named_coverage": 0.765646,
+          "xkcd_rows": 751
+        },
+        "dev": {
+          "determinate": 67,
+          "determinate_coverage": 0.8375,
+          "determinate_labelled": 33,
+          "family_correct": 33,
+          "family_error": 0.0,
+          "labelled": 37,
+          "samples": 80,
+          "status_counts": {
+            "broad": 10,
+            "named": 57,
+            "uncertain": 13
+          },
+          "uncertain_coverage": 0.1625
+        },
+        "k": 32,
+        "regressions": [],
+        "stratified_regressions": {
+          "by_stratum": {
+            "dark_red_brown": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "five_anchor_neighborhood": {
+              "baseline_error": 0.0,
+              "comparable": false,
+              "labelled": 1,
+              "new_error": null
+            },
+            "full_gamut": {
+              "baseline_error": 0.25,
+              "comparable": false,
+              "labelled": 4,
+              "new_error": 0.0
+            },
+            "low_chroma": {
+              "baseline_error": 0.5,
+              "comparable": true,
+              "labelled": 6,
+              "new_error": 0.0
+            },
+            "near_white": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "red_purple": {
+              "baseline_error": 0.0,
+              "comparable": true,
+              "labelled": 7,
+              "new_error": 0.0
+            },
+            "very_dark": {
+              "baseline_error": 1.0,
+              "comparable": true,
+              "labelled": 5,
+              "new_error": 0.0
+            }
+          },
+          "comparable_strata": [
+            "dark_red_brown",
+            "low_chroma",
+            "near_white",
+            "red_purple",
+            "very_dark"
+          ],
+          "regressions": []
+        },
+        "structure": "M1",
+        "thresholds_evaluated": 216
+      }
+    ],
+    "k_comparison": {
+      "16": 0.752187,
+      "32": 0.714657,
+      "8": 0.759582
+    },
+    "order": [
+      "k 由分组 CV 的 family-top 宏 F1 选定（不看状态阈值）",
+      "关键分层不退化",
+      "dev 主色系错误率",
+      "dev 确定输出覆盖率",
+      "M1 优先"
+    ],
+    "selected": {
+      "config": {
+        "effective_samples_per_k": 0.35,
+        "family_margin": 0.05,
+        "family_top_weight": 0.5,
+        "low_chroma_c_max": 0.03,
+        "tone_margin": 0.05
+      },
+      "k": 8,
+      "metrics": {
+        "determinate": 60,
+        "determinate_coverage": 0.75,
+        "determinate_labelled": 31,
+        "family_correct": 31,
+        "family_error": 0.0,
+        "labelled": 37,
+        "samples": 80,
+        "status_counts": {
+          "broad": 17,
+          "named": 43,
+          "uncertain": 20
+        },
+        "uncertain_coverage": 0.25
+      },
+      "structure": "M1"
+    },
+    "thresholds_evaluated": 1296
+  },
   "source": {
+    "acceptance_fingerprint": "1c3abb548e9af1f140f7c4f9512bcebc32bf7f8a7b10a4ff578b5c56f1040832",
+    "audit_path": "color_data/naming/boundary_audit.json",
+    "audit_sha256": "f736e553bcc893cff944eb744ed9b2dc39dbe17735c037f6b40709084bb030f6",
+    "audit_version": "2.0",
     "data_rows": 949,
     "data_sha256": "450cca88fa6fa9a1e79c969969e05e6900b41a94f0a3a5f134e3d0b79077f890",
     "excluded_rows": 11,
@@ -213,665 +928,171 @@
     "license": "CC0 1.0",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "mapping_sha256": "cd5c1a29d74d9f764c34eba6db19c257968ad70899492ef60c7e65bfdd8f4f67",
-    "url": "https://xkcd.com/color/rgb.txt"
-  },
-  "split": {
-    "method": "按 family_id 分层，固定随机种子 0，80% 训练 / 20% 最终测试",
-    "seed": 0,
-    "test_ratio": 0.2,
-    "test_samples": 187,
-    "train_samples": 751
-  },
-  "test": {
-    "baseline": {
-      "confusion_labels": [
-        "black",
-        "white",
-        "gray",
-        "red",
-        "orange",
-        "yellow",
-        "green",
-        "cyan",
-        "blue",
-        "purple",
-        "magenta",
-        "pink",
-        "brown"
+    "proxy": {
+      "dev_duplicates": [],
+      "dev_samples": 80,
+      "duplicate_inherited_test": [],
+      "duplicate_inherited_train": [
+        "s7c01691d"
       ],
-      "confusion_matrix": [
-        [
-          0,
-          0,
-          1,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          2,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          3,
-          0,
-          0,
-          0,
-          2,
-          0,
-          2,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          9,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          3,
-          0,
-          1
-        ],
-        [
-          0,
-          0,
-          0,
-          1,
-          7,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          1,
-          13,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          9,
-          26,
-          9,
-          0,
-          0,
-          0,
-          0,
-          3
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          9,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          7,
-          19,
-          1,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          2,
-          6,
-          10,
-          1,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          5,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          1,
-          5,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          4,
-          2,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          9,
-          3,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          10
-        ]
-      ],
-      "macro_f1": 0.494777,
-      "micro_f1": 0.582888,
-      "per_family": {
-        "black": {
-          "evaluated": false,
-          "f1": "N/A",
-          "precision": null,
-          "predicted_count": 0,
-          "recall": "N/A",
-          "test_support": 1
-        },
-        "blue": {
-          "evaluated": true,
-          "f1": 0.76,
-          "precision": 0.826087,
-          "predicted_count": 23,
-          "recall": 0.703704,
-          "test_support": 27
-        },
-        "brown": {
-          "evaluated": true,
-          "f1": 0.540541,
-          "precision": 0.666667,
-          "predicted_count": 15,
-          "recall": 0.454545,
-          "test_support": 22
-        },
-        "cyan": {
-          "evaluated": true,
-          "f1": 0.529412,
-          "precision": 0.36,
-          "predicted_count": 25,
-          "recall": 1.0,
-          "test_support": 9
-        },
-        "gray": {
-          "evaluated": true,
-          "f1": 0.5,
-          "precision": 0.6,
-          "predicted_count": 5,
-          "recall": 0.428571,
-          "test_support": 7
-        },
-        "green": {
-          "evaluated": true,
-          "f1": 0.693333,
-          "precision": 0.928571,
-          "predicted_count": 28,
-          "recall": 0.553191,
-          "test_support": 47
-        },
-        "magenta": {
-          "evaluated": true,
-          "f1": 0.37037,
-          "precision": 0.227273,
-          "predicted_count": 22,
-          "recall": 1.0,
-          "test_support": 5
-        },
-        "orange": {
-          "evaluated": true,
-          "f1": 0.538462,
-          "precision": 0.411765,
-          "predicted_count": 17,
-          "recall": 0.777778,
-          "test_support": 9
-        },
-        "pink": {
-          "evaluated": true,
-          "f1": 0.266667,
-          "precision": 0.666667,
-          "predicted_count": 3,
-          "recall": 0.166667,
-          "test_support": 12
-        },
-        "purple": {
-          "evaluated": true,
-          "f1": 0.461538,
-          "precision": 0.857143,
-          "predicted_count": 7,
-          "recall": 0.315789,
-          "test_support": 19
-        },
-        "red": {
-          "evaluated": true,
-          "f1": 0.642857,
-          "precision": 0.6,
-          "predicted_count": 15,
-          "recall": 0.692308,
-          "test_support": 13
-        },
-        "white": {
-          "evaluated": true,
-          "f1": 0.0,
-          "precision": 0.0,
-          "predicted_count": 0,
-          "recall": 0.0,
-          "test_support": 2
-        },
-        "yellow": {
-          "evaluated": true,
-          "f1": 0.634146,
-          "precision": 0.481481,
-          "predicted_count": 27,
-          "recall": 0.928571,
-          "test_support": 14
-        }
+      "excluded_from_training": 118,
+      "proxy_train_samples": 131,
+      "source_conflicts": [],
+      "test_evaluated": false,
+      "test_samples": 70,
+      "train_labels": 132
+    },
+    "url": "https://xkcd.com/color/rgb.txt",
+    "vocabulary_fingerprint": "eb5a2ca1c019f49d96491751dfa64fa63016ca342263b11a723581478917783e",
+    "vocabulary_version": "2.0"
+  },
+  "stratified_regressions": {
+    "by_stratum": {
+      "dark_red_brown": {
+        "baseline_error": 0.0,
+        "comparable": true,
+        "labelled": 7,
+        "new_error": 0.0
+      },
+      "five_anchor_neighborhood": {
+        "baseline_error": 0.0,
+        "comparable": false,
+        "labelled": 1,
+        "new_error": 0.0
+      },
+      "full_gamut": {
+        "baseline_error": 0.25,
+        "comparable": false,
+        "labelled": 4,
+        "new_error": 0.0
+      },
+      "low_chroma": {
+        "baseline_error": 0.5,
+        "comparable": true,
+        "labelled": 6,
+        "new_error": 0.0
+      },
+      "near_white": {
+        "baseline_error": 0.0,
+        "comparable": true,
+        "labelled": 7,
+        "new_error": 0.0
+      },
+      "red_purple": {
+        "baseline_error": 0.0,
+        "comparable": true,
+        "labelled": 7,
+        "new_error": 0.0
+      },
+      "very_dark": {
+        "baseline_error": 1.0,
+        "comparable": true,
+        "labelled": 5,
+        "new_error": 0.0
       }
     },
-    "model": {
-      "confusion_labels": [
-        "black",
-        "white",
-        "gray",
-        "red",
-        "orange",
-        "yellow",
-        "green",
-        "cyan",
-        "blue",
-        "purple",
-        "magenta",
-        "pink",
-        "brown"
-      ],
-      "confusion_matrix": [
-        [
+    "comparable_strata": [
+      "dark_red_brown",
+      "low_chroma",
+      "near_white",
+      "red_purple",
+      "very_dark"
+    ],
+    "regressions": []
+  },
+  "ux_sanity": {
+    "definition": "纯红／绿／蓝、黑／白／中灰的最终模型输出；用来看常见色是否被误判为不确定，不构成准确率、真值或选型依据。",
+    "samples": [
+      {
+        "family_id": "red",
+        "hex": "#ff0000",
+        "hue_modifier_id": null,
+        "name": "red",
+        "rgb": [
+          255,
+          0,
+          0
+        ],
+        "status": "named",
+        "tone_id": "vivid",
+        "uncertainty_reasons": []
+      },
+      {
+        "family_id": "green",
+        "hex": "#00ff00",
+        "hue_modifier_id": null,
+        "name": "green",
+        "rgb": [
+          0,
+          255,
+          0
+        ],
+        "status": "named",
+        "tone_id": "vivid",
+        "uncertainty_reasons": []
+      },
+      {
+        "family_id": "blue",
+        "hex": "#0000ff",
+        "hue_modifier_id": null,
+        "name": "blue",
+        "rgb": [
           0,
           0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
+          255
+        ],
+        "status": "named",
+        "tone_id": "vivid",
+        "uncertainty_reasons": []
+      },
+      {
+        "family_id": "black",
+        "hex": "#000000",
+        "hue_modifier_id": null,
+        "name": "black",
+        "rgb": [
           0,
           0,
           0
         ],
-        [
-          0,
-          1,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1
+        "status": "named",
+        "tone_id": "none",
+        "uncertainty_reasons": []
+      },
+      {
+        "family_id": "white",
+        "hex": "#ffffff",
+        "hue_modifier_id": null,
+        "name": "white",
+        "rgb": [
+          255,
+          255,
+          255
         ],
-        [
-          0,
-          0,
-          5,
-          0,
-          0,
-          0,
-          2,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
+        "status": "named",
+        "tone_id": "none",
+        "uncertainty_reasons": []
+      },
+      {
+        "family_id": "gray",
+        "hex": "#808080",
+        "hue_modifier_id": null,
+        "name": "gray",
+        "rgb": [
+          128,
+          128,
+          128
         ],
-        [
-          0,
-          0,
-          0,
-          11,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          2,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          2,
-          6,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          13,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          46,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          8,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          1,
-          0,
-          0,
-          0,
-          2,
-          2,
-          21,
-          1,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          1,
-          0,
-          0,
-          0,
-          0,
-          3,
-          13,
-          1,
-          1,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          1,
-          0,
-          0,
-          0,
-          0,
-          0,
-          1,
-          3,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          2,
-          0,
-          0,
-          0,
-          0,
-          1,
-          0,
-          0,
-          9,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          2,
-          0,
-          0,
-          1,
-          0,
-          0,
-          0,
-          0,
-          0,
-          19
-        ]
-      ],
-      "macro_f1": 0.783983,
-      "micro_f1": 0.828877,
-      "per_family": {
-        "black": {
-          "evaluated": false,
-          "f1": "N/A",
-          "precision": null,
-          "predicted_count": 0,
-          "recall": "N/A",
-          "test_support": 1
-        },
-        "blue": {
-          "evaluated": true,
-          "f1": 0.792453,
-          "precision": 0.807692,
-          "predicted_count": 26,
-          "recall": 0.777778,
-          "test_support": 27
-        },
-        "brown": {
-          "evaluated": true,
-          "f1": 0.863636,
-          "precision": 0.863636,
-          "predicted_count": 22,
-          "recall": 0.863636,
-          "test_support": 22
-        },
-        "cyan": {
-          "evaluated": true,
-          "f1": 0.842105,
-          "precision": 0.8,
-          "predicted_count": 10,
-          "recall": 0.888889,
-          "test_support": 9
-        },
-        "gray": {
-          "evaluated": true,
-          "f1": 0.769231,
-          "precision": 0.833333,
-          "predicted_count": 6,
-          "recall": 0.714286,
-          "test_support": 7
-        },
-        "green": {
-          "evaluated": true,
-          "f1": 0.929293,
-          "precision": 0.884615,
-          "predicted_count": 52,
-          "recall": 0.978723,
-          "test_support": 47
-        },
-        "magenta": {
-          "evaluated": true,
-          "f1": 0.545455,
-          "precision": 0.5,
-          "predicted_count": 6,
-          "recall": 0.6,
-          "test_support": 5
-        },
-        "orange": {
-          "evaluated": true,
-          "f1": 0.8,
-          "precision": 1.0,
-          "predicted_count": 6,
-          "recall": 0.666667,
-          "test_support": 9
-        },
-        "pink": {
-          "evaluated": true,
-          "f1": 0.818182,
-          "precision": 0.9,
-          "predicted_count": 10,
-          "recall": 0.75,
-          "test_support": 12
-        },
-        "purple": {
-          "evaluated": true,
-          "f1": 0.764706,
-          "precision": 0.866667,
-          "predicted_count": 15,
-          "recall": 0.684211,
-          "test_support": 19
-        },
-        "red": {
-          "evaluated": true,
-          "f1": 0.6875,
-          "precision": 0.578947,
-          "predicted_count": 19,
-          "recall": 0.846154,
-          "test_support": 13
-        },
-        "white": {
-          "evaluated": true,
-          "f1": 0.666667,
-          "precision": 1.0,
-          "predicted_count": 1,
-          "recall": 0.5,
-          "test_support": 2
-        },
-        "yellow": {
-          "evaluated": true,
-          "f1": 0.928571,
-          "precision": 0.928571,
-          "predicted_count": 14,
-          "recall": 0.928571,
-          "test_support": 14
-        }
+        "status": "named",
+        "tone_id": "none",
+        "uncertainty_reasons": []
       }
-    }
+    ]
   },
-  "transition": {
-    "count": 20,
-    "hit_rate": 0.8,
-    "share": 0.106952
-  },
-  "version": "1.0"
+  "version": "2.0",
+  "xkcd_test": {
+    "evaluated": false,
+    "reason": "冻结测试集只在最终验收时评估一次",
+    "status": "reserved"
+  }
 }
