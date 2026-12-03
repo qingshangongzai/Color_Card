@@ -22,7 +22,7 @@ from datetime import datetime
 from itertools import product
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -35,9 +35,10 @@ MODEL_PATH = NAMING_DIR / 'color_name_model.json'
 OUTPUT_ROOT = ROOT / 'output' / 'color_name_audit'
 COLOR_SPACE_PATH = ROOT / 'core' / 'color_space.py'
 
-AUDIT_VERSION = '1.0'
+AUDIT_VERSION = '2.0'
 PROTOCOL_VERSION = '1.0'
 PROMPT_VERSION = '1.0'
+PROMPT_VERSION_CLOSED = '2.0'
 DEFAULT_SEED = 0
 ROUNDS_PER_TRACK = 3
 TRACKS = ('visual', 'numeric')
@@ -45,9 +46,92 @@ SAMPLE_ID_LENGTH = 8
 GAMUT_EPSILON = 1e-6
 MAX_ATTEMPTS_PER_SAMPLE = 200
 
+# 代理标注只有主色系标签；明暗与修饰本轮只做分析，不进入训练真值
+CONSENSUS_STATUSES = ('high_consensus', 'disputed', 'insufficient')
+SPLITS = ('train', 'dev', 'test')
+SPLIT_RATIOS = {'train': 0.6, 'dev': 0.2, 'test': 0.2}
+TOP_RAW_NAMES = 15
+
+# 用于从原始自由回答提议词表的同义映射：只保留基本色系词的等价说法
+BASE_SYNONYMS = {
+    '黑': 'black',
+    '白': 'white',
+    '灰': 'gray',
+    '红': 'red', '赤': 'red',
+    '橙': 'orange', '橘': 'orange',
+    '黄': 'yellow',
+    '绿': 'green',
+    '青': 'cyan',
+    '蓝': 'blue',
+    '紫': 'purple',
+    '品红': 'magenta', '洋红': 'magenta',
+    '粉': 'pink', '粉红': 'pink',
+    '棕': 'brown', '褐': 'brown',
+}
+
+# 基本色名：13 个基本色系词及其等价短名；只有这些形式能提供训练标签
+BASIC_COLOR_WORDS = frozenset(BASE_SYNONYMS)
+
+# 习惯色名（非基本色名，语义虽单一但不作为训练标签）
+HABITUAL_SYNONYMS = {
+    '酒红': '非基本色名（酒），语义属 red 但不提供训练标签',
+    '藏青': '非基本色名（藏），语义属 blue 但不提供训练标签',
+    '墨绿': '非基本色名（墨），语义属 green 但不提供训练标签',
+    '土黄': '非基本色名（土），语义属 yellow 但不提供训练标签',
+    '米白': '非基本色名（米），语义属 white 但不提供训练标签',
+    '青蓝': '非基本色名（青＋蓝复合），语义属 cyan 但不提供训练标签',
+    '咖啡色': '非基本色名（物体指称），语义属 brown 但不提供训练标签',
+    '咖啡': '非基本色名（物体指称），语义属 brown 但不提供训练标签',
+    '卡其': '非基本色名（外来习惯名），跨 yellow／brown，不提供训练标签',
+}
+
+# 这些词本身落在两个基本色系之间，或中心语与观感相反，记 disputed
+DISPUTED_SYNONYMS = {
+    '玫红': 'red 与 magenta 边界', '玫瑰红': 'red 与 magenta 边界',
+    '紫红': 'purple 与 magenta／red 边界',
+    '蓝绿': 'cyan 与 green 边界', '青绿': 'cyan 与 green 边界',
+    '黄绿': 'yellow 与 green 边界', '橄榄绿': 'yellow 与 green 边界',
+    '橙红': 'orange 与 red 边界', '棕黄': 'brown 与 yellow 边界',
+    '米黄': 'white 与 yellow 边界',
+    '米色': 'white 与 yellow／brown 边界',
+    '橄榄': 'green 与 yellow 边界',
+    '粉白': 'white 与 pink 边界', '粉紫': 'pink 与 purple 边界',
+    '蓝紫': 'blue 与 purple 边界',
+}
+
+EXCLUDED_SYNONYMS = {
+    '彩色': '非具体色名', '不确定': '不确定表达', '无法判断': '不确定表达',
+    '无色': '非具体色名', '透明': '非具体色名',
+    '其他': '明确表示无法归入基本色系',
+}
+
+# 明暗或纯度修饰词：只在剥离后仍能落到基本色系时才剥离
+TONE_WORDS = ('浅', '淡', '深', '暗', '亮', '明', '艳', '浓', '纯', '灰', '柔', '鲜')
+MAX_TONE_STRIP_DEPTH = 2
+
+# 词表口径：只有基本色名及其明暗组合能产出训练标签；习惯色名不是客观色名，不进词表
+VOCABULARY_RULES = (
+    ('词表 entries 只收基本色名：13 个基本色系词（黑、白、灰、红、橙、黄、绿、青、蓝、紫、'
+     '品红、粉红、棕）及其等价短名（粉、褐、赤、橘、洋红），可带 1～2 层明暗修饰。'
+     '冻结时由代码逐词校验，习惯色名无法混入。'),
+    ('「灰」按纯度修饰处理而非第二个色相：灰紫归紫、灰蓝归蓝、灰棕归棕；'
+     '「蓝紫」「紫红」「青绿」这类由两个色相并列构成的复合词没有中心语，记 disputed。'),
+    ('习惯色名与物体指称词（卡其、玫瑰红、米白、酒红、橄榄绿、咖啡色、藏青、墨绿）不是'
+     '色度学意义上的客观色名，一律不提供训练标签：语义能落到单系的记 excluded，'
+     '跨系的记 disputed。'),
+    ('disputed 只收词义本身跨两个基本色系、或中心语与观测色云相反的词；原始回答仍保留在'
+     '标签分布里，供分歧分析。'),
+    ('是否提供标签与颜色是否接近无关：excluded 与 disputed 都不因提高高共识率而放宽，'
+     '也不为了凑支持数把习惯色名临时收进 entries。'),
+    ('标注端闭集与词表 entries 同源：闭集提示词只用 13 个基本色名加「其他」，'
+     '避免产出词表无法映射的词。'),
+)
+
 PATCH_SIZE = 128
 PATCH_GAP = 32
 PATCH_COLUMNS = 6
+TILE_ROWS = 4
+TILE_LABEL_PAD = 4
 LABEL_HEIGHT = 28
 SHEET_MARGIN = 32
 SHEET_BACKGROUND = (128, 128, 128)
@@ -93,9 +177,6 @@ STRATUM_QUOTAS = {
     'full_gamut': 10,
 }
 
-# 总数由分层配额派生，扩量时只改配额表与锚点配额
-TARGET_COUNT = sum(STRATUM_QUOTAS.values())
-
 # 采样窗口只用于提高边界覆盖率，不是感知命名阈值；h 单位为度，闭区间
 WINDOWS: dict[str, dict[str, Any]] = {
     'very_dark': {'L': [0.0, 0.25], 'C': [0.0, 0.18], 'h': [[0.0, 360.0]]},
@@ -131,6 +212,40 @@ NUMERIC_PROMPT = (
     '5. 每行独立判断，不要跨行参考。\n'
     '输出：JSONL，每行一个 JSON 对象，字段 sample_id、raw_name、tone_hint、uncertain。\n'
 )
+
+# 词表冻结后扩量用的中文基本色系词，与模型 families 一一对应
+CLOSED_FAMILY_WORDS = {
+    'black': '黑', 'white': '白', 'gray': '灰', 'red': '红', 'orange': '橙',
+    'yellow': '黄', 'green': '绿', 'cyan': '青', 'blue': '蓝', 'purple': '紫',
+    'magenta': '品红', 'pink': '粉红', 'brown': '棕',
+}
+
+
+def _closed_prompts() -> dict[str, str]:
+    """固定词表提示词；只在试点词表冻结后使用，仍保留「其他」与「不确定」出口"""
+    words = '、'.join(CLOSED_FAMILY_WORDS.values())
+    common = (
+        f'1. 只从这些名称里选一个：{words}。\n'
+        '2. 只依据给出的信息判断，不要参考任何色名表、模型输出或他人答案。\n'
+        '3. 可以补充明暗描述（如浅、深、暗、亮、淡）；没有把握就留空。\n'
+        '4. 上面名称都不贴合时把 raw_name 填「其他」，并在 tone_hint 里写出你原本想用的名称。\n'
+        '5. 无法确定时把 uncertain 设为 true，raw_name 可以为空。\n'
+        '6. 每个颜色单独判断，不要合并或跨行参考。\n'
+        '输出：JSONL，每行一个 JSON 对象，字段 sample_id、raw_name、tone_hint、uncertain。\n'
+    )
+    return {
+        'visual': ('任务：为联系表中每个色块给出一个基本颜色名称。\n规则：\n'
+                   + common + 'sample_id 必须与色块下方编号完全一致。\n'),
+        'numeric': ('任务：下面每行是一个颜色的数值描述（sample_id、RGB、HEX、OKLCH），'
+                    '为每行给出一个基本颜色名称。\n规则：\n' + common),
+    }
+
+
+def _prompt_texts(prompt_version: str) -> dict[str, str]:
+    if prompt_version == PROMPT_VERSION:
+        return {'visual': VISUAL_PROMPT, 'numeric': NUMERIC_PROMPT}
+    _require(prompt_version == PROMPT_VERSION_CLOSED, f'未知提示词版本: {prompt_version}')
+    return _closed_prompts()
 
 
 def _load_module(module_name: str, path: Path) -> ModuleType:
@@ -291,7 +406,8 @@ def _anchor_candidates(rgb: tuple[int, int, int]) -> list[tuple[int, int, int]]:
 
 
 def _collect_anchors(seed: int, batch_id: str,
-                     seen: dict[tuple[int, int, int], dict[str, Any]]
+                     seen: dict[tuple[int, int, int], dict[str, Any]],
+                     per_anchor: int = ANCHOR_QUOTA
                      ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     rng = random.Random(f'{seed}:five_anchor_neighborhood')
     samples: list[dict[str, Any]] = []
@@ -301,7 +417,7 @@ def _collect_anchors(seed: int, batch_id: str,
         rng.shuffle(candidates)
         taken = 0
         for candidate in candidates:
-            if taken >= ANCHOR_QUOTA:
+            if taken >= per_anchor:
                 break
             if candidate in seen:
                 rejected.append(_rejection('five_anchor_neighborhood', 'duplicate_rgb',
@@ -312,8 +428,8 @@ def _collect_anchors(seed: int, batch_id: str,
             seen[candidate] = record
             samples.append(record)
             taken += 1
-        _require(taken == ANCHOR_QUOTA,
-                 f'锚点 {anchor_id} 仅取到 {taken}/{ANCHOR_QUOTA} 个扰动样本')
+        _require(taken == per_anchor,
+                 f'锚点 {anchor_id} 仅取到 {taken}/{per_anchor} 个扰动样本')
     return samples, rejected
 
 
@@ -367,12 +483,18 @@ def _collect_full_gamut(quota: int, seed: int, batch_id: str,
     return samples, rejected
 
 
-def _collect_samples(seed: int, batch_id: str
+def _collect_samples(seed: int, batch_id: str, quotas: dict[str, int] | None = None
                      ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    targets = dict(quotas or STRATUM_QUOTAS)
+    _require(set(targets) == set(STRATUM_QUOTAS), '配额表的分层集合与采样分层不一致')
+    anchor_total = targets['five_anchor_neighborhood']
+    per_anchor, remainder = divmod(anchor_total, len(REGISTERED_SAMPLES))
+    _require(remainder == 0,
+             f'五锚点配额 {anchor_total} 必须能被锚点数 {len(REGISTERED_SAMPLES)} 整除')
     seen: dict[tuple[int, int, int], dict[str, Any]] = {}
-    samples, rejected = _collect_anchors(seed, batch_id, seen)
+    samples, rejected = _collect_anchors(seed, batch_id, seen, per_anchor)
     for stratum in STRATA[1:]:
-        quota = STRATUM_QUOTAS[stratum]
+        quota = targets[stratum]
         if stratum == 'full_gamut':
             items, rejects = _collect_full_gamut(quota, seed, batch_id, seen)
         else:
@@ -380,8 +502,8 @@ def _collect_samples(seed: int, batch_id: str
         _require(len(items) == quota, f'{stratum} 生成 {len(items)} 条，未达配额 {quota}')
         samples.extend(items)
         rejected.extend(rejects)
-    _require(len(samples) == TARGET_COUNT,
-             f'样本总数应为 {TARGET_COUNT}，实际 {len(samples)}')
+    _require(len(samples) == sum(targets.values()),
+             f'样本总数应为 {sum(targets.values())}，实际 {len(samples)}')
     _require(len({sample['sample_id'] for sample in samples}) == len(samples),
              '样本编号存在冲突')
     return samples, rejected
@@ -451,6 +573,50 @@ def _round_order(samples: list[dict[str, Any]], seed: int, track: str,
     return order
 
 
+def _write_visual_tiles(sheet_path: Path, order: list[dict[str, Any]],
+                        batch_dir: Path, round_index: int) -> list[dict[str, Any]]:
+    """把联系表按行切成原生分辨率小图；整表缩放到可读尺寸前编号会糊，标注端只看切片
+
+    切片由已回读校验的联系表直接裁剪，像素与整表一致，不重新绘制色块。
+    """
+    width, _ = _sheet_size(1)
+    stride = PATCH_SIZE + LABEL_HEIGHT + PATCH_GAP
+    rows = math.ceil(len(order) / PATCH_COLUMNS)
+    tiles: list[dict[str, Any]] = []
+    with Image.open(sheet_path) as opened:
+        sheet = opened.convert('RGB')
+        for tile_index, first_row in enumerate(range(0, rows, TILE_ROWS), start=1):
+            last_row = min(first_row + TILE_ROWS, rows) - 1
+            top = SHEET_MARGIN + first_row * stride
+            bottom = SHEET_MARGIN + last_row * stride + PATCH_SIZE + LABEL_HEIGHT + TILE_LABEL_PAD
+            tile_path = (batch_dir
+                         / f'contact_sheet_visual_round{round_index}_tile{tile_index}.png')
+            sheet.crop((0, top, width, bottom)).save(tile_path, format='PNG')
+            indices = [index for index in range(len(order))
+                       if first_row <= index // PATCH_COLUMNS <= last_row]
+            cells = []
+            for index in indices:
+                x, y = _cell_origin(index)
+                cells.append({
+                    'sample_id': order[index]['sample_id'],
+                    'rgb': order[index]['rgb'],
+                    'center': (x + PATCH_SIZE // 2, y - top + PATCH_SIZE // 2),
+                })
+            mismatches = _read_back_contact_sheet(tile_path, cells)
+            tiles.append({
+                'index': tile_index,
+                'path': _relative(tile_path),
+                'sha256': _file_sha256(tile_path),
+                'size': [width, bottom - top],
+                'first_row': first_row,
+                'last_row': last_row,
+                'sample_ids': [cell['sample_id'] for cell in cells],
+                'mismatches': mismatches,
+                'ok': not mismatches,
+            })
+    return tiles
+
+
 def _write_visual_round(batch_dir: Path, order: list[dict[str, Any]],
                         round_index: int) -> tuple[dict[str, Any], dict[str, Any]]:
     sheet_path = batch_dir / f'contact_sheet_visual_round{round_index}.png'
@@ -463,6 +629,7 @@ def _write_visual_round(batch_dir: Path, order: list[dict[str, Any]],
         'patches': len(cells),
         'mismatches': mismatches,
         'ok': not mismatches,
+        'tiles': _write_visual_tiles(sheet_path, order, batch_dir, round_index),
     }
     rows = [
         {
@@ -502,9 +669,9 @@ def _write_numeric_round(batch_dir: Path, order: list[dict[str, Any]],
             'count': len(rows)}
 
 
-def _write_prompts(batch_dir: Path) -> dict[str, dict[str, str]]:
+def _write_prompts(batch_dir: Path, prompt_version: str) -> dict[str, dict[str, str]]:
     prompts: dict[str, dict[str, str]] = {}
-    for track, text in (('visual', VISUAL_PROMPT), ('numeric', NUMERIC_PROMPT)):
+    for track, text in _prompt_texts(prompt_version).items():
         path = batch_dir / f'prompt_{track}.txt'
         path.write_text(text, encoding='utf-8', newline='\n')
         prompts[track] = {'path': _relative(path), 'sha256': _file_sha256(path)}
@@ -512,11 +679,11 @@ def _write_prompts(batch_dir: Path) -> dict[str, dict[str, str]]:
 
 
 def _write_materials(batch_id: str, seed: int, samples: list[dict[str, Any]],
-                     output_root: Path) -> tuple[dict[str, Any], dict[str, Any],
-                                                 dict[str, Any]]:
+                     output_root: Path, prompt_version: str = PROMPT_VERSION
+                     ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     batch_dir = Path(output_root) / batch_id
     batch_dir.mkdir(parents=True, exist_ok=True)
-    prompts = _write_prompts(batch_dir)
+    prompts = _write_prompts(batch_dir, prompt_version)
     sheets: dict[str, Any] = {'visual': {}}
     tasks: dict[str, Any] = {'visual': {}, 'numeric': {}}
     for round_index in range(1, ROUNDS_PER_TRACK + 1):
@@ -639,10 +806,13 @@ def _registered_baseline(model: _BaselineModel, anchor_id: str,
     }
 
 
-def _build_payload(batch_id: str, seed: int, created_at: str) -> dict[str, Any]:
+def _build_payload(batch_id: str, seed: int, created_at: str,
+                   quotas: dict[str, int] | None = None,
+                   prompt_version: str = PROMPT_VERSION) -> dict[str, Any]:
     """生成批次内容（样本、拒绝记录与五样本基线），不写素材文件"""
+    targets = dict(quotas or STRATUM_QUOTAS)
     model = _BaselineModel(MODEL_PATH)
-    samples, rejected = _collect_samples(seed, batch_id)
+    samples, rejected = _collect_samples(seed, batch_id, targets)
     registered = [_registered_baseline(model, anchor_id, rgb)
                   for anchor_id, rgb in REGISTERED_SAMPLES]
     return {
@@ -652,10 +822,10 @@ def _build_payload(batch_id: str, seed: int, created_at: str) -> dict[str, Any]:
             'seed': seed,
             'created_at': created_at,
             'protocol_version': PROTOCOL_VERSION,
-            'prompt_version': PROMPT_VERSION,
+            'prompt_version': prompt_version,
             'rounds_per_track': ROUNDS_PER_TRACK,
-            'target_count': TARGET_COUNT,
-            'quotas': dict(STRATUM_QUOTAS),
+            'target_count': sum(targets.values()),
+            'quotas': targets,
             'windows': WINDOWS,
             'anchor_offsets': list(ANCHOR_OFFSETS),
             'anchors': [{'anchor_id': anchor_id, 'rgb': list(rgb),
@@ -691,16 +861,19 @@ def _write_batch_materials(payload: dict[str, Any],
     """把联系表、任务 JSONL 与提示词写入批次素材目录"""
     batch = payload['batch']
     sheets, tasks, prompts = _write_materials(
-        batch['batch_id'], int(batch['seed']), payload['samples'], output_root)
+        batch['batch_id'], int(batch['seed']), payload['samples'], output_root,
+        str(batch['prompt_version']))
     payload['sheets'] = sheets
     payload['tasks'] = tasks
     payload['prompts'] = prompts
 
 
 def build_batch(batch_id: str, seed: int, created_at: str,
-                output_root: Path = OUTPUT_ROOT) -> dict[str, Any]:
+                output_root: Path = OUTPUT_ROOT,
+                quotas: dict[str, int] | None = None,
+                prompt_version: str = PROMPT_VERSION) -> dict[str, Any]:
     """生成完整审计批次：样本、拒绝记录、联系表、任务、提示词与五样本基线"""
-    payload = _build_payload(batch_id, seed, created_at)
+    payload = _build_payload(batch_id, seed, created_at, quotas, prompt_version)
     _write_batch_materials(payload, output_root)
     return payload
 
@@ -771,30 +944,54 @@ def _parse_round_answers(lines: list[str], sample_ids: set[str], run_id: str,
     return accepted, rejected
 
 
+def _replace_slots(audit: dict[str, Any], track: str, round_index: int,
+                   sample_ids: set[str]) -> None:
+    """只替换本轮指定样本的回答，保留同轮其他样本与已经失效的运行记录"""
+    removed_runs = {answer['run_id'] for answer in audit['answers']
+                    if answer['track'] == track
+                    and int(answer['round']) == round_index
+                    and answer.get('status') == 'ok'
+                    and answer['sample_id'] in sample_ids}
+    audit['answers'] = [answer for answer in audit['answers']
+                        if not (answer['track'] == track
+                                and int(answer['round']) == round_index
+                                and answer.get('status') == 'ok'
+                                and answer['sample_id'] in sample_ids)]
+    live_runs = {answer['run_id'] for answer in audit['answers']}
+    audit['runs'] = [run for run in audit['runs']
+                     if run['run_id'] not in removed_runs or run['run_id'] in live_runs]
+
+
 def import_responses(audit: dict[str, Any], *, track: str, round_index: int,
                      source_path: Path, model_id: str, prompt_version: str,
                      run_params: dict[str, Any], imported_at: str,
                      replace: bool = False) -> dict[str, Any]:
-    """导入一轮单轨回答；原始自由回答与无效原因全部保留"""
+    """导入单轨单轮的一部分回答；同一轮可由多次运行覆盖不同样本"""
     _require(track in TRACKS, f'未知轨道: {track}')
     _require(1 <= round_index <= ROUNDS_PER_TRACK, f'轮次越界: {round_index}')
     _require(source_path.is_file(), f'回答文件不存在: {source_path}')
     sample_ids = {sample['sample_id'] for sample in audit['samples']}
-    existing = [run for run in audit['runs']
-                if run['track'] == track and run['round'] == round_index]
-    if existing and not replace:
-        raise ValueError(f'{track} 第 {round_index} 轮已导入；覆盖请加 --replace')
-    if existing:
-        audit['answers'] = [answer for answer in audit['answers']
-                            if not (answer['track'] == track
-                                    and answer['round'] == round_index)]
-        audit['runs'] = [run for run in audit['runs'] if run not in existing]
-
     source_sha = _file_sha256(source_path)
     run_id = f'{track}-r{round_index}-{source_sha[:12]}'
     lines = source_path.read_text(encoding='utf-8').splitlines()
     accepted, rejected = _parse_round_answers(
         lines, sample_ids, run_id, track, round_index)
+    _require(bool(accepted), f'{track} 第 {round_index} 轮没有有效回答')
+    occupied = {(answer['track'], int(answer['round']), answer['sample_id'])
+                for answer in audit['answers'] if answer.get('status') == 'ok'}
+    incoming = {str(answer['sample_id']) for answer in accepted}
+    duplicates = sorted(sample_id for sample_id in incoming
+                        if (track, round_index, sample_id) in occupied)
+    if duplicates and not replace:
+        raise ValueError(f'{track} 第 {round_index} 轮已有 {len(duplicates)} 个同样本回答；'
+                         '覆盖请加 --replace')
+    if duplicates:
+        _replace_slots(audit, track, round_index, set(duplicates))
+    if replace:
+        audit['answers'] = [answer for answer in audit['answers']
+                            if answer['run_id'] != run_id]
+        audit['runs'] = [record for record in audit['runs']
+                         if record['run_id'] != run_id]
     run = {
         'run_id': run_id,
         'track': track,
@@ -853,6 +1050,688 @@ def _answer_stats(audit: dict[str, Any], samples: list[dict[str, Any]]
         'definition': ('无效率 = 未获得有效回答的槽位 / 全部应回答槽位；'
                        '缺失与无效回答都计入分子，分母不按有效样本重算。'),
     }
+
+
+def _rate(numerator: int, denominator: int) -> float | None:
+    return _round6(numerator / denominator) if denominator else None
+
+
+def _empty_audit() -> dict[str, Any]:
+    """审计容器：批次、词表、共识与划分各自占位，便于分批追加"""
+    return {
+        'version': AUDIT_VERSION,
+        'active_batch_id': None,
+        'pilot_batch_id': None,
+        'batches': {},
+        'vocabulary': None,
+        'acceptance': None,
+        'consensus': None,
+        'split': None,
+        'dataset': None,
+        'history': [],
+    }
+
+
+def _load_audit(path: Path) -> dict[str, Any]:
+    """读取审计真源；单批次旧文件就地迁移成容器结构，内容不做改写"""
+    payload = _load_json(path)
+    if 'batches' in payload:
+        return payload
+    batch_id = str(payload['batch']['batch_id'])
+    audit = _empty_audit()
+    audit['active_batch_id'] = batch_id
+    audit['pilot_batch_id'] = batch_id
+    audit['batches'] = {batch_id: payload}
+    return audit
+
+
+def _active_batch(audit: dict[str, Any]) -> dict[str, Any]:
+    batch_id = audit.get('active_batch_id')
+    _require(isinstance(batch_id, str) and batch_id in audit['batches'],
+             '审计数据没有有效批次；请先运行 generate')
+    return audit['batches'][batch_id]
+
+
+def _record_history(audit: dict[str, Any], action: str, at: str,
+                    **fields: Any) -> None:
+    entry: dict[str, Any] = {'action': action, 'at': at}
+    entry.update(fields)
+    audit['history'].append(entry)
+
+
+def _model_families() -> list[str]:
+    return [str(name) for name in _load_json(MODEL_PATH)['families']]
+
+
+def _strip_tone(text: str) -> str:
+    """剥离 1～2 层明暗修饰，返回剩下的核心词"""
+    current = text
+    for _ in range(MAX_TONE_STRIP_DEPTH):
+        reduced = None
+        for word in TONE_WORDS:
+            if len(current) > len(word) and current.startswith(word):
+                reduced = current[len(word):]
+                break
+            if len(current) > len(word) and current.endswith(word):
+                reduced = current[:-len(word)]
+                break
+        if reduced is None:
+            break
+        current = reduced
+    return current
+
+
+def is_basic_color_form(word: str) -> bool:
+    """基本色名 = 明暗修饰 + 一个基本色系词；习惯色名与物体指称词都不算"""
+    text = word.replace(' ', '').replace('\u3000', '')
+    if len(text) > 1 and text.endswith('色'):
+        text = text[:-1]
+    return _strip_tone(text) in BASIC_COLOR_WORDS
+
+
+def _excluded_reason(word: str) -> str:
+    return HABITUAL_SYNONYMS.get(word) or EXCLUDED_SYNONYMS[word]
+
+
+def propose_family(raw_name: str) -> tuple[str, str | None, str | None]:
+    """把原始自由回答提议成（状态, 色系, 命中的词）；只有基本色名能拿到色系"""
+    text = raw_name.replace(' ', '').replace('\u3000', '')
+    core = text[:-1] if len(text) > 1 and text.endswith('色') else text
+    for candidate in (text, core):
+        if candidate in HABITUAL_SYNONYMS:
+            return 'excluded', None, candidate
+        if candidate in DISPUTED_SYNONYMS:
+            return 'disputed', None, candidate
+        if candidate in EXCLUDED_SYNONYMS:
+            return 'excluded', None, candidate
+    stripped = _strip_tone(core)
+    if stripped in DISPUTED_SYNONYMS:
+        return 'disputed', None, stripped
+    if stripped in HABITUAL_SYNONYMS:
+        return 'excluded', None, stripped
+    if is_basic_color_form(text):
+        return 'family', BASE_SYNONYMS[stripped], stripped
+    return 'unmapped', None, None
+
+
+def propose_vocabulary(batch: dict[str, Any], version: str = '1.0') -> dict[str, Any]:
+    """由原始自由回答生成词表草稿：同义归并、排除项与待开发者裁决项"""
+    counts = Counter(str(answer['raw_name']).strip() for answer in batch['answers']
+                     if answer.get('status') == 'ok' and not answer['uncertain']
+                     and str(answer['raw_name']).strip())
+    entries: dict[str, str] = {}
+    excluded: dict[str, str] = {}
+    disputed: dict[str, str] = {}
+    unmapped: dict[str, int] = {}
+    for name, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+        status, family, matched = propose_family(name)
+        if status == 'family' and family is not None:
+            entries[name] = family
+        elif status == 'excluded':
+            excluded[name] = _excluded_reason(str(matched))
+        elif status == 'disputed':
+            disputed[name] = DISPUTED_SYNONYMS[str(matched)]
+        else:
+            unmapped[name] = count
+    return {
+        'version': version,
+        'confirmed_by': 'pending',
+        'entries': entries,
+        'excluded': excluded,
+        'disputed': disputed,
+        'unmapped': unmapped,
+    }
+
+
+def _vocabulary_fingerprint(vocabulary: dict[str, Any]) -> str:
+    canonical = {key: vocabulary[key] for key in ('version', 'entries', 'excluded', 'disputed')}
+    text = json.dumps(canonical, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def build_vocabulary(table: dict[str, Any], families: list[str],
+                     confirmed_at: str) -> dict[str, Any]:
+    """校验并冻结词表；entries 只允许映射到模型已有色系，三类条目互斥"""
+    entries = {str(key).strip(): str(value) for key, value in table['entries'].items()}
+    excluded = {str(key).strip(): str(value) for key, value in table.get('excluded', {}).items()}
+    disputed = {str(key).strip(): str(value) for key, value in table.get('disputed', {}).items()}
+    rationale = {str(key).strip(): str(value)
+                 for key, value in table.get('rationale', {}).items()}
+    _require(bool(entries or excluded or disputed), '词表为空')
+    _require(all(key for key in entries), '词表 entries 存在空键')
+    unknown = sorted(set(entries.values()) - set(families))
+    _require(not unknown, f'词表出现模型没有的色系: {unknown}')
+    non_basic = sorted(word for word in entries if not is_basic_color_form(word))
+    _require(not non_basic, f'entries 出现非基本色名: {non_basic}')
+    overlap = sorted(text for text in entries if text in excluded or text in disputed)
+    overlap += sorted(text for text in excluded if text in disputed)
+    _require(not overlap, f'词表条目重复分类: {overlap}')
+    misclassified = sorted({word for word in list(excluded) + list(disputed)
+                            if is_basic_color_form(word)})
+    _require(not misclassified,
+             f'excluded／disputed 不能收基本色名，否则该色系拿不到训练标签: {misclassified}')
+    stray_rationale = sorted(set(rationale) - set(entries) - set(disputed) - set(excluded))
+    _require(not stray_rationale, f'裁决理由指向未收录的词: {stray_rationale}')
+    vocabulary = {
+        'version': str(table.get('version', '1.0')),
+        'confirmed_by': str(table.get('confirmed_by', 'developer')),
+        'confirmed_at': confirmed_at,
+        'families': list(families),
+        'entries': entries,
+        'excluded': excluded,
+        'disputed': disputed,
+        'rationale': rationale,
+        'rules': list(VOCABULARY_RULES),
+    }
+    vocabulary['fingerprint'] = _vocabulary_fingerprint(vocabulary)
+    return vocabulary
+
+
+def _oklch_range(values: list[dict[str, float]], key: str) -> list[float]:
+    """取该词观测样本的（最小, 下中位, 最大）值，用来看明度与彩度跨度"""
+    ordered = sorted(value[key] for value in values)
+    return [_round6(ordered[0]), _round6(ordered[(len(ordered) - 1) // 2]),
+            _round6(ordered[-1])]
+
+
+def _hue_summary(values: list[dict[str, float]]) -> dict[str, float]:
+    """色相是环形量：用单位向量求中心角，再取最大角偏差，避免 0° 两侧被读成整圈"""
+    angles = [math.radians(value['h']) for value in values]
+    center = math.degrees(math.atan2(sum(math.sin(angle) for angle in angles),
+                                     sum(math.cos(angle) for angle in angles))) % 360.0
+    deviations = [abs((value['h'] - center + 180.0) % 360.0 - 180.0) for value in values]
+    return {'mean': _round6(center), 'max_deviation': _round6(max(deviations))}
+
+
+def vocabulary_evidence(batch: dict[str, Any],
+                        vocabulary: dict[str, Any]) -> dict[str, Any]:
+    """逐词记录观测色云与旧模型色系分布；只作裁决依据，不参与标签生成"""
+    model = _BaselineModel(MODEL_PATH)
+    samples = {sample['sample_id']: sample for sample in batch['samples']}
+    usage: dict[str, set[str]] = {}
+    for answer in batch['answers']:
+        if answer.get('status') != 'ok' or answer['uncertain']:
+            continue
+        usage.setdefault(str(answer['raw_name']), set()).add(answer['sample_id'])
+    evidence: dict[str, Any] = {}
+    for word in sorted(set(vocabulary['entries']) | set(vocabulary['disputed'])
+                       | set(vocabulary['excluded'])):
+        sample_ids = sorted(usage.get(word, set()))
+        entry: dict[str, Any] = {'samples': len(sample_ids), 'sample_ids': sample_ids}
+        if sample_ids:
+            values = [samples[sample_id]['oklch'] for sample_id in sample_ids]
+            entry['oklch'] = {key: _oklch_range(values, key) for key in ('L', 'C')}
+            entry['hue'] = _hue_summary(values)
+            votes = Counter(model.classify(tuple(samples[sample_id]['rgb']))['family_id']
+                            for sample_id in sample_ids)
+            entry['model_families'] = dict(sorted(votes.items()))
+        evidence[word] = entry
+    return evidence
+
+
+def freeze_vocabulary(audit: dict[str, Any], table: dict[str, Any],
+                      confirmed_at: str) -> dict[str, Any]:
+    """冻结词表并把未覆盖的原始回答暴露出来，不允许静默丢弃"""
+    batch = _active_batch(audit)
+    vocabulary = build_vocabulary(table, _model_families(), confirmed_at)
+    observed = {str(answer['raw_name']).strip() for answer in batch['answers']
+                if answer.get('status') == 'ok' and not answer['uncertain']
+                and str(answer['raw_name']).strip()}
+    covered = set(vocabulary['entries']) | set(vocabulary['excluded']) \
+        | set(vocabulary['disputed'])
+    missing = sorted(observed - covered)
+    _require(not missing, f'词表未覆盖 {len(missing)} 个原始回答: {missing[:10]}')
+    vocabulary['evidence'] = vocabulary_evidence(batch, vocabulary)
+    audit['vocabulary'] = vocabulary
+    return vocabulary
+
+
+def _slot_map(batch: dict[str, Any]) -> dict[tuple[str, int, str], dict[str, Any]]:
+    """（轨道, 轮次, 样本）→ 有效回答；无效行与缺失回答都不在这里"""
+    return {(answer['track'], int(answer['round']), str(answer['sample_id'])): answer
+            for answer in batch['answers'] if answer.get('status') == 'ok'}
+
+
+def _normalize_answer(answer: dict[str, Any],
+                      vocabulary: dict[str, Any]) -> dict[str, Any]:
+    """按冻结词表归一化一条有效回答"""
+    if answer['uncertain']:
+        return {'normalization': 'uncertain', 'family_id': None}
+    text = str(answer['raw_name']).strip()
+    if text in vocabulary['entries']:
+        return {'normalization': 'family', 'family_id': vocabulary['entries'][text]}
+    for status in ('excluded', 'disputed'):
+        if text in vocabulary[status]:
+            return {'normalization': status, 'family_id': None}
+    return {'normalization': 'unmapped', 'family_id': None}
+
+
+def _slot_record(answer: dict[str, Any] | None, vocabulary: dict[str, Any],
+                 track: str, round_index: int) -> dict[str, Any]:
+    if answer is None:
+        return {'track': track, 'round': round_index, 'status': 'missing',
+                'raw_name': None, 'tone_hint': None, 'uncertain': None,
+                'normalization': 'missing', 'family_id': None}
+    normalized = _normalize_answer(answer, vocabulary)
+    return {'track': track, 'round': round_index, 'status': 'ok',
+            'raw_name': answer['raw_name'], 'tone_hint': answer['tone_hint'],
+            'uncertain': bool(answer['uncertain']),
+            'normalization': normalized['normalization'],
+            'family_id': normalized['family_id']}
+
+
+def _track_consensus(answers: list[dict[str, Any]], track: str) -> dict[str, Any]:
+    """单轨三次回答的稳定与多数结果；多数只取严格多数，平票记 None"""
+    entries = [answer for answer in answers if answer['track'] == track]
+    families = [answer['family_id'] for answer in entries
+                if answer['normalization'] == 'family']
+    counts = Counter(families)
+    majority = None
+    if counts:
+        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        if len(ranked) == 1 or ranked[0][1] > ranked[1][1]:
+            majority = ranked[0][0]
+    stable = len(families) == len(entries) and len(set(families)) == 1
+    return {'families': families, 'majority': majority, 'stable': stable}
+
+
+def _consensus_status(answers: list[dict[str, Any]]) -> tuple[str, str | None, list[str]]:
+    """六次有效且同一色系才是 high_consensus；缺答与词表未覆盖记 insufficient"""
+    if any(answer['status'] != 'ok' for answer in answers):
+        return 'insufficient', None, ['missing_answers']
+    kinds = {answer['normalization'] for answer in answers}
+    if 'unmapped' in kinds:
+        return 'insufficient', None, ['unmapped_label']
+    families = [answer['family_id'] for answer in answers
+                if answer['normalization'] == 'family']
+    if len(families) == len(answers) and len(set(families)) == 1:
+        return 'high_consensus', families[0], []
+    reasons: list[str] = []
+    if len(set(families)) > 1:
+        reasons.append('family_competition')
+    if 'uncertain' in kinds:
+        reasons.append('uncertain_answer')
+    if 'excluded' in kinds:
+        reasons.append('excluded_label')
+    if 'disputed' in kinds:
+        reasons.append('disputed_vocabulary')
+    return 'disputed', None, reasons
+
+
+def _sample_consensus(sample: dict[str, Any], slots: dict[tuple[str, int, str], Any],
+                      vocabulary: dict[str, Any]) -> dict[str, Any]:
+    answers = [_slot_record(slots.get((track, round_index, sample['sample_id'])),
+                            vocabulary, track, round_index)
+               for track in TRACKS for round_index in range(1, ROUNDS_PER_TRACK + 1)]
+    status, family_id, reasons = _consensus_status(answers)
+    tracks = {track: _track_consensus(answers, track) for track in TRACKS}
+    majorities = [tracks[track]['majority'] for track in TRACKS]
+    agreement = None if None in majorities else majorities[0] == majorities[1]
+    labels = Counter('family:' + str(answer['family_id'])
+                     if answer['normalization'] == 'family' else answer['normalization']
+                     for answer in answers)
+    return {
+        'sample_id': sample['sample_id'],
+        'rgb': list(sample['rgb']),
+        'hex': sample['hex'],
+        'stratum': sample['stratum'],
+        'group_id': sample['group_id'],
+        'status': status,
+        'family_id': family_id,
+        'reasons': reasons,
+        'cross_track_agreement': agreement,
+        'tracks': tracks,
+        'label_distribution': dict(sorted(labels.items())),
+        'answers': answers,
+    }
+
+
+def _consensus_bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
+    total = len(records)
+    status_counts = Counter(record['status'] for record in records)
+    slots = sum(len(record['answers']) for record in records)
+    answered = sum(1 for record in records for answer in record['answers']
+                   if answer['status'] == 'ok')
+    comparable = [record['cross_track_agreement'] for record in records
+                  if record['cross_track_agreement'] is not None]
+    agreed = sum(1 for value in comparable if value)
+    stability = {track: sum(1 for record in records if record['tracks'][track]['stable'])
+                 for track in TRACKS}
+    families = Counter(record['family_id'] for record in records
+                       if record['status'] == 'high_consensus')
+    return {
+        'samples': total,
+        'status_counts': {name: status_counts.get(name, 0) for name in CONSENSUS_STATUSES},
+        'high_consensus_rate': _rate(status_counts.get('high_consensus', 0), total),
+        'answer_coverage': {'slots': slots, 'answered': answered,
+                            'missing_rate': _rate(slots - answered, slots)},
+        'cross_track_agreement': {'comparable': len(comparable), 'agreed': agreed,
+                                  'rate': _rate(agreed, len(comparable))},
+        'round_stability': {track: {'stable': stability[track],
+                                    'rate': _rate(stability[track], total)}
+                            for track in TRACKS},
+        'high_consensus_families': dict(sorted(families.items())),
+    }
+
+
+def _top_raw_names(records: list[dict[str, Any]],
+                   limit: int = TOP_RAW_NAMES) -> list[dict[str, Any]]:
+    counts = Counter(str(answer['raw_name']).strip() for record in records
+                     for answer in record['answers']
+                     if answer['status'] == 'ok' and str(answer['raw_name']).strip())
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    return [{'raw_name': name, 'count': count} for name, count in ranked]
+
+
+def evaluate_consensus(batch: dict[str, Any], vocabulary: dict[str, Any],
+                       evaluated_at: str) -> dict[str, Any]:
+    """按冻结词表归一化六次回答，逐样本判定共识并汇总分层与锚点组统计"""
+    slots = _slot_map(batch)
+    records = [_sample_consensus(sample, slots, vocabulary) for sample in batch['samples']]
+    anchor_groups = sorted({record['group_id'] for record in records
+                            if record['group_id'].startswith('anchor:')})
+    return {
+        'evaluated_at': evaluated_at,
+        'batch_id': batch['batch']['batch_id'],
+        'vocabulary_fingerprint': vocabulary['fingerprint'],
+        'rules': [
+            '六次有效回答全部归一化为同一冻结色系且无人选择不确定，才是 high_consensus；',
+            '六次有效但色系不一致、含不确定回答或命中排除／待裁决词，记 disputed；',
+            '存在缺失、无效行或词表未覆盖的原始回答，记 insufficient；',
+            '只有 high_consensus 提供主色系训练标签；明暗描述本轮只做分析。',
+        ],
+        'totals': _consensus_bucket(records),
+        'by_stratum': {stratum: _consensus_bucket(
+            [record for record in records if record['stratum'] == stratum])
+            for stratum in STRATA},
+        'by_anchor_group': {group: _consensus_bucket(
+            [record for record in records if record['group_id'] == group])
+            for group in anchor_groups},
+        'top_raw_names': {
+            'overall': _top_raw_names(records),
+            'by_stratum': {stratum: _top_raw_names(
+                [record for record in records if record['stratum'] == stratum])
+                for stratum in STRATA},
+            'by_anchor_group': {group: _top_raw_names(
+                [record for record in records if record['group_id'] == group])
+                for group in anchor_groups},
+        },
+        'records': records,
+    }
+
+
+def _group_members(batch: dict[str, Any],
+                   consensus: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """按 group_id 聚合样本；锚点扰动的整组只能落在同一集合"""
+    records = {record['sample_id']: record for record in consensus['records']}
+    groups: dict[str, dict[str, Any]] = {}
+    for sample in batch['samples']:
+        group = groups.setdefault(sample['group_id'], {
+            'group_id': sample['group_id'],
+            'stratum': sample['stratum'],
+            'samples': [],
+            'high_consensus': 0,
+        })
+        group['samples'].append(sample['sample_id'])
+        if records[sample['sample_id']]['status'] == 'high_consensus':
+            group['high_consensus'] += 1
+    return groups
+
+
+def _allocate_groups(groups: dict[str, dict[str, Any]], pilot_ids: set[str],
+                     seed: int) -> dict[str, str]:
+    """按分层把分组分配到 train／dev／test；含试点样本的组不进 test"""
+    by_stratum: dict[str, list[dict[str, Any]]] = {}
+    for group in groups.values():
+        by_stratum.setdefault(group['stratum'], []).append(group)
+    assignment: dict[str, str] = {}
+    for stratum in STRATA:
+        members = sorted(by_stratum.get(stratum, []), key=lambda item: item['group_id'])
+        random.Random(f'{seed}:split:{stratum}').shuffle(members)
+        total = sum(len(group['samples']) for group in members)
+        target = {name: total * ratio for name, ratio in SPLIT_RATIOS.items()}
+        filled = dict.fromkeys(SPLITS, 0)
+        for group in members:
+            allowed = ('train', 'dev') if set(group['samples']) & pilot_ids else SPLITS
+            name = max(allowed, key=lambda item: (target[item] - filled[item],
+                                                  -SPLITS.index(item)))
+            assignment[group['group_id']] = name
+            filled[name] += len(group['samples'])
+    return assignment
+
+
+def _split_summary(samples: dict[str, dict[str, Any]], consensus: dict[str, Any],
+                   members: dict[str, list[str]]) -> dict[str, dict[str, Any]]:
+    records = {record['sample_id']: record for record in consensus['records']}
+    summary: dict[str, dict[str, Any]] = {}
+    for name in SPLITS:
+        ids = sorted(members[name])
+        strata = Counter(samples[sample_id]['stratum'] for sample_id in ids)
+        high_consensus = Counter(samples[sample_id]['stratum'] for sample_id in ids
+                                 if records[sample_id]['status'] == 'high_consensus')
+        summary[name] = {
+            'samples': len(ids),
+            'share': _rate(len(ids), len(samples)),
+            'groups': len({samples[sample_id]['group_id'] for sample_id in ids}),
+            'high_consensus': sum(1 for sample_id in ids
+                                  if records[sample_id]['status'] == 'high_consensus'),
+            'by_stratum': {stratum: strata.get(stratum, 0) for stratum in STRATA},
+            'high_consensus_by_stratum': {stratum: high_consensus.get(stratum, 0)
+                                          for stratum in STRATA},
+            'sample_ids': ids,
+        }
+    return summary
+
+
+def _test_manifest(samples: dict[str, dict[str, Any]], consensus: dict[str, Any],
+                   test_ids: list[str]) -> dict[str, Any]:
+    """冻结测试集的可核对清单：每行样本、RGB、共识状态与色系"""
+    records = {record['sample_id']: record for record in consensus['records']}
+    rows = []
+    for sample_id in sorted(test_ids):
+        rgb = samples[sample_id]['rgb']
+        record = records[sample_id]
+        rows.append(f'{sample_id},{rgb[0]},{rgb[1]},{rgb[2]},'
+                    f'{record["status"]},{record["family_id"] or "-"}')
+    digest = hashlib.sha256(('\n'.join(rows) + '\n').encode()).hexdigest()
+    return {'count': len(rows), 'sha256': digest, 'rows': rows}
+
+
+def _isolation_checks(samples: dict[str, dict[str, Any]],
+                      split_summary: dict[str, dict[str, Any]],
+                      pilot_ids: set[str]) -> dict[str, Any]:
+    owners: dict[str, set[str]] = {}
+    group_owners: dict[str, set[str]] = {}
+    for name in SPLITS:
+        for sample_id in split_summary[name]['sample_ids']:
+            owners.setdefault(sample_id, set()).add(name)
+            group_owners.setdefault(samples[sample_id]['group_id'], set()).add(name)
+    rgb_owners: dict[tuple[int, ...], set[str]] = {}
+    for sample_id, names in owners.items():
+        rgb_owners.setdefault(tuple(samples[sample_id]['rgb']), set()).update(names)
+    crossed_samples = sorted(sample_id for sample_id, names in owners.items() if len(names) > 1)
+    crossed_groups = sorted(group for group, names in group_owners.items() if len(names) > 1)
+    crossed_rgb = sorted(rgb for rgb, names in rgb_owners.items() if len(names) > 1)
+    pilot_in_test = sorted(set(split_summary['test']['sample_ids']) & pilot_ids)
+    return {
+        'cross_split_samples': crossed_samples,
+        'cross_split_groups': crossed_groups,
+        'cross_split_rgb': [list(rgb) for rgb in crossed_rgb],
+        'pilot_samples_in_test': pilot_in_test,
+        'isolated': not crossed_samples and not crossed_groups
+        and not crossed_rgb and not pilot_in_test,
+    }
+
+
+def _train_labels(samples: dict[str, dict[str, Any]], consensus: dict[str, Any],
+                  train_ids: list[str]) -> dict[str, Any]:
+    """只导出高共识样本的主色系标签；其余状态没有训练入口"""
+    records = {record['sample_id']: record for record in consensus['records']}
+    labels = [{'sample_id': sample_id, 'rgb': samples[sample_id]['rgb'],
+               'family_id': records[sample_id]['family_id']}
+              for sample_id in sorted(train_ids)
+              if records[sample_id]['status'] == 'high_consensus']
+    status_counts = Counter(records[sample_id]['status'] for sample_id in train_ids)
+    return {
+        'labels': labels,
+        'status_counts': {name: status_counts.get(name, 0) for name in CONSENSUS_STATUSES},
+        'excluded_from_training': sorted(
+            sample_id for sample_id in train_ids
+            if records[sample_id]['status'] != 'high_consensus'),
+    }
+
+
+def build_split(audit: dict[str, Any], consensus: dict[str, Any], seed: int,
+                created_at: str) -> dict[str, Any]:
+    """按锚点组划分 train／dev／test，并生成可冻结的测试清单"""
+    batch = _active_batch(audit)
+    dataset = audit.get('dataset')
+    pilot_ids = set(dataset.get('pilot_sample_ids') or []) if isinstance(dataset, dict) else set()
+    _require(bool(pilot_ids),
+             '缺少试点样本清单：dataset 为空时无法保证试点样本不进 test；'
+             '请先运行 generate 刷新 dataset')
+    groups = _group_members(batch, consensus)
+    assignment = _allocate_groups(groups, pilot_ids, seed)
+    members: dict[str, list[str]] = {name: [] for name in SPLITS}
+    for group_id, name in assignment.items():
+        members[name].extend(groups[group_id]['samples'])
+    samples = {sample['sample_id']: sample for sample in batch['samples']}
+    summary = _split_summary(samples, consensus, members)
+    manifest = _test_manifest(samples, consensus, members['test'])
+    return {
+        'created_at': created_at,
+        'batch_id': batch['batch']['batch_id'],
+        'seed': seed,
+        'ratios': dict(SPLIT_RATIOS),
+        'group_rule': '五锚点扰动、其余样本与跨来源重复各用同一 group_id；同一组只进一个集合',
+        'splits': summary,
+        'train_labels': _train_labels(samples, consensus, members['train']),
+        'test': {'frozen': False, 'frozen_at': None, 'count': manifest['count'],
+                 'sha256': manifest['sha256'], 'rows': manifest['rows']},
+        'checks': _isolation_checks(samples, summary, pilot_ids),
+    }
+
+
+def apply_split(audit: dict[str, Any], seed: int, created_at: str,
+                freeze: bool) -> dict[str, Any]:
+    """写入划分结果；冻结后只允许重建出完全相同的测试清单"""
+    batch = _active_batch(audit)
+    consensus = cast(dict[str, Any], audit.get('consensus'))
+    _require(bool(consensus), '缺少共识结果；请先运行 consensus')
+    _require(consensus.get('batch_id') == batch['batch']['batch_id'],
+             '共识结果不属于当前批次；请重新运行 consensus')
+    vocabulary = cast(dict[str, Any], audit.get('vocabulary'))
+    _require(bool(vocabulary), '缺少冻结词表；请先运行 freeze-vocabulary')
+    _require(consensus.get('vocabulary_fingerprint') == vocabulary.get('fingerprint'),
+             '共识结果使用的词表与已冻结词表不同；请重新运行 consensus')
+    split = build_split(audit, consensus, seed, created_at)
+    previous = audit.get('split') or {}
+    frozen = bool(previous.get('test', {}).get('frozen'))
+    if frozen:
+        _require(previous['test']['sha256'] == split['test']['sha256'],
+                 '测试集已冻结且划分结果变化；请另建未参与开发的测试批次')
+        split['test']['frozen'] = True
+        split['test']['frozen_at'] = previous['test'].get('frozen_at')
+    if freeze:
+        _require(not frozen, '测试集已冻结；冻结只执行一次')
+        _require(split['checks']['isolated'], '划分未通过隔离检查，拒绝冻结')
+        _require(split['test']['count'] > 0,
+                 '测试集为空，拒绝冻结；请先扩量出非试点样本')
+        split['test']['frozen'] = True
+        split['test']['frozen_at'] = created_at
+    audit['split'] = split
+    return split
+
+
+def freeze_acceptance(audit: dict[str, Any], table: dict[str, Any],
+                      confirmed_at: str, replace: bool = False) -> dict[str, Any]:
+    """冻结最低分层支持数、阈值候选网格与验收数值；只允许开发者给定的取值"""
+    previous = audit.get('acceptance')
+    _require(not previous or replace,
+             '验收数值已冻结；变更口径须显式替换，并在交付说明中写明')
+    sections = ('min_support', 'threshold_grid', 'acceptance')
+    _require(set(table) >= set(sections), f'验收文件缺少字段: {sorted(set(sections) - set(table))}')
+    payload = {section: table[section] for section in sections}
+    for section, values in payload.items():
+        _require(isinstance(values, dict) and bool(values), f'{section} 必须是非空对象')
+    record: dict[str, Any] = {
+        'confirmed_by': str(table.get('confirmed_by', 'developer')),
+        'confirmed_at': confirmed_at,
+        **payload,
+    }
+    if previous:
+        record['replaced_fingerprint'] = previous.get('fingerprint')
+    text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    record['fingerprint'] = hashlib.sha256(text.encode()).hexdigest()
+    audit['acceptance'] = record
+    return record
+
+
+def _refresh_dataset(audit: dict[str, Any]) -> dict[str, Any]:
+    """汇总批次角色、试点样本与样本指纹，供划分与报告引用"""
+    pilot_batch_id = audit.get('pilot_batch_id')
+    _require(isinstance(pilot_batch_id, str) and pilot_batch_id in audit['batches'],
+             '审计数据缺少试点批次编号')
+    pilot_ids = [sample['sample_id']
+                 for sample in audit['batches'][pilot_batch_id]['samples']]
+    batch = _active_batch(audit)
+    rows = [f'{sample["sample_id"]},{sample["rgb"][0]},{sample["rgb"][1]},'
+            f'{sample["rgb"][2]}'
+            for sample in sorted(batch['samples'], key=lambda item: item['sample_id'])]
+    known_pilot = set(pilot_ids)
+    dataset = {
+        'pilot_batch_id': pilot_batch_id,
+        'active_batch_id': audit['active_batch_id'],
+        'batches': [{'batch_id': batch_id, 'samples': len(payload['samples']),
+                     'created_at': payload['batch']['created_at'],
+                     'role': 'pilot' if batch_id == pilot_batch_id else 'expansion'}
+                    for batch_id, payload in audit['batches'].items()],
+        'pilot_sample_ids': pilot_ids,
+        'pilot_sample_count': len(pilot_ids),
+        'expansion_sample_count': sum(1 for sample in batch['samples']
+                                      if sample['sample_id'] not in known_pilot),
+        'sample_count': len(batch['samples']),
+        'sample_sha256': hashlib.sha256(('\n'.join(rows) + '\n').encode()).hexdigest(),
+    }
+    audit['dataset'] = dataset
+    return dataset
+
+
+def _parse_quotas(text: str) -> dict[str, int]:
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(f'--quotas-json 不是合法 JSON: {error}') from error
+    if not isinstance(payload, dict):
+        raise TypeError('--quotas-json 必须是 JSON 对象')
+    unknown = sorted(set(payload) - set(STRATUM_QUOTAS))
+    _require(not unknown, f'配额出现未知分层: {unknown}')
+    quotas: dict[str, int] = {}
+    for stratum in STRATA:
+        value = payload.get(stratum, STRATUM_QUOTAS[stratum])
+        _require(isinstance(value, int) and not isinstance(value, bool) and value > 0,
+                 f'配额必须是正整数: {stratum}={value!r}')
+        quotas[stratum] = value
+    return quotas
+
+
+def carry_over_answers(audit: dict[str, Any], target: dict[str, Any],
+                       source_batch_id: str, at: str) -> int:
+    """把上一批次的同 RGB 样本回答并入新批次，避免重复标注同一颜色"""
+    _require(source_batch_id in audit['batches'], f'来源批次不存在: {source_batch_id}')
+    _require(source_batch_id != target['batch']['batch_id'],
+             '继承来源不能是本批次自己')
+    source = audit['batches'][source_batch_id]
+    target_ids = {sample['sample_id'] for sample in target['samples']}
+    answers = [dict(answer) for answer in source['answers']
+               if answer['sample_id'] in target_ids]
+    runs = [dict(run, carried_from_batch=source_batch_id) for run in source['runs']]
+    target['answers'].extend(answers)
+    target['runs'].extend(runs)
+    target['history'].append({'action': 'carry_answers', 'at': at,
+                              'source_batch_id': source_batch_id,
+                              'answers': len(answers), 'runs': len(runs)})
+    return len(answers)
 
 
 def _strata_support(samples: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1044,8 +1923,8 @@ def _model_report(model: _BaselineModel, audit: dict[str, Any],
 
 def _report_notes() -> list[str]:
     return [
-        ('本报告只记录当前模型在审计样本上的输出、近邻证据与稳定性；'
-         '该批次没有任何人工或代理真值，因此不计算代理准确率。'),
+        ('本报告记录当前模型在审计样本上的输出、近邻证据与稳定性；'
+         '代理准确率不在本报告中计算，代理标签的共识状态与使用范围见审计数据。'),
         ('近邻证据 nearest_distance、window_distance、effective_samples 只描述'
          '当前 k 个近邻的分布，不解释为感知差异单位。'),
         ('严格无彩轴统计按 (v,v,v) 逐个取值；非 black／white／gray 的色系计数'
@@ -1089,6 +1968,100 @@ def build_report(audit: dict[str, Any], model: _BaselineModel,
     }
 
 
+def _protocol_section(batch: dict[str, Any]) -> dict[str, Any]:
+    """记录协议、提示词与每次运行的标注来源，便于追溯回答是怎么产生的"""
+    runs = [{'track': run['track'],
+             'round': run['round'],
+             'model_id': run['model_id'],
+             'prompt_version': run['prompt_version'],
+             'run_params': run['run_params'],
+             'source_file': run['source_file'],
+             'source_sha256': run['source_sha256'],
+             'valid': run['valid'],
+             'invalid': run['invalid'],
+             'carried_from_batch': run.get('carried_from_batch')}
+            for run in batch['runs']]
+    return {
+        'protocol_version': batch['batch']['protocol_version'],
+        'prompt_version': batch['batch']['prompt_version'],
+        'tracks': list(TRACKS),
+        'rounds_per_track': ROUNDS_PER_TRACK,
+        'prompts': batch['prompts'],
+        'runs': runs,
+    }
+
+
+def _vocabulary_section(vocabulary: dict[str, Any] | None) -> dict[str, Any] | None:
+    if vocabulary is None:
+        return None
+    families = Counter(vocabulary['entries'].values())
+    return {
+        'version': vocabulary['version'],
+        'confirmed_by': vocabulary['confirmed_by'],
+        'confirmed_at': vocabulary['confirmed_at'],
+        'fingerprint': vocabulary['fingerprint'],
+        'families': vocabulary['families'],
+        'entry_count': len(vocabulary['entries']),
+        'disputed_count': len(vocabulary['disputed']),
+        'by_family': dict(sorted(families.items())),
+        'entries': vocabulary['entries'],
+        'excluded': vocabulary['excluded'],
+        'disputed': vocabulary['disputed'],
+        'rationale': vocabulary.get('rationale', {}),
+        'rules': vocabulary.get('rules', []),
+        'evidence': vocabulary.get('evidence', {}),
+    }
+
+
+def _split_section(split: dict[str, Any] | None) -> dict[str, Any] | None:
+    if split is None:
+        return None
+    splits = {name: {key: value for key, value in split['splits'][name].items()
+                     if key != 'sample_ids'}
+              for name in SPLITS}
+    return {
+        'batch_id': split['batch_id'],
+        'created_at': split['created_at'],
+        'seed': split['seed'],
+        'ratios': split['ratios'],
+        'group_rule': split['group_rule'],
+        'splits': splits,
+        'train_label_count': len(split['train_labels']['labels']),
+        'train_excluded_count': len(split['train_labels']['excluded_from_training']),
+        'test': {key: value for key, value in split['test'].items() if key != 'rows'},
+        'checks': split['checks'],
+    }
+
+
+def _full_report_notes() -> list[str]:
+    return [
+        ('代理回答来自单模型六次独立上下文；高共识只证明该模型在本协议下自一致，'
+         '不证明真人一致或普遍正确。'),
+        ('跨轮次稳定率的分母是全部样本（缺答、无效行与词表未覆盖都计入不稳定）；'
+         '跨轨一致率只在两轨都取到严格多数的样本上计算，可比样本数随统计一并给出。'),
+        '只有 high_consensus 生成主色系训练标签；disputed 与 insufficient 只保留标签分布。',
+        '测试集冻结后划分必须逐字节可复现；样本、标签或哈希任何变化都要求另建测试批次。',
+    ]
+
+
+def build_full_report(audit: dict[str, Any], model: _BaselineModel,
+                      generated_at: str) -> dict[str, Any]:
+    """在基线报告之上补协议、词表、共识统计与划分摘要"""
+    batch = _active_batch(audit)
+    report = build_report(batch, model, generated_at)
+    consensus = audit.get('consensus')
+    report['schema_version'] = AUDIT_VERSION
+    report['protocol'] = _protocol_section(batch)
+    report['dataset'] = audit.get('dataset')
+    report['vocabulary'] = _vocabulary_section(audit.get('vocabulary'))
+    report['acceptance'] = audit.get('acceptance')
+    report['consensus'] = ({key: value for key, value in consensus.items()
+                            if key != 'records'} if consensus else None)
+    report['split'] = _split_section(audit.get('split'))
+    report['notes'] = _report_notes() + _full_report_notes()
+    return report
+
+
 def _parse_run_params(text: str) -> dict[str, Any]:
     try:
         payload = json.loads(text)
@@ -1099,48 +2072,76 @@ def _parse_run_params(text: str) -> dict[str, Any]:
     return payload
 
 
+def _keep_previous_answers(payload: dict[str, Any],
+                           previous: dict[str, Any]) -> None:
+    """同批次重建时样本集合必须一致，回答与历史按样本编号保留"""
+    previous_ids = {sample['sample_id'] for sample in previous['samples']}
+    current_ids = {sample['sample_id'] for sample in payload['samples']}
+    _require(previous_ids == current_ids, '同种子重建的样本清单不一致')
+    payload['answers'] = [answer for answer in previous.get('answers', [])
+                          if answer['sample_id'] in current_ids]
+    payload['runs'] = list(previous.get('runs', []))
+    payload['history'] = list(previous.get('history', [])) + payload['history']
+
+
+def _print_batch_summary(payload: dict[str, Any]) -> None:
+    rejected = Counter(item['reason'] for item in payload['rejected'])
+    print(f'批次 {payload["batch"]["batch_id"]}: 样本 {len(payload["samples"])} 条，'
+          f'拒绝记录 {len(payload["rejected"])} 条（{dict(rejected)}）')
+    for round_key, sheet in payload['sheets']['visual'].items():
+        tiles_ok = all(tile['ok'] for tile in sheet['tiles'])
+        print(f'联系表 visual 第 {round_key} 轮: {sheet["patches"]} 块，'
+              f'切片 {len(sheet["tiles"])} 张回读'
+              f' {"通过" if tiles_ok else "失败"}，sha256={sheet["sha256"][:12]}')
+    for entry in payload['registered_baseline']:
+        output = entry['output']
+        print(f'五样本 {entry["anchor_id"]}: {output["family_id"]}/{output["tone_id"]}'
+              f' conf={output["confidence"]}')
+
+
 def _cmd_generate(args: argparse.Namespace) -> None:
     batch_id = args.batch_id or f'pilot-seed{args.seed}'
     created_at = args.created_at or _now()
     audit_path = Path(args.audit_path)
-    previous = _load_json(audit_path) if audit_path.exists() else None
+    audit = _load_audit(audit_path) if audit_path.exists() else _empty_audit()
+    quotas = _parse_quotas(args.quotas_json) if args.quotas_json else dict(STRATUM_QUOTAS)
+    previous = audit['batches'].get(batch_id)
     if previous is not None:
-        previous_batch = previous.get('batch', {})
-        _require(previous_batch.get('batch_id') == batch_id,
-                 f'已有批次 {previous_batch.get("batch_id")!r}；'
-                 '改批次请显式传入新的 --batch-id')
-        _require(previous_batch.get('seed') == args.seed,
+        _require(previous['batch']['seed'] == args.seed,
                  '同一批次不能更换种子；请新建批次')
-    payload = _build_payload(batch_id, args.seed, created_at)
+        _require(previous['batch']['quotas'] == quotas,
+                 '同一批次不能改变配额；扩量请用新的 --batch-id')
+        _require(previous['batch']['prompt_version'] == args.prompt_version,
+                 '同一批次不能更换提示词版本；扩量请用新的 --batch-id')
+    payload = _build_payload(batch_id, args.seed, created_at, quotas, args.prompt_version)
     if previous is not None:
-        previous_ids = [sample['sample_id'] for sample in previous['samples']]
-        current_ids = [sample['sample_id'] for sample in payload['samples']]
-        _require(previous_ids == current_ids, '同种子重建的样本清单不一致')
-        payload['answers'] = previous.get('answers', [])
-        payload['runs'] = previous.get('runs', [])
-        payload['history'] = previous.get('history', []) + payload['history']
+        _keep_previous_answers(payload, previous)
+    audit['batches'][batch_id] = payload
+    audit['active_batch_id'] = batch_id
+    audit['pilot_batch_id'] = audit['pilot_batch_id'] or batch_id
     _write_batch_materials(payload)
-    _write_json(audit_path, payload)
-    rejected = payload['rejected']
-    print(f'批次 {batch_id}: 样本 {len(payload["samples"])} 条，'
-          f'拒绝记录 {len(rejected)} 条（{dict(Counter(item["reason"] for item in rejected))}）')
-    for round_key, sheet in payload['sheets']['visual'].items():
-        print(f'联系表 visual 第 {round_key} 轮: {sheet["patches"]} 块，'
-              f'回读 {"通过" if sheet["ok"] else "失败"}，sha256={sheet["sha256"][:12]}')
-    for entry in payload['registered_baseline']:
-        output = entry['output']
-        print(f'五样本 {entry["anchor_id"]}: '
-              f'{output["family_id"]}/{output["tone_id"]}'
-              f' conf={output["confidence"]}')
+    if args.carry_answers_from:
+        carried = carry_over_answers(audit, payload, args.carry_answers_from, created_at)
+        print(f'从 {args.carry_answers_from} 继承 {carried} 条回答')
+    _refresh_dataset(audit)
+    _record_history(audit, 'generate', created_at, batch_id=batch_id,
+                    samples=len(payload['samples']), quotas=quotas)
+    _write_json(audit_path, audit)
+    _print_batch_summary(payload)
     print(f'审计数据已写入 {audit_path}')
 
 
 def _cmd_import(args: argparse.Namespace) -> None:
     audit_path = Path(args.audit_path)
     _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
-    audit = _load_json(audit_path)
+    audit = _load_audit(audit_path)
+    batch = audit['batches'].get(args.batch_id) if args.batch_id else _active_batch(audit)
+    _require(batch is not None, f'批次不存在: {args.batch_id}')
+    _require(args.prompt_version == str(batch['batch']['prompt_version']),
+             f'批次提示词版本为 {batch["batch"]["prompt_version"]}，'
+             f'与 --prompt-version {args.prompt_version} 不一致')
     run = import_responses(
-        audit,
+        batch,
         track=args.track,
         round_index=args.round_index,
         source_path=Path(args.file),
@@ -1150,22 +2151,109 @@ def _cmd_import(args: argparse.Namespace) -> None:
         imported_at=_now(),
         replace=args.replace,
     )
+    _record_history(audit, 'import', run['imported_at'],
+                    batch_id=batch['batch']['batch_id'], track=args.track,
+                    round=args.round_index, valid=run['valid'], invalid=run['invalid'],
+                    source_sha256=run['source_sha256'])
     _write_json(audit_path, audit)
     print(f'已导入 {args.track} 第 {args.round_index} 轮: '
           f'{run["line_count"]} 行，有效 {run["valid"]}，无效 {run["invalid"]}')
 
 
+def _cmd_propose_vocabulary(args: argparse.Namespace) -> None:
+    audit_path = Path(args.audit_path)
+    _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
+    audit = _load_audit(audit_path)
+    table = propose_vocabulary(_active_batch(audit), args.vocabulary_version)
+    _write_json(Path(args.out), table)
+    print(f'词表草稿: entries {len(table["entries"])}，excluded {len(table["excluded"])}，'
+          f'disputed {len(table["disputed"])}，unmapped {len(table["unmapped"])}')
+    if table['unmapped']:
+        print('未归类原始回答: ' + json.dumps(table['unmapped'], ensure_ascii=False))
+    print(f'草稿已写入 {args.out}；确认后运行 freeze-vocabulary')
+
+
+def _cmd_freeze_vocabulary(args: argparse.Namespace) -> None:
+    audit_path = Path(args.audit_path)
+    _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
+    audit = _load_audit(audit_path)
+    table = _load_json(Path(args.file))
+    vocabulary = freeze_vocabulary(audit, table, _now())
+    _refresh_dataset(audit)
+    _record_history(audit, 'freeze_vocabulary', vocabulary['confirmed_at'],
+                    version=vocabulary['version'],
+                    fingerprint=vocabulary['fingerprint'],
+                    entries=len(vocabulary['entries']))
+    _write_json(audit_path, audit)
+    print(f'词表已冻结: version {vocabulary["version"]}，'
+          f'entries {len(vocabulary["entries"])}，指纹 {vocabulary["fingerprint"][:12]}')
+
+
+def _cmd_freeze_acceptance(args: argparse.Namespace) -> None:
+    audit_path = Path(args.audit_path)
+    _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
+    audit = _load_audit(audit_path)
+    record = freeze_acceptance(audit, _load_json(Path(args.file)), _now(),
+                               replace=args.replace)
+    _record_history(audit, 'freeze_acceptance', record['confirmed_at'],
+                    fingerprint=record['fingerprint'],
+                    replaced_fingerprint=record.get('replaced_fingerprint'))
+    _write_json(audit_path, audit)
+    print(f'验收数值已冻结: 指纹 {record["fingerprint"][:12]}')
+
+
+def _cmd_consensus(args: argparse.Namespace) -> None:
+    audit_path = Path(args.audit_path)
+    _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
+    audit = _load_audit(audit_path)
+    vocabulary = cast(dict[str, Any], audit.get('vocabulary'))
+    _require(bool(vocabulary), '缺少冻结词表；请先运行 freeze-vocabulary')
+    audit['consensus'] = evaluate_consensus(_active_batch(audit), vocabulary, _now())
+    totals = audit['consensus']['totals']
+    _record_history(audit, 'consensus', audit['consensus']['evaluated_at'],
+                    batch_id=audit['consensus']['batch_id'],
+                    high_consensus=totals['status_counts']['high_consensus'])
+    _write_json(audit_path, audit)
+    print(f'共识: 样本 {totals["samples"]}，high_consensus '
+          f'{totals["status_counts"]["high_consensus"]}（{totals["high_consensus_rate"]}），'
+          f'disputed {totals["status_counts"]["disputed"]}，'
+          f'insufficient {totals["status_counts"]["insufficient"]}')
+    print(f'跨轨一致 {totals["cross_track_agreement"]["rate"]}，'
+          f'跨轮稳定 visual {totals["round_stability"]["visual"]["rate"]}'
+          f'／numeric {totals["round_stability"]["numeric"]["rate"]}')
+
+
+def _cmd_split(args: argparse.Namespace) -> None:
+    audit_path = Path(args.audit_path)
+    _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
+    audit = _load_audit(audit_path)
+    _refresh_dataset(audit)
+    split = apply_split(audit, args.seed, _now(), args.freeze)
+    _record_history(audit, 'split', split['created_at'], freeze=args.freeze,
+                    test_sha256=split['test']['sha256'], test_count=split['test']['count'])
+    _write_json(audit_path, audit)
+    for name in SPLITS:
+        entry = split['splits'][name]
+        print(f'{name}: 样本 {entry["samples"]}，分组 {entry["groups"]}，'
+              f'高共识 {entry["high_consensus"]}')
+    print(f'test 清单 {split["test"]["count"]} 条，'
+          f'sha256={split["test"]["sha256"][:12]}，'
+          f'{"已冻结" if split["test"]["frozen"] else "未冻结"}')
+    print(f'隔离检查: {"通过" if split["checks"]["isolated"] else "未通过"}')
+
+
 def _cmd_report(args: argparse.Namespace) -> None:
     audit_path = Path(args.audit_path)
     _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
-    audit = _load_json(audit_path)
+    audit = _load_audit(audit_path)
     model = _BaselineModel(MODEL_PATH)
-    report = build_report(audit, model, _now())
+    report = build_full_report(audit, model, _now())
     _write_json(Path(args.report_path), report)
     responses = report['responses']
     axis = report['achromatic_axis']
     flips = report['flip_audit']['summary']
-    print(f'基线报告: 模型 {report["model"]["version"]}，样本 {len(report["proxy_samples"])} 条，'
+    print(f'基线报告: 模型 {report["model"]["version"]}，'
+          f'样本 {len(report["proxy_samples"])} 条，'
           f'无彩轴 {axis["count"]} 条（非无彩色系 {axis["non_achromatic_family_count"]}）')
     print(f'翻转审计: 比较 {flips["comparison_count"]} 对，'
           f'family 翻转 {flips["family_flips"]}，完整名称翻转 {flips["full_name_flips"]}')
@@ -1176,13 +2264,19 @@ def _cmd_report(args: argparse.Namespace) -> None:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description='感知色名边界审计：采样、联系表、基线报告与回答导入')
+        description='感知色名边界审计：采样、标注导入、共识判定、数据划分与报告')
     sub = parser.add_subparsers(dest='command', required=True)
 
     generate = sub.add_parser('generate', help='生成审计批次与色块联系表')
     generate.add_argument('--seed', type=int, default=DEFAULT_SEED)
     generate.add_argument('--batch-id', default=None)
     generate.add_argument('--created-at', default=None)
+    generate.add_argument('--quotas-json', default=None,
+                          help='分层配额 JSON；改变配额须配新的 --batch-id')
+    generate.add_argument('--prompt-version', default=PROMPT_VERSION,
+                          choices=(PROMPT_VERSION, PROMPT_VERSION_CLOSED))
+    generate.add_argument('--carry-answers-from', default=None,
+                          help='把该批次中同 RGB 样本的回答并入新批次')
     generate.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
     generate.set_defaults(handler=_cmd_generate)
 
@@ -1191,13 +2285,44 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     import_cmd.add_argument('--round', type=int, required=True, dest='round_index')
     import_cmd.add_argument('--file', type=Path, required=True)
     import_cmd.add_argument('--model-id', required=True)
+    import_cmd.add_argument('--batch-id', default=None)
     import_cmd.add_argument('--prompt-version', default=PROMPT_VERSION)
     import_cmd.add_argument('--run-params', default='{}')
     import_cmd.add_argument('--replace', action='store_true')
     import_cmd.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
     import_cmd.set_defaults(handler=_cmd_import)
 
-    report = sub.add_parser('report', help='生成基线、无彩轴与翻转稳定性报告')
+    propose = sub.add_parser('propose-vocabulary',
+                             help='由原始自由回答生成词表草稿供开发者确认')
+    propose.add_argument('--out', type=Path, required=True)
+    propose.add_argument('--vocabulary-version', default='1.0')
+    propose.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
+    propose.set_defaults(handler=_cmd_propose_vocabulary)
+
+    freeze = sub.add_parser('freeze-vocabulary', help='确认并冻结基本色系词表')
+    freeze.add_argument('--file', type=Path, required=True)
+    freeze.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
+    freeze.set_defaults(handler=_cmd_freeze_vocabulary)
+
+    freeze_acceptance_cmd = sub.add_parser(
+        'freeze-acceptance', help='冻结最低分层支持数、阈值候选网格与验收数值')
+    freeze_acceptance_cmd.add_argument('--file', type=Path, required=True)
+    freeze_acceptance_cmd.add_argument('--replace', action='store_true',
+                                       help='显式替换已冻结的验收数值')
+    freeze_acceptance_cmd.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
+    freeze_acceptance_cmd.set_defaults(handler=_cmd_freeze_acceptance)
+
+    consensus = sub.add_parser('consensus', help='按冻结词表判定六轮共识')
+    consensus.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
+    consensus.set_defaults(handler=_cmd_consensus)
+
+    split = sub.add_parser('split', help='按锚点组划分 train／dev／test')
+    split.add_argument('--seed', type=int, default=DEFAULT_SEED)
+    split.add_argument('--freeze', action='store_true', help='冻结测试清单')
+    split.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
+    split.set_defaults(handler=_cmd_split)
+
+    report = sub.add_parser('report', help='生成基线、共识与划分报告')
     report.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
     report.add_argument('--report-path', type=Path, default=REPORT_PATH)
     report.set_defaults(handler=_cmd_report)
