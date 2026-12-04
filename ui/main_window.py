@@ -17,7 +17,6 @@ from core import get_config_manager, get_logger
 from core.config import CLOSE_ACTION_ASK, CLOSE_ACTION_QUIT, CLOSE_ACTION_TRAY
 from dialogs import CloseConfirmDialog
 from utils import tr, get_locale_manager, show_and_activate_window
-from version import version_manager
 from .color_wheel import HSBColorWheel, InteractiveColorWheel
 from .palette_tile import FloatingPaletteTile
 from .tray import create_tray
@@ -197,8 +196,7 @@ class MainWindow(FluentWindow):
         # 设置自定义标题栏
         self.setTitleBar(CustomTitleBar(self))
 
-        self._version = version_manager.get_version()
-        self.setWindowTitle(f"取色卡 · Color Card · {self._version}")
+        self.setWindowTitle(tr('app.name'))
         self.setMinimumSize(1095, 600)
 
         # 获取配置管理器（配置已在 main.py 中加载）

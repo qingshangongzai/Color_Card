@@ -239,6 +239,22 @@ def get_close_button_pressed_color():
     return QColor(255, 255, 255)
 
 
+# ========== 去线留白按钮颜色 ==========
+def get_quiet_button_bg_color():
+    """获取留白按钮背景颜色"""
+    return QColor(255, 255, 255, 10) if isDarkTheme() else QColor(0, 0, 0, 5)
+
+
+def get_quiet_button_hover_bg_color():
+    """获取留白按钮悬停背景颜色"""
+    return QColor(61, 61, 61) if isDarkTheme() else QColor(224, 224, 224)
+
+
+def get_quiet_button_pressed_bg_color():
+    """获取留白按钮按下背景颜色"""
+    return QColor(74, 74, 74) if isDarkTheme() else QColor(208, 208, 208)
+
+
 # ========== Zone框颜色 ==========
 def get_zone_background_color():
     """获取Zone框背景颜色"""
