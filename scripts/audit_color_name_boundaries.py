@@ -2210,7 +2210,8 @@ def build_report(audit: dict[str, Any], model: _BaselineModel,
             'count': len(axis),
             'non_achromatic_family_count': sum(
                 1 for item in axis
-                if item['family_id'] not in ACHROMATIC_FAMILIES),
+                if item['family_id'] is not None
+                and item['family_id'] not in ACHROMATIC_FAMILIES),
             'samples': axis,
         },
         'flip_audit': _flip_audit(model, audit.get('stability_anchors', [])),

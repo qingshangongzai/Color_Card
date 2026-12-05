@@ -1,13 +1,14 @@
-"""离线构建感知色名 kNN 模型与 dev 选择报告
+"""离线构建感知色名 kNN 模型与 dev 验收报告
 
 只使用标准库与 NumPy。按文件路径加载 `core/color_space.py` 与
 `core/color_naming.py`（装入合成包，不执行 `core/__init__.py`），
 避免把 PySide6 拉进离线构建；候选模型直接复用运行时的判定实现，
 不另写一份预测逻辑。
 
-训练样本由原 xkcd train 与代理高共识 train 标签合并；代理标签只提供
-主色系，不带 tone／修饰。代理 dev 只用于主色系错误率、状态覆盖率与
-阈值选择，代理 test 与原 xkcd test 在本构建中不读取、不评估。
+训练样本由原 xkcd train 与代理高共识 train 标签合并后按组去重；代理标签
+只提供主色系，不带 tone／修饰。k、结构与阈值均为冻结输入，构建不做选型；
+代理 dev 只用于主色系错误率与状态覆盖率的验收与登记。代理 test 与原
+xkcd test 在本构建中不读取、不评估。
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ DATA_ROWS = 949
 SOURCE_URL = 'https://xkcd.com/color/rgb.txt'
 LICENSE = 'CC0 1.0'
 LICENSE_URL = 'https://creativecommons.org/publicdomain/zero/1.0/'
-K_CANDIDATES = (8, 16, 32)
+# k、结构与阈值网格已冻结，构建不做选型；分组 CV 与 dev 指标只作登记
+K_CANDIDATES = (8,)
 KNN_EPS = 1e-3
 CV_FOLDS = 5
 CV_SEED = 0
@@ -49,7 +51,7 @@ BOOTSTRAP_SEED = 0
 SMALL_FAMILY_SUPPORT = 5
 MIN_COMPARABLE_SUPPORT = 5
 ACHROMATIC_FAMILIES = ('black', 'white', 'gray')
-STRUCTURES = ('M0', 'M1')
+STRUCTURES = ('M1',)
 PREFERRED_STRUCTURE = 'M1'
 # 常见色 UX sanity 检查；只报告模型实际输出，不作准确率、真值或选型依据
 COMMON_COLORS = (
@@ -393,12 +395,36 @@ def _merge_train(xkcd_train: list[dict[str, Any]],
     return merged
 
 
-def _thresholds(family_margin: float, top_weight: float, effective_ratio: float,
-                tone_margin: float) -> dict[str, float]:
+def _dedupe_groups(samples: list[dict[str, Any]]
+                   ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """同组只留离组 OKLab 质心最近的一条；xkcd 样本组都是单条"""
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for sample in samples:
+        groups[str(sample['group_id'])].append(sample)
+    kept: list[dict[str, Any]] = []
+    detail: list[dict[str, Any]] = []
+    removed = 0
+    for group_id in sorted(groups):
+        members = groups[group_id]
+        if len(members) == 1:
+            kept.append(members[0])
+            continue
+        points = np.asarray([member['oklab'] for member in members], dtype=np.float64)
+        centroid = points.mean(axis=0)
+        distances = np.linalg.norm(points - centroid, axis=1)
+        keep = members[int(np.argmin(distances))]
+        kept.append(keep)
+        dropped = sorted(str(member['name']) for member in members if member is not keep)
+        removed += len(dropped)
+        detail.append({'group_id': group_id, 'kept': str(keep['name']),
+                       'removed': dropped})
+    kept.sort(key=lambda sample: str(sample['name']))
+    return kept, {'groups': detail, 'removed_samples': removed}
+
+
+def _thresholds(family_margin: float, tone_margin: float) -> dict[str, float]:
     return {
         'family_margin': float(family_margin),
-        'family_top_weight': float(top_weight),
-        'effective_samples_per_k': float(effective_ratio),
         'tone_margin': float(tone_margin),
         'modifier_margin': float(tone_margin),
     }
@@ -407,17 +433,13 @@ def _thresholds(family_margin: float, top_weight: float, effective_ratio: float,
 def _configs(grid: dict[str, list[float]]) -> list[dict[str, Any]]:
     configs = []
     for family_margin in grid['family_margin']:
-        for top_weight in grid['family_top_weight']:
-            for effective_ratio in grid['effective_samples_per_k']:
-                for chroma_max in grid['low_chroma_c_max']:
-                    for tone_margin in grid['tone_margin']:
-                        configs.append({
-                            'family_margin': float(family_margin),
-                            'family_top_weight': float(top_weight),
-                            'effective_samples_per_k': float(effective_ratio),
-                            'low_chroma_c_max': float(chroma_max),
-                            'tone_margin': float(tone_margin),
-                        })
+        for chroma_max in grid['low_chroma_c_max']:
+            for tone_margin in grid['tone_margin']:
+                configs.append({
+                    'family_margin': float(family_margin),
+                    'low_chroma_c_max': float(chroma_max),
+                    'tone_margin': float(tone_margin),
+                })
     return configs
 
 
@@ -432,8 +454,6 @@ def _payload(structure: str, k: int, config: dict[str, Any],
         'k': k,
         'knn_eps': KNN_EPS,
         'status_thresholds': _thresholds(config['family_margin'],
-                                         config['family_top_weight'],
-                                         config['effective_samples_per_k'],
                                          config['tone_margin']),
         'low_chroma': {'chroma_max': config['low_chroma_c_max']},
         'allowed_tones': allowed_tones,
@@ -506,8 +526,7 @@ def _select_thresholds(train: list[dict[str, Any]], dev: list[dict[str, Any]],
 
 
 def _chosen_config(entry: dict[str, Any]) -> dict[str, Any]:
-    return {key: entry[key] for key in ('family_margin', 'family_top_weight',
-                                        'effective_samples_per_k', 'low_chroma_c_max',
+    return {key: entry[key] for key in ('family_margin', 'low_chroma_c_max',
                                         'tone_margin')}
 
 
@@ -708,12 +727,11 @@ def _model_version(source: dict[str, Any], structure: str, k: int,
                    config: dict[str, Any]) -> str:
     text = json.dumps({
         'schema_version': SCHEMA_VERSION,
+        'rule_set_version': int(naming.RULE_SET_VERSION),
         'structure': structure,
         'k': k,
         'knn_eps': KNN_EPS,
         'status_thresholds': _thresholds(config['family_margin'],
-                                         config['family_top_weight'],
-                                         config['effective_samples_per_k'],
                                          config['tone_margin']),
         'low_chroma': {'chroma_max': config['low_chroma_c_max']},
         'data_sha256': source['data_sha256'],
@@ -761,13 +779,12 @@ def _model_payload(structure: str, k: int, config: dict[str, Any],
     return {
         'version': version,
         'schema_version': SCHEMA_VERSION,
+        'rule_set_version': int(naming.RULE_SET_VERSION),
         'model_type': 'oklab_knn',
         'structure': structure,
         'k': k,
         'knn_eps': KNN_EPS,
         'status_thresholds': _thresholds(config['family_margin'],
-                                         config['family_top_weight'],
-                                         config['effective_samples_per_k'],
                                          config['tone_margin']),
         'low_chroma': {'chroma_max': config['low_chroma_c_max']},
         'families': list(FAMILIES),
@@ -836,9 +853,9 @@ def _report_payload(model_payload: dict[str, Any], dev_rows: list[dict[str, Any]
         },
         'source': model_payload['source'],
         'selection': {
-            'order': ['k 由分组 CV 的 family-top 宏 F1 选定（不看状态阈值）',
-                      '关键分层不退化', 'dev 主色系错误率',
-                      'dev 确定输出覆盖率', 'M1 优先'],
+            'order': ['k、结构与阈值均为冻结输入，构建不做选择',
+                      '分组 CV 只登记，不参与选型',
+                      'dev 只用于验收与指标登记'],
             'k_comparison': _k_comparison(matrix),
             'candidates': matrix,
             'thresholds_evaluated': sum(entry['thresholds_evaluated']
@@ -872,7 +889,7 @@ def _report_payload(model_payload: dict[str, Any], dev_rows: list[dict[str, Any]
 def _report_notes() -> list[str]:
     return [
         ('代理标签只提供主色系，tone 与修饰只来自原 xkcd 训练样本；'
-         '代理 dev 只用于主色系错误率、状态覆盖率与阈值选择。'),
+         '代理 dev 只用于主色系错误率与状态覆盖率的验收与登记。'),
         ('dev 的分层支持数不足时只报告 bootstrap 区间与缺口，不宣称通过；'
          '区间按锚点组重采样 1000 次、seed 0、95%。'),
         ('代理 test 与原 xkcd test 在本报告中未评估；两个结果块只预留结构。'),
@@ -881,8 +898,8 @@ def _report_notes() -> list[str]:
         ('完整名称准确率只在 xkcd 分组交叉验证中计算；代理样本没有 tone 与修饰真值。'),
         ('低彩路由只改变低彩输入的候选证据判定与 uncertain 原因，'
          '不改变近邻窗口，也不复用审计采样窗口的数值。'),
-        ('k 由合并 train 的分组交叉验证 family-top 宏 F1 选定；该指标不读状态阈值，'
-         'dev 只用于结构、阈值与状态覆盖率，不参与 k 选择。'),
+        ('k、结构与阈值已冻结，构建不做选择；分组 CV 与 dev 指标只作登记，'
+         'dev 同时用作验收。'),
         ('ux_sanity 只列常见色的最终输出，用来看是否被误判为不确定；'
          '它不是准确率、不是真值，也不参与选型。'),
     ]
@@ -905,11 +922,9 @@ def _k_scores(entries: list[dict[str, Any]]) -> dict[int, float]:
 
 
 def _choose_candidate(candidates: list[dict[str, Any]]) -> dict[str, Any]:
-    """k 先由合并 train 的分组 CV family-top 宏 F1 选定，再在选定 k 内比较 dev
+    """k 与结构已冻结；候选只剩一个组合，按登记顺序返回
 
-    family-top 指标不读状态阈值，避免 dev 调好的阈值反过来影响 k 选择；
-    dev 只用于结构、阈值与状态覆盖率。k 定后按
-    分层不退化 → 错误率 → 覆盖率 → M1 优先 选择结构。
+    分组 CV 与 dev 指标只写入报告，不改变候选选择。
     """
     scores = _k_scores(candidates)
     chosen_k = min(scores, key=lambda k: (-scores[k], k))
@@ -935,7 +950,7 @@ def _select_candidates(train: list[dict[str, Any]], dev: list[dict[str, Any]],
                        allowed_modifiers: dict[str, list[str]]
                        ) -> tuple[dict[str, Any], dict[tuple[str, int], dict[str, Any]],
                                   list[dict[str, Any]]]:
-    """对预注册的 2 结构与 3 个 k 组合选择 dev 阈值，并按固定顺序比较"""
+    """对冻结的单点结构与 k 组合评估 dev 指标，并按登记顺序生成候选矩阵"""
     grid = audit['acceptance']['threshold_grid']
     acceptance = audit['acceptance']['acceptance']
     matrix: list[dict[str, Any]] = []
@@ -975,6 +990,10 @@ def build() -> None:
     for sample in xkcd_all:
         sample.pop('xkcd_split', None)
     train = _merge_train(xkcd_train, proxy_train)
+    train, dedup = _dedupe_groups(train)
+    proxy_report['dedup'] = dedup
+    proxy_report['proxy_train_samples'] = sum(1 for sample in train
+                                              if sample['source'] == 'proxy')
     _require(len(xkcd_train) == 751, f'xkcd train 应为 751 条，实际 {len(xkcd_train)}')
     check_achromatic(train, allowed_tones, allowed_modifiers)
 
@@ -1007,8 +1026,7 @@ def build() -> None:
 def check_achromatic(train: list[dict[str, Any]], allowed_tones: dict[str, list[str]],
                      allowed_modifiers: dict[str, list[str]]) -> None:
     """严格无彩色硬约束：全部 256 个 (v,v,v) 只能返回 black／white／gray 候选"""
-    baseline = {'family_margin': 0.0, 'family_top_weight': 0.0,
-                'effective_samples_per_k': 0.0, 'low_chroma_c_max': 0.0,
+    baseline = {'family_margin': 0.0, 'low_chroma_c_max': 0.0,
                 'tone_margin': 0.0}
     model = naming.KnnColorModel(
         _payload(PREFERRED_STRUCTURE, K_CANDIDATES[0], baseline, train,

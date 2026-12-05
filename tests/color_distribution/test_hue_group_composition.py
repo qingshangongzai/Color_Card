@@ -399,9 +399,9 @@ def test_uncertain_groups_split_by_candidates_and_reasons():
             'area': 1.0, 'chroma': 0.1, 'candidate_family_ids': ['brown', 'red'],
             'uncertainty_reasons': ['family_competition', 'low_chroma_boundary'],
             'best': (1.0, 0.1, 0), 'rgb': (110, 80, 70)},
-        (('blue',), ('sparse_neighbors',)): {
+        (('blue',), ('family_competition',)): {
             'area': 2.0, 'chroma': 0.2, 'candidate_family_ids': ['blue'],
-            'uncertainty_reasons': ['sparse_neighbors'],
+            'uncertainty_reasons': ['family_competition'],
             'best': (2.0, 0.2, 0), 'rgb': (20, 30, 90)},
     }
     item = e._hue_group_uncertain_item(groups, 100.0, 10.0)

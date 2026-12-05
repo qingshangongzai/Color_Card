@@ -177,7 +177,6 @@ _UNCERTAIN_KEYS = {
     'color_distribution.color_name_uncertain': set(),
     'color_distribution.uncertain_reason_family_competition': set(),
     'color_distribution.uncertain_reason_modifier_competition': set(),
-    'color_distribution.uncertain_reason_sparse_neighbors': set(),
     'color_distribution.uncertain_reason_low_chroma_boundary': set(),
     'color_distribution.hue_group_detail_candidates': set(),
     'color_distribution.hue_group_detail_uncertainty': set(),

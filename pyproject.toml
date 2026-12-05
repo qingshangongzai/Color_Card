@@ -5,6 +5,8 @@ ignore_names = [
     "tone_range_confidence",
     "_img_array",
     "MAX_IMAGE_PIXELS",
+    # core/color_naming.py - 由 scripts/build_color_name_model.py 读取并写入模型指纹，Vulture 扫描范围不含 scripts/
+    "RULE_SET_VERSION",
     # installer/core/shortcut_installer.py - WScript.Shell COM 属性写入（Vulture 无法识别外部 API）
     "Targetpath",
     "Arguments",

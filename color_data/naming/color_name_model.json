@@ -223,6 +223,7 @@
     "chroma_max": 0.03
   },
   "model_type": "oklab_knn",
+  "rule_set_version": 1,
   "samples": [
     {
       "family_id": "green",
@@ -12625,6 +12626,46 @@
       "tone_id": null
     },
     {
+      "family_id": "black",
+      "group_id": "sample:s0590bb8c",
+      "has_modifier_labels": false,
+      "hex": "#09080d",
+      "hue_modifier_id": null,
+      "name": "s0590bb8c",
+      "oklab": [
+        0.13847,
+        0.004711,
+        -0.01023
+      ],
+      "rgb": [
+        9,
+        8,
+        13
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "red",
+      "group_id": "sample:s0916f7aa",
+      "has_modifier_labels": false,
+      "hex": "#810f0c",
+      "hue_modifier_id": null,
+      "name": "s0916f7aa",
+      "oklab": [
+        0.386967,
+        0.129494,
+        0.070307
+      ],
+      "rgb": [
+        129,
+        15,
+        12
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "red",
       "group_id": "sample:s0943e270",
       "has_modifier_labels": false,
@@ -12705,21 +12746,21 @@
       "tone_id": null
     },
     {
-      "family_id": "black",
-      "group_id": "anchor:near_black_blue",
+      "family_id": "purple",
+      "group_id": "sample:s10d32149",
       "has_modifier_labels": false,
-      "hex": "#050200",
+      "hex": "#77456b",
       "hue_modifier_id": null,
-      "name": "s0c7ea545",
+      "name": "s10d32149",
       "oklab": [
-        0.092038,
-        0.005707,
-        0.018748
+        0.463074,
+        0.0794,
+        -0.034793
       ],
       "rgb": [
-        5,
-        2,
-        0
+        119,
+        69,
+        107
       ],
       "source": "proxy",
       "tone_id": null
@@ -12825,6 +12866,26 @@
       "tone_id": null
     },
     {
+      "family_id": "orange",
+      "group_id": "sample:s1bd5f7fc",
+      "has_modifier_labels": false,
+      "hex": "#a05a06",
+      "hue_modifier_id": null,
+      "name": "s1bd5f7fc",
+      "oklab": [
+        0.537684,
+        0.060023,
+        0.10738
+      ],
+      "rgb": [
+        160,
+        90,
+        6
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "pink",
       "group_id": "sample:s1c48287b",
       "has_modifier_labels": false,
@@ -12840,6 +12901,26 @@
         255,
         225,
         228
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "green",
+      "group_id": "sample:s1d3b2707",
+      "has_modifier_labels": false,
+      "hex": "#0f2005",
+      "hue_modifier_id": null,
+      "name": "s1d3b2707",
+      "oklab": [
+        0.220848,
+        -0.03775,
+        0.037382
+      ],
+      "rgb": [
+        15,
+        32,
+        5
       ],
       "source": "proxy",
       "tone_id": null
@@ -12880,6 +12961,26 @@
         92,
         72,
         92
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "brown",
+      "group_id": "sample:s26da911d",
+      "has_modifier_labels": false,
+      "hex": "#633f35",
+      "hue_modifier_id": null,
+      "name": "s26da911d",
+      "oklab": [
+        0.406789,
+        0.043219,
+        0.031664
+      ],
+      "rgb": [
+        99,
+        63,
+        53
       ],
       "source": "proxy",
       "tone_id": null
@@ -13105,6 +13206,26 @@
       "tone_id": null
     },
     {
+      "family_id": "gray",
+      "group_id": "sample:s36522bef",
+      "has_modifier_labels": false,
+      "hex": "#383839",
+      "hue_modifier_id": null,
+      "name": "s36522bef",
+      "oklab": [
+        0.341064,
+        0.000484,
+        -0.001653
+      ],
+      "rgb": [
+        56,
+        56,
+        57
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "pink",
       "group_id": "sample:s3691ae60",
       "has_modifier_labels": false,
@@ -13185,6 +13306,26 @@
       "tone_id": null
     },
     {
+      "family_id": "pink",
+      "group_id": "sample:s374785a6",
+      "has_modifier_labels": false,
+      "hex": "#e3a2aa",
+      "hue_modifier_id": null,
+      "name": "s374785a6",
+      "oklab": [
+        0.776381,
+        0.076402,
+        0.014685
+      ],
+      "rgb": [
+        227,
+        162,
+        170
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "blue",
       "group_id": "sample:s3930d8bd",
       "has_modifier_labels": false,
@@ -13205,6 +13346,26 @@
       "tone_id": null
     },
     {
+      "family_id": "purple",
+      "group_id": "sample:s3a7a43be",
+      "has_modifier_labels": false,
+      "hex": "#3a2335",
+      "hue_modifier_id": null,
+      "name": "s3a7a43be",
+      "oklab": [
+        0.292495,
+        0.041321,
+        -0.019357
+      ],
+      "rgb": [
+        58,
+        35,
+        53
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "red",
       "group_id": "sample:s3d74d3af",
       "has_modifier_labels": false,
@@ -13220,26 +13381,6 @@
         160,
         45,
         34
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
-      "has_modifier_labels": false,
-      "hex": "#eff4f2",
-      "hue_modifier_id": null,
-      "name": "s3ebef1d2",
-      "oklab": [
-        0.96281,
-        -0.005842,
-        0.000983
-      ],
-      "rgb": [
-        239,
-        244,
-        242
       ],
       "source": "proxy",
       "tone_id": null
@@ -13285,21 +13426,21 @@
       "tone_id": null
     },
     {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
+      "family_id": "blue",
+      "group_id": "sample:s4b2bb76b",
       "has_modifier_labels": false,
-      "hex": "#ecf2f9",
+      "hex": "#8ec0e9",
       "hue_modifier_id": null,
-      "name": "s484e4d6a",
+      "name": "s4b2bb76b",
       "oklab": [
-        0.958633,
-        -0.003502,
-        -0.010835
+        0.787428,
+        -0.034866,
+        -0.070676
       ],
       "rgb": [
-        236,
-        242,
-        249
+        142,
+        192,
+        233
       ],
       "source": "proxy",
       "tone_id": null
@@ -13340,6 +13481,26 @@
         103,
         80,
         109
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "green",
+      "group_id": "sample:s4d497089",
+      "has_modifier_labels": false,
+      "hex": "#93ab69",
+      "hue_modifier_id": null,
+      "name": "s4d497089",
+      "oklab": [
+        0.706765,
+        -0.053895,
+        0.07693
+      ],
+      "rgb": [
+        147,
+        171,
+        105
       ],
       "source": "proxy",
       "tone_id": null
@@ -13425,6 +13586,26 @@
       "tone_id": null
     },
     {
+      "family_id": "brown",
+      "group_id": "sample:s5578b970",
+      "has_modifier_labels": false,
+      "hex": "#895530",
+      "hue_modifier_id": null,
+      "name": "s5578b970",
+      "oklab": [
+        0.500282,
+        0.049878,
+        0.070524
+      ],
+      "rgb": [
+        137,
+        85,
+        48
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "red",
       "group_id": "sample:s56b85afd",
       "has_modifier_labels": false,
@@ -13440,6 +13621,26 @@
         142,
         11,
         47
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "gray",
+      "group_id": "sample:s597008df",
+      "has_modifier_labels": false,
+      "hex": "#696c6b",
+      "hue_modifier_id": null,
+      "name": "s597008df",
+      "oklab": [
+        0.528326,
+        -0.003981,
+        0.000393
+      ],
+      "rgb": [
+        105,
+        108,
+        107
       ],
       "source": "proxy",
       "tone_id": null
@@ -13585,6 +13786,26 @@
       "tone_id": null
     },
     {
+      "family_id": "brown",
+      "group_id": "sample:s6b35f287",
+      "has_modifier_labels": false,
+      "hex": "#402017",
+      "hue_modifier_id": null,
+      "name": "s6b35f287",
+      "oklab": [
+        0.28499,
+        0.042006,
+        0.031166
+      ],
+      "rgb": [
+        64,
+        32,
+        23
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "red",
       "group_id": "sample:s6b9cd51f",
       "has_modifier_labels": false,
@@ -13625,41 +13846,41 @@
       "tone_id": null
     },
     {
-      "family_id": "gray",
-      "group_id": "anchor:mid_gray",
+      "family_id": "black",
+      "group_id": "sample:s6f1b63bd",
       "has_modifier_labels": false,
-      "hex": "#666264",
+      "hex": "#1c1c1c",
       "hue_modifier_id": null,
-      "name": "s716f8d11",
+      "name": "s6f1b63bd",
       "oklab": [
-        0.500485,
-        0.005727,
-        -0.001486
+        0.22645,
+        0.0,
+        0.0
       ],
       "rgb": [
-        102,
-        98,
-        100
+        28,
+        28,
+        28
       ],
       "source": "proxy",
       "tone_id": null
     },
     {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
+      "family_id": "gray",
+      "group_id": "sample:s71483b10",
       "has_modifier_labels": false,
-      "hex": "#f2f5f5",
+      "hex": "#78756d",
       "hue_modifier_id": null,
-      "name": "s73b968c3",
+      "name": "s71483b10",
       "oklab": [
-        0.967875,
-        -0.003055,
-        -0.00094
+        0.562608,
+        4.7e-05,
+        0.012624
       ],
       "rgb": [
-        242,
-        245,
-        245
+        120,
+        117,
+        109
       ],
       "source": "proxy",
       "tone_id": null
@@ -13865,26 +14086,6 @@
       "tone_id": null
     },
     {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
-      "has_modifier_labels": false,
-      "hex": "#f0f8f2",
-      "hue_modifier_id": null,
-      "name": "s8b179c57",
-      "oklab": [
-        0.971459,
-        -0.010367,
-        0.005129
-      ],
-      "rgb": [
-        240,
-        248,
-        242
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
       "family_id": "green",
       "group_id": "sample:s8ba3bc06",
       "has_modifier_labels": false,
@@ -14025,26 +14226,6 @@
       "tone_id": null
     },
     {
-      "family_id": "black",
-      "group_id": "anchor:near_black_blue",
-      "has_modifier_labels": false,
-      "hex": "#000201",
-      "hue_modifier_id": null,
-      "name": "s97bf97a8",
-      "oklab": [
-        0.075042,
-        -0.01519,
-        0.003962
-      ],
-      "rgb": [
-        0,
-        2,
-        1
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
       "family_id": "yellow",
       "group_id": "sample:s982449a1",
       "has_modifier_labels": false,
@@ -14060,6 +14241,26 @@
         228,
         212,
         146
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "brown",
+      "group_id": "sample:s99132c44",
+      "has_modifier_labels": false,
+      "hex": "#9c806c",
+      "hue_modifier_id": null,
+      "name": "s99132c44",
+      "oklab": [
+        0.620785,
+        0.024434,
+        0.03807
+      ],
+      "rgb": [
+        156,
+        128,
+        108
       ],
       "source": "proxy",
       "tone_id": null
@@ -14100,6 +14301,26 @@
         5,
         5,
         6
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "blue",
+      "group_id": "sample:s9f209948",
+      "has_modifier_labels": false,
+      "hex": "#a8c6da",
+      "hue_modifier_id": null,
+      "name": "s9f209948",
+      "oklab": [
+        0.810903,
+        -0.023241,
+        -0.036157
+      ],
+      "rgb": [
+        168,
+        198,
+        218
       ],
       "source": "proxy",
       "tone_id": null
@@ -14146,20 +14367,40 @@
     },
     {
       "family_id": "black",
-      "group_id": "anchor:near_black_blue",
+      "group_id": "sample:sa92b689b",
       "has_modifier_labels": false,
-      "hex": "#010000",
+      "hex": "#090f11",
       "hue_modifier_id": null,
-      "name": "sacd79dc7",
+      "name": "sa92b689b",
       "oklab": [
-        0.042201,
-        0.015112,
-        0.008457
+        0.163006,
+        -0.007913,
+        -0.006676
       ],
       "rgb": [
-        1,
-        0,
-        0
+        9,
+        15,
+        17
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "pink",
+      "group_id": "sample:sac2ea467",
+      "has_modifier_labels": false,
+      "hex": "#b48d98",
+      "hue_modifier_id": null,
+      "name": "sac2ea467",
+      "oklab": [
+        0.683263,
+        0.049423,
+        -0.000179
+      ],
+      "rgb": [
+        180,
+        141,
+        152
       ],
       "source": "proxy",
       "tone_id": null
@@ -14465,6 +14706,46 @@
       "tone_id": "vivid"
     },
     {
+      "family_id": "green",
+      "group_id": "sample:sb08599f9",
+      "has_modifier_labels": false,
+      "hex": "#d9f7cc",
+      "hue_modifier_id": null,
+      "name": "sb08599f9",
+      "oklab": [
+        0.94333,
+        -0.046901,
+        0.044958
+      ],
+      "rgb": [
+        217,
+        247,
+        204
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "black",
+      "group_id": "sample:sb110acb5",
+      "has_modifier_labels": false,
+      "hex": "#1f1c1e",
+      "hue_modifier_id": null,
+      "name": "sb110acb5",
+      "oklab": [
+        0.230659,
+        0.005497,
+        -0.002246
+      ],
+      "rgb": [
+        31,
+        28,
+        30
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "brown",
       "group_id": "sample:sb11a2e3b",
       "has_modifier_labels": false,
@@ -14505,41 +14786,21 @@
       "tone_id": null
     },
     {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
+      "family_id": "green",
+      "group_id": "sample:sb2637396",
       "has_modifier_labels": false,
-      "hex": "#f0f2f9",
+      "hex": "#9eb29e",
       "hue_modifier_id": null,
-      "name": "sb1f14c11",
+      "name": "sb2637396",
       "oklab": [
-        0.961633,
-        0.000562,
-        -0.009577
+        0.742428,
+        -0.029538,
+        0.020528
       ],
       "rgb": [
-        240,
-        242,
-        249
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
-      "has_modifier_labels": false,
-      "hex": "#eff1f5",
-      "hue_modifier_id": null,
-      "name": "sb68d1e9c",
-      "oklab": [
-        0.957761,
-        -0.00055,
-        -0.005741
-      ],
-      "rgb": [
-        239,
-        241,
-        245
+        158,
+        178,
+        158
       ],
       "source": "proxy",
       "tone_id": null
@@ -14565,21 +14826,21 @@
       "tone_id": null
     },
     {
-      "family_id": "black",
-      "group_id": "anchor:near_black_blue",
+      "family_id": "pink",
+      "group_id": "sample:sb7f65c73",
       "has_modifier_labels": false,
-      "hex": "#050201",
+      "hex": "#dfc0c7",
       "hue_modifier_id": null,
-      "name": "sba470a65",
+      "name": "sb7f65c73",
       "oklab": [
-        0.093146,
-        0.008913,
-        0.010204
+        0.836223,
+        0.036347,
+        0.001676
       ],
       "rgb": [
-        5,
-        2,
-        1
+        223,
+        192,
+        199
       ],
       "source": "proxy",
       "tone_id": null
@@ -14640,26 +14901,6 @@
         181,
         246,
         198
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
-      "family_id": "gray",
-      "group_id": "anchor:mid_gray",
-      "has_modifier_labels": false,
-      "hex": "#5f5f63",
-      "hue_modifier_id": null,
-      "name": "sbf0ff49a",
-      "oklab": [
-        0.48686,
-        0.001758,
-        -0.006066
-      ],
-      "rgb": [
-        95,
-        95,
-        99
       ],
       "source": "proxy",
       "tone_id": null
@@ -14740,6 +14981,26 @@
         126,
         108,
         96
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "gray",
+      "group_id": "sample:sc4a2bae8",
+      "has_modifier_labels": false,
+      "hex": "#c8c3bd",
+      "hue_modifier_id": null,
+      "name": "sc4a2bae8",
+      "oklab": [
+        0.819512,
+        0.002992,
+        0.009572
+      ],
+      "rgb": [
+        200,
+        195,
+        189
       ],
       "source": "proxy",
       "tone_id": null
@@ -14905,26 +15166,6 @@
       "tone_id": null
     },
     {
-      "family_id": "black",
-      "group_id": "anchor:near_black_blue",
-      "has_modifier_labels": false,
-      "hex": "#020001",
-      "hue_modifier_id": null,
-      "name": "scea67d8b",
-      "oklab": [
-        0.056472,
-        0.023192,
-        -0.006319
-      ],
-      "rgb": [
-        2,
-        0,
-        1
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
       "family_id": "brown",
       "group_id": "sample:scf627d89",
       "has_modifier_labels": false,
@@ -14965,41 +15206,21 @@
       "tone_id": null
     },
     {
-      "family_id": "white",
-      "group_id": "anchor:near_white_blue",
+      "family_id": "blue",
+      "group_id": "sample:sd16d712f",
       "has_modifier_labels": false,
-      "hex": "#eceef6",
+      "hex": "#5c6db7",
       "hue_modifier_id": null,
-      "name": "sd2343032",
+      "name": "sd16d712f",
       "oklab": [
-        0.949897,
-        0.000932,
-        -0.010894
+        0.555191,
+        0.004739,
+        -0.116556
       ],
       "rgb": [
-        236,
-        238,
-        246
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
-      "family_id": "gray",
-      "group_id": "anchor:mid_gray",
-      "has_modifier_labels": false,
-      "hex": "#646463",
-      "hue_modifier_id": null,
-      "name": "sd529ff61",
-      "oklab": [
-        0.502901,
-        -0.000442,
-        0.001496
-      ],
-      "rgb": [
-        100,
-        100,
-        99
+        92,
+        109,
+        183
       ],
       "source": "proxy",
       "tone_id": null
@@ -15040,6 +15261,26 @@
         239,
         186,
         180
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "red",
+      "group_id": "sample:sd645f832",
+      "has_modifier_labels": false,
+      "hex": "#e5181f",
+      "hue_modifier_id": null,
+      "name": "sd645f832",
+      "oklab": [
+        0.586292,
+        0.204302,
+        0.105629
+      ],
+      "rgb": [
+        229,
+        24,
+        31
       ],
       "source": "proxy",
       "tone_id": null
@@ -15125,6 +15366,66 @@
       "tone_id": null
     },
     {
+      "family_id": "orange",
+      "group_id": "sample:sdb791661",
+      "has_modifier_labels": false,
+      "hex": "#f9d6b1",
+      "hue_modifier_id": null,
+      "name": "sdb791661",
+      "oklab": [
+        0.896433,
+        0.022935,
+        0.058094
+      ],
+      "rgb": [
+        249,
+        214,
+        177
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "pink",
+      "group_id": "sample:sdc87324a",
+      "has_modifier_labels": false,
+      "hex": "#ac8d91",
+      "hue_modifier_id": null,
+      "name": "sdc87324a",
+      "oklab": [
+        0.673131,
+        0.037374,
+        0.00619
+      ],
+      "rgb": [
+        172,
+        141,
+        145
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
+      "family_id": "red",
+      "group_id": "sample:sdf588730",
+      "has_modifier_labels": false,
+      "hex": "#5f1225",
+      "hue_modifier_id": null,
+      "name": "sdf588730",
+      "oklab": [
+        0.324628,
+        0.106715,
+        0.022295
+      ],
+      "rgb": [
+        95,
+        18,
+        37
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "gray",
       "group_id": "sample:sdf6c5ad6",
       "has_modifier_labels": false,
@@ -15140,26 +15441,6 @@
         140,
         141,
         140
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
-      "family_id": "gray",
-      "group_id": "anchor:mid_gray",
-      "has_modifier_labels": false,
-      "hex": "#626566",
-      "hue_modifier_id": null,
-      "name": "sdfa130aa",
-      "oklab": [
-        0.504434,
-        -0.003145,
-        -0.002598
-      ],
-      "rgb": [
-        98,
-        101,
-        102
       ],
       "source": "proxy",
       "tone_id": null
@@ -15205,6 +15486,26 @@
       "tone_id": null
     },
     {
+      "family_id": "black",
+      "group_id": "sample:se1059b5a",
+      "has_modifier_labels": false,
+      "hex": "#020306",
+      "hue_modifier_id": null,
+      "name": "se1059b5a",
+      "oklab": [
+        0.097188,
+        -0.001096,
+        -0.01246
+      ],
+      "rgb": [
+        2,
+        3,
+        6
+      ],
+      "source": "proxy",
+      "tone_id": null
+    },
+    {
       "family_id": "brown",
       "group_id": "sample:se17114ef",
       "has_modifier_labels": false,
@@ -15245,21 +15546,21 @@
       "tone_id": null
     },
     {
-      "family_id": "black",
-      "group_id": "anchor:near_black_blue",
+      "family_id": "green",
+      "group_id": "sample:se7082f87",
       "has_modifier_labels": false,
-      "hex": "#000002",
+      "hex": "#a2cda0",
       "hue_modifier_id": null,
-      "name": "se7f497b8",
+      "name": "se7082f87",
       "oklab": [
-        0.038273,
-        -0.002748,
-        -0.026378
+        0.805555,
+        -0.062251,
+        0.04574
       ],
       "rgb": [
-        0,
-        0,
-        2
+        162,
+        205,
+        160
       ],
       "source": "proxy",
       "tone_id": null
@@ -15485,26 +15786,6 @@
       "tone_id": "muted"
     },
     {
-      "family_id": "gray",
-      "group_id": "anchor:mid_gray",
-      "has_modifier_labels": false,
-      "hex": "#646569",
-      "hue_modifier_id": null,
-      "name": "sf26ea4a8",
-      "oklab": [
-        0.507215,
-        0.000544,
-        -0.006374
-      ],
-      "rgb": [
-        100,
-        101,
-        105
-      ],
-      "source": "proxy",
-      "tone_id": null
-    },
-    {
       "family_id": "black",
       "group_id": "sample:sf3176ea4",
       "has_modifier_labels": false,
@@ -15545,21 +15826,21 @@
       "tone_id": null
     },
     {
-      "family_id": "black",
-      "group_id": "anchor:near_black_blue",
+      "family_id": "pink",
+      "group_id": "sample:sf6b932b7",
       "has_modifier_labels": false,
-      "hex": "#020200",
+      "hex": "#e884a0",
       "hue_modifier_id": null,
-      "name": "sf8720d8a",
+      "name": "sf6b932b7",
       "oklab": [
-        0.081962,
-        -0.006043,
-        0.016813
+        0.728841,
+        0.125726,
+        0.005977
       ],
       "rgb": [
-        2,
-        2,
-        0
+        232,
+        132,
+        160
       ],
       "source": "proxy",
       "tone_id": null
@@ -17867,9 +18148,9 @@
   ],
   "schema_version": 2,
   "source": {
-    "acceptance_fingerprint": "1c3abb548e9af1f140f7c4f9512bcebc32bf7f8a7b10a4ff578b5c56f1040832",
+    "acceptance_fingerprint": "1197274386c95d7314fdc39076f2697f27c570c10219c94a9e4438b9dd699f03",
     "audit_path": "color_data/naming/boundary_audit.json",
-    "audit_sha256": "f736e553bcc893cff944eb744ed9b2dc39dbe17735c037f6b40709084bb030f6",
+    "audit_sha256": "a059d1fb2afb563aa6c5ac91d8f29c67b16c7044b02831e32b61178e881fef7e",
     "audit_version": "2.0",
     "data_rows": 949,
     "data_sha256": "450cca88fa6fa9a1e79c969969e05e6900b41a94f0a3a5f134e3d0b79077f890",
@@ -17879,36 +18160,76 @@
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "mapping_sha256": "cd5c1a29d74d9f764c34eba6db19c257968ad70899492ef60c7e65bfdd8f4f67",
     "proxy": {
+      "dedup": {
+        "groups": [
+          {
+            "group_id": "anchor:mid_gray",
+            "kept": "sbca81a79",
+            "removed": [
+              "s716f8d11",
+              "sbf0ff49a",
+              "sd529ff61",
+              "sdfa130aa",
+              "sf26ea4a8"
+            ]
+          },
+          {
+            "group_id": "anchor:near_black_blue",
+            "kept": "sfdcc7548",
+            "removed": [
+              "s0c7ea545",
+              "s97bf97a8",
+              "sacd79dc7",
+              "sba470a65",
+              "scea67d8b",
+              "se7f497b8",
+              "sf8720d8a"
+            ]
+          },
+          {
+            "group_id": "anchor:near_white_blue",
+            "kept": "s31947cbf",
+            "removed": [
+              "s3ebef1d2",
+              "s484e4d6a",
+              "s73b968c3",
+              "s8b179c57",
+              "sb1f14c11",
+              "sb68d1e9c",
+              "sd2343032"
+            ]
+          }
+        ],
+        "removed_samples": 19
+      },
       "dev_duplicates": [],
-      "dev_samples": 80,
+      "dev_samples": 117,
       "duplicate_inherited_test": [],
       "duplicate_inherited_train": [
         "s7c01691d"
       ],
       "excluded_from_training": 118,
-      "proxy_train_samples": 131,
+      "proxy_train_samples": 145,
       "source_conflicts": [],
       "test_evaluated": false,
-      "test_samples": 70,
-      "train_labels": 132
+      "test_samples": 140,
+      "train_labels": 165
     },
     "url": "https://xkcd.com/color/rgb.txt",
     "vocabulary_fingerprint": "eb5a2ca1c019f49d96491751dfa64fa63016ca342263b11a723581478917783e",
     "vocabulary_version": "2.0"
   },
   "split": {
-    "dev_samples": 80,
-    "proxy_test_samples": 70,
-    "proxy_train_samples": 131,
+    "dev_samples": 117,
+    "proxy_test_samples": 140,
+    "proxy_train_samples": 145,
     "seed": 0,
     "test_ratio": 0.2,
-    "train_samples": 882,
+    "train_samples": 896,
     "xkcd_train_samples": 751
   },
   "status_thresholds": {
-    "effective_samples_per_k": 0.35,
     "family_margin": 0.05,
-    "family_top_weight": 0.5,
     "modifier_margin": 0.05,
     "tone_margin": 0.05
   },
@@ -17922,5 +18243,5 @@
     "pale",
     "muted"
   ],
-  "version": "2.0-69f4d33d6c99"
+  "version": "2.0-06e77d050027"
 }

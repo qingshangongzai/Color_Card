@@ -5,7 +5,8 @@
 模型数据位于 color_data/naming/color_name_model.json，延迟加载且加载后只读。
 
 输出为 schema 2 三态契约：family 稳定且修饰稳定为 named，family 稳定但
-修饰竞争为 broad，family 竞争或证据不足为 uncertain。严格无彩色先在
+修饰竞争为 broad，family 竞争为 uncertain。只允许一个名称的单名色系
+（现模型为黑、白）在色系稳定后直接给 named／none。严格无彩色先在
 black／white／gray 训练候选内取近邻，再投票，不先取全模型的最近 k 个。
 """
 
@@ -37,9 +38,9 @@ PERCEPT_ZONE_MIX_MIN_PCT = 20.0  # 近中性分区冷暖双向提示：暖侧与
 
 MODEL_RELATIVE_PATH = ('color_data', 'naming', 'color_name_model.json')
 MODEL_SCHEMA_VERSION = 2
+# 判定与去重规则的语义版本：规则含义变化时递增，让模型指纹随之变化
+RULE_SET_VERSION = 1
 ACHROMATIC_FAMILIES = ('black', 'white', 'gray')
-# 模型 JSON 的 OKLab 保留 6 位小数，精确命中训练样本会留下 1e-6 内残差
-EXACT_MATCH_EPSILON = 1e-6
 
 _LabelT = TypeVar('_LabelT')
 
@@ -174,19 +175,12 @@ def _modifier_margin(model: KnnColorModel, family_id: str, global_indices: np.nd
 
 
 def _status(model: KnnColorModel, family_ranked: list[tuple[str, float]],
-            effective_ratio: float, nearest_distance: float, chroma: float,
-            achromatic: bool) -> tuple[str, list[str]]:
-    """按冻结阈值判定 three-state；原因只取冻结词表内的四项"""
+            chroma: float, achromatic: bool) -> tuple[str, list[str]]:
+    """按冻结阈值判定色系是否稳定；原因只取冻结词表内的三项"""
     reasons: list[str] = []
     margin = _margin(family_ranked)
-    if ((margin is not None and margin < model.thresholds['family_margin'])
-            or family_ranked[0][1] < model.thresholds['family_top_weight']):
+    if margin is not None and margin < model.thresholds['family_margin']:
         reasons.append('family_competition')
-    # 有效样本数低有两种成因：权重集中在一两个近邻，或近邻整体稀疏。
-    # 精确命中训练样本时是前者，不能记为稀疏证据。
-    if (effective_ratio < model.thresholds['effective_samples_per_k']
-            and nearest_distance > EXACT_MATCH_EPSILON):
-        reasons.append('sparse_neighbors')
     if not achromatic and chroma <= model.low_chroma_max:
         # 低彩输入不另换近邻：只要求有彩色系相对无彩候选保持同一主次差阈值，
         # 否则记 low_chroma_boundary，避免在灰／有彩边界给出确定名称。
@@ -203,6 +197,10 @@ def _modifier_state(model: KnnColorModel, family_id: str, global_indices: np.nda
                     weights: np.ndarray) -> tuple[str, str | None, str | None, float | None,
                                                   float | None, list[str]]:
     """M1：只在支持该主色系且有完整修饰标签的近邻中投票；不足回退 broad"""
+    if (model.allowed_tones.get(family_id) == ['none']
+            and not model.allowed_modifiers.get(family_id)):
+        # 单名色系：色系只允许一个名称，色系稳定即名称稳定
+        return 'named', 'none', None, None, None, []
     tones, modifiers = _modifier_margin(model, family_id, global_indices, weights)
     if not tones:
         return 'broad', None, None, None, None, ['modifier_competition']
@@ -286,11 +284,10 @@ def _classify(model: KnnColorModel, rgb: tuple[int, int, int]) -> dict:
     family_probs, global_indices, distances, weights = _window(model, rgb, achromatic)
     family_ranked = _ranked(family_probs)
     chroma = float(oklab_to_lch(srgb255_to_oklab(rgb))[1])
+    # 有效样本数只描述窗口权重集中度，不参与判定
     effective = float(weights.sum() ** 2 / np.square(weights).sum())
-    effective_ratio = effective / model.k
     nearest_distance = float(distances.min())
-    status, reasons = _status(model, family_ranked, effective_ratio,
-                              nearest_distance, chroma, achromatic)
+    status, reasons = _status(model, family_ranked, chroma, achromatic)
     family_id = family_ranked[0][0]
     evidence = {
         'source': 'achromatic_constrained' if achromatic else 'oklab_knn',

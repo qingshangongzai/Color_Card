@@ -321,6 +321,7 @@ def test_report_conservation(audit: ModuleType, batch: dict) -> None:
     assert report['rejected']['total'] == len(batch['rejected'])
     assert sum(report['rejected']['by_reason'].values()) == len(batch['rejected'])
     assert report['achromatic_axis']['count'] == 256
+    assert report['achromatic_axis']['non_achromatic_family_count'] == 0
     assert [item['v'] for item in report['achromatic_axis']['samples']] == list(range(256))
     assert len(report['flip_audit']['anchors']) == (
         len(audit.REGISTERED_SAMPLES) + len(batch_report['stability_anchors']))
@@ -370,9 +371,9 @@ def test_registered_samples_match_current_model(audit: ModuleType) -> None:
     expected = {
         (100, 100, 100): ('gray', None, 'dark', None, 1.0),
         (0, 0, 1): ('black', None, 'none', None, 1.0),
-        (241, 243, 247): ('white', None, None, None, 1.0),
+        (241, 243, 247): ('white', None, 'none', None, 0.769126),
         (141, 81, 90): (None, None, None, None, 0.359105),
-        (245, 229, 218): ('white', None, None, None, 0.851765),
+        (245, 229, 218): ('white', None, 'none', None, 0.523121),
     }
     for rgb, values in expected.items():
         family, secondary, tone, modifier, confidence = values

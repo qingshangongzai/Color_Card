@@ -227238,6 +227238,12 @@
       "rebuilt_from": "expand1-seed0",
       "test_count": 140,
       "test_sha256": "ed3e80af6012d8c0d3f3970f00bff8d94f3058811e9af93e1d2c0679ca658aef"
+    },
+    {
+      "action": "split_promote",
+      "at": "2026-12-05T20:57:41+08:00",
+      "promoted": 33,
+      "test_sha256": "ed3e80af6012d8c0d3f3970f00bff8d94f3058811e9af93e1d2c0679ca658aef"
     }
   ],
   "pilot_batch_id": "pilot-seed0",
@@ -230109,7 +230115,41 @@
         "se7082f87",
         "sf6b932b7"
       ],
-      "promoted_to_train": null,
+      "promoted_to_train": [
+        "s0590bb8c",
+        "s0916f7aa",
+        "s10d32149",
+        "s1bd5f7fc",
+        "s1d3b2707",
+        "s26da911d",
+        "s36522bef",
+        "s374785a6",
+        "s3a7a43be",
+        "s4b2bb76b",
+        "s4d497089",
+        "s5578b970",
+        "s597008df",
+        "s6b35f287",
+        "s6f1b63bd",
+        "s71483b10",
+        "s99132c44",
+        "s9f209948",
+        "sa92b689b",
+        "sac2ea467",
+        "sb08599f9",
+        "sb110acb5",
+        "sb2637396",
+        "sb7f65c73",
+        "sc4a2bae8",
+        "sd16d712f",
+        "sd645f832",
+        "sdb791661",
+        "sdc87324a",
+        "sdf588730",
+        "se1059b5a",
+        "se7082f87",
+        "sf6b932b7"
+      ],
       "sample_ids": [
         "s0090485a",
         "s02c4d0b5",
@@ -230196,77 +230236,64 @@
     "splits": {
       "dev": {
         "by_stratum": {
-          "dark_red_brown": 22,
+          "dark_red_brown": 17,
           "five_anchor_neighborhood": 8,
-          "full_gamut": 13,
-          "low_chroma": 28,
-          "near_white": 27,
-          "red_purple": 24,
-          "very_dark": 28
+          "full_gamut": 9,
+          "low_chroma": 20,
+          "near_white": 21,
+          "red_purple": 19,
+          "very_dark": 23
         },
-        "groups": 143,
-        "high_consensus": 70,
+        "groups": 110,
+        "high_consensus": 37,
         "high_consensus_by_stratum": {
-          "dark_red_brown": 12,
+          "dark_red_brown": 7,
           "five_anchor_neighborhood": 1,
-          "full_gamut": 8,
-          "low_chroma": 14,
-          "near_white": 13,
-          "red_purple": 12,
-          "very_dark": 10
+          "full_gamut": 4,
+          "low_chroma": 6,
+          "near_white": 7,
+          "red_purple": 7,
+          "very_dark": 5
         },
         "sample_ids": [
           "s0090485a",
           "s02c4d0b5",
           "s03ab3776",
-          "s0590bb8c",
           "s059500b6",
           "s06f9916b",
-          "s0916f7aa",
           "s09a29920",
           "s0b030458",
-          "s10d32149",
           "s11162a9f",
           "s12e8efe8",
           "s1489fed1",
           "s183d2b5c",
           "s194f535b",
           "s19fac37f",
-          "s1bd5f7fc",
           "s1c6ce354",
-          "s1d3b2707",
           "s1e9658e1",
           "s2164c1c9",
           "s23dd1242",
-          "s26da911d",
           "s2acf458e",
           "s31f029a8",
           "s34fdfdc8",
           "s358704bd",
-          "s36522bef",
-          "s374785a6",
           "s37f0fe12",
           "s38d352ca",
-          "s3a7a43be",
           "s3eb141c0",
           "s4125f4f6",
           "s4721cfda",
           "s4a21c9d7",
           "s4a97c095",
           "s4b0561d3",
-          "s4b2bb76b",
           "s4be29f54",
-          "s4d497089",
           "s4dc4af64",
           "s4f2e0304",
           "s522291f6",
           "s53363d42",
           "s548779b5",
           "s55709365",
-          "s5578b970",
           "s5615f5dd",
           "s57316523",
-          "s597008df",
           "s5db7416c",
           "s6084513a",
           "s60d71e88",
@@ -230276,10 +230303,7 @@
           "s64e36eb0",
           "s6580906a",
           "s699aac8c",
-          "s6b35f287",
           "s6f083541",
-          "s6f1b63bd",
-          "s71483b10",
           "s7b49dbeb",
           "s7e60f5aa",
           "s7f18f828",
@@ -230295,61 +230319,45 @@
           "s91306c8b",
           "s933e52db",
           "s977059f5",
-          "s99132c44",
           "s9c844e02",
           "s9dc284e8",
           "s9e0533ee",
           "s9eddb78a",
-          "s9f209948",
           "s9fb80f48",
           "sa1d6c7be",
           "sa1fc9c38",
           "sa6b9bd07",
           "sa7a12095",
-          "sa92b689b",
-          "sac2ea467",
           "sada9e161",
           "sae8bfddf",
           "sae93446b",
           "safa6d08e",
           "safdd2fb1",
           "sb0858692",
-          "sb08599f9",
           "sb0aa098f",
-          "sb110acb5",
           "sb15971b6",
           "sb16276d7",
-          "sb2637396",
           "sb4a3b2e7",
           "sb5cc4e7a",
-          "sb7f65c73",
           "sba5ab06f",
           "sbc77f568",
           "sbd447b10",
           "sc1db6b59",
-          "sc4a2bae8",
           "sc7c10da9",
           "sc7c486f1",
           "sd0162e72",
-          "sd16d712f",
           "sd1fa6dbd",
           "sd640b6ea",
           "sd6436ca1",
-          "sd645f832",
           "sd7622aa9",
           "sda9a24f9",
           "sdaef0af8",
-          "sdb791661",
-          "sdc87324a",
           "sdccfcc37",
           "sdee7982c",
           "sdf17d9f4",
-          "sdf588730",
-          "se1059b5a",
           "se43c434c",
           "se64e9373",
           "se691595c",
-          "se7082f87",
           "se769d818",
           "se8d467a7",
           "se8f0a2ba",
@@ -230362,13 +230370,12 @@
           "sf3a62c43",
           "sf43d972d",
           "sf495ba0f",
-          "sf6b932b7",
           "sfa46d349",
           "sfba1a775",
           "sfc437277"
         ],
-        "samples": 150,
-        "share": 0.277778
+        "samples": 117,
+        "share": 0.216667
       },
       "test": {
         "by_stratum": {
@@ -230538,31 +230545,33 @@
       },
       "train": {
         "by_stratum": {
-          "dark_red_brown": 33,
+          "dark_red_brown": 38,
           "five_anchor_neighborhood": 32,
-          "full_gamut": 22,
-          "low_chroma": 42,
-          "near_white": 43,
-          "red_purple": 36,
-          "very_dark": 42
+          "full_gamut": 26,
+          "low_chroma": 50,
+          "near_white": 49,
+          "red_purple": 41,
+          "very_dark": 47
         },
-        "groups": 222,
-        "high_consensus": 132,
+        "groups": 255,
+        "high_consensus": 165,
         "high_consensus_by_stratum": {
-          "dark_red_brown": 19,
+          "dark_red_brown": 24,
           "five_anchor_neighborhood": 22,
-          "full_gamut": 17,
-          "low_chroma": 20,
-          "near_white": 25,
-          "red_purple": 16,
-          "very_dark": 13
+          "full_gamut": 21,
+          "low_chroma": 28,
+          "near_white": 31,
+          "red_purple": 21,
+          "very_dark": 18
         },
         "sample_ids": [
           "s003cbc1a",
           "s02420d09",
           "s02975bf8",
           "s0347f5f7",
+          "s0590bb8c",
           "s05d54a21",
+          "s0916f7aa",
           "s0943e270",
           "s09aa58cb",
           "s0a7c6aa6",
@@ -230570,6 +230579,7 @@
           "s0c40b0e8",
           "s0c7ea545",
           "s0fb71b22",
+          "s10d32149",
           "s13d9f88a",
           "s1483e0d1",
           "s14d1eefa",
@@ -230580,7 +230590,9 @@
           "s1a69d73e",
           "s1b6d8b8d",
           "s1b7f851f",
+          "s1bd5f7fc",
           "s1c48287b",
+          "s1d3b2707",
           "s1d8d5279",
           "s1dafb28b",
           "s1ebce8e0",
@@ -230590,6 +230602,7 @@
           "s228e3edc",
           "s2293a900",
           "s23e62d3b",
+          "s26da911d",
           "s2703ff9e",
           "s27a00782",
           "s27d240f0",
@@ -230606,15 +230619,18 @@
           "s31947cbf",
           "s334ed27b",
           "s33e0d907",
+          "s36522bef",
           "s3669df43",
           "s3691ae60",
           "s36cc981a",
           "s36cdd703",
           "s36d09254",
           "s3725e57b",
+          "s374785a6",
           "s3930d8bd",
           "s39b562d7",
           "s3a2c1adc",
+          "s3a7a43be",
           "s3d1ff9e3",
           "s3d74d3af",
           "s3ebef1d2",
@@ -230627,10 +230643,12 @@
           "s46e30eb1",
           "s470371cc",
           "s484e4d6a",
+          "s4b2bb76b",
           "s4bea8d56",
           "s4bfde3a6",
           "s4cca4305",
           "s4cf8abc1",
+          "s4d497089",
           "s4e6a31d4",
           "s506401d3",
           "s50cc8973",
@@ -230640,8 +230658,10 @@
           "s53611e49",
           "s53eb3048",
           "s546d1c22",
+          "s5578b970",
           "s55ea73f1",
           "s56b85afd",
+          "s597008df",
           "s5a1d3f56",
           "s5a68e286",
           "s5ac54402",
@@ -230661,10 +230681,13 @@
           "s6806b3e3",
           "s686b0aee",
           "s6a5e3da8",
+          "s6b35f287",
           "s6b9cd51f",
           "s6d45b09e",
           "s6e15cfdd",
           "s6f1649d1",
+          "s6f1b63bd",
+          "s71483b10",
           "s716f8d11",
           "s72b211d4",
           "s73b968c3",
@@ -230710,31 +230733,39 @@
           "s97080c59",
           "s97bf97a8",
           "s982449a1",
+          "s99132c44",
           "s9be4e1ba",
           "s9ca2ca8b",
           "s9e8d8f95",
           "s9ec32ade",
+          "s9f209948",
           "sa01ca013",
           "sa0e2f91e",
           "sa1611eb1",
           "sa73373b0",
           "sa7c791da",
           "sa884fa4f",
+          "sa92b689b",
           "saa7313ed",
+          "sac2ea467",
           "sacd79dc7",
           "sade5aa39",
           "sae434ffb",
           "safd73b91",
+          "sb08599f9",
           "sb0d169de",
           "sb101b608",
+          "sb110acb5",
           "sb11a2e3b",
           "sb147aecb",
           "sb1bfaf34",
           "sb1f14c11",
+          "sb2637396",
           "sb58c7202",
           "sb5ba9497",
           "sb68d1e9c",
           "sb711e785",
+          "sb7f65c73",
           "sb8f29e6c",
           "sba470a65",
           "sbb2c3f38",
@@ -230752,6 +230783,7 @@
           "sc3a9f463",
           "sc45bd08d",
           "sc45e0c1c",
+          "sc4a2bae8",
           "sc4ba52be",
           "sc5d3e101",
           "sc61e66f3",
@@ -230765,6 +230797,7 @@
           "scf627d89",
           "scf7fe735",
           "sd07d92d3",
+          "sd16d712f",
           "sd200bd96",
           "sd2343032",
           "sd362fad0",
@@ -230772,22 +230805,28 @@
           "sd529ff61",
           "sd5d7ca0d",
           "sd603a002",
+          "sd645f832",
           "sd6c3b726",
           "sd71c1594",
           "sd7451a46",
           "sd8994126",
           "sd8ce4059",
+          "sdb791661",
           "sdba5771d",
+          "sdc87324a",
+          "sdf588730",
           "sdf6c5ad6",
           "sdfa130aa",
           "sdfb0dafb",
           "sdfe3075e",
+          "se1059b5a",
           "se17114ef",
           "se459c399",
           "se4bd2d12",
           "se50a6d9c",
           "se68c0b46",
           "se699ed94",
+          "se7082f87",
           "se7f497b8",
           "sea67b71e",
           "seaa07549",
@@ -230802,6 +230841,7 @@
           "sf431ab5e",
           "sf4ebc624",
           "sf64657e7",
+          "sf6b932b7",
           "sf869774d",
           "sf8720d8a",
           "sfb2d973d",
@@ -230809,8 +230849,8 @@
           "sfd371b69",
           "sfdcc7548"
         ],
-        "samples": 250,
-        "share": 0.462963
+        "samples": 283,
+        "share": 0.524074
       }
     },
     "test": {
@@ -231102,6 +231142,24 @@
           "sample_id": "s0347f5f7"
         },
         {
+          "family_id": "black",
+          "rgb": [
+            9,
+            8,
+            13
+          ],
+          "sample_id": "s0590bb8c"
+        },
+        {
+          "family_id": "red",
+          "rgb": [
+            129,
+            15,
+            12
+          ],
+          "sample_id": "s0916f7aa"
+        },
+        {
           "family_id": "red",
           "rgb": [
             123,
@@ -231145,6 +231203,15 @@
             0
           ],
           "sample_id": "s0c7ea545"
+        },
+        {
+          "family_id": "purple",
+          "rgb": [
+            119,
+            69,
+            107
+          ],
+          "sample_id": "s10d32149"
         },
         {
           "family_id": "black",
@@ -231192,6 +231259,15 @@
           "sample_id": "s1b7f851f"
         },
         {
+          "family_id": "orange",
+          "rgb": [
+            160,
+            90,
+            6
+          ],
+          "sample_id": "s1bd5f7fc"
+        },
+        {
           "family_id": "pink",
           "rgb": [
             255,
@@ -231199,6 +231275,15 @@
             228
           ],
           "sample_id": "s1c48287b"
+        },
+        {
+          "family_id": "green",
+          "rgb": [
+            15,
+            32,
+            5
+          ],
+          "sample_id": "s1d3b2707"
         },
         {
           "family_id": "purple",
@@ -231217,6 +231302,15 @@
             92
           ],
           "sample_id": "s23e62d3b"
+        },
+        {
+          "family_id": "brown",
+          "rgb": [
+            99,
+            63,
+            53
+          ],
+          "sample_id": "s26da911d"
         },
         {
           "family_id": "pink",
@@ -231318,6 +231412,15 @@
           "sample_id": "s334ed27b"
         },
         {
+          "family_id": "gray",
+          "rgb": [
+            56,
+            56,
+            57
+          ],
+          "sample_id": "s36522bef"
+        },
+        {
           "family_id": "pink",
           "rgb": [
             247,
@@ -231354,6 +231457,15 @@
           "sample_id": "s36d09254"
         },
         {
+          "family_id": "pink",
+          "rgb": [
+            227,
+            162,
+            170
+          ],
+          "sample_id": "s374785a6"
+        },
+        {
           "family_id": "blue",
           "rgb": [
             160,
@@ -231361,6 +231473,15 @@
             232
           ],
           "sample_id": "s3930d8bd"
+        },
+        {
+          "family_id": "purple",
+          "rgb": [
+            58,
+            35,
+            53
+          ],
+          "sample_id": "s3a7a43be"
         },
         {
           "family_id": "red",
@@ -231408,6 +231529,15 @@
           "sample_id": "s484e4d6a"
         },
         {
+          "family_id": "blue",
+          "rgb": [
+            142,
+            192,
+            233
+          ],
+          "sample_id": "s4b2bb76b"
+        },
+        {
           "family_id": "gray",
           "rgb": [
             180,
@@ -231424,6 +231554,15 @@
             109
           ],
           "sample_id": "s4cf8abc1"
+        },
+        {
+          "family_id": "green",
+          "rgb": [
+            147,
+            171,
+            105
+          ],
+          "sample_id": "s4d497089"
         },
         {
           "family_id": "brown",
@@ -231462,6 +231601,15 @@
           "sample_id": "s546d1c22"
         },
         {
+          "family_id": "brown",
+          "rgb": [
+            137,
+            85,
+            48
+          ],
+          "sample_id": "s5578b970"
+        },
+        {
           "family_id": "red",
           "rgb": [
             142,
@@ -231469,6 +231617,15 @@
             47
           ],
           "sample_id": "s56b85afd"
+        },
+        {
+          "family_id": "gray",
+          "rgb": [
+            105,
+            108,
+            107
+          ],
+          "sample_id": "s597008df"
         },
         {
           "family_id": "green",
@@ -231534,6 +231691,15 @@
           "sample_id": "s673eed7d"
         },
         {
+          "family_id": "brown",
+          "rgb": [
+            64,
+            32,
+            23
+          ],
+          "sample_id": "s6b35f287"
+        },
+        {
           "family_id": "red",
           "rgb": [
             136,
@@ -231550,6 +231716,24 @@
             150
           ],
           "sample_id": "s6f1649d1"
+        },
+        {
+          "family_id": "black",
+          "rgb": [
+            28,
+            28,
+            28
+          ],
+          "sample_id": "s6f1b63bd"
+        },
+        {
+          "family_id": "gray",
+          "rgb": [
+            120,
+            117,
+            109
+          ],
+          "sample_id": "s71483b10"
         },
         {
           "family_id": "gray",
@@ -231761,6 +231945,15 @@
         {
           "family_id": "brown",
           "rgb": [
+            156,
+            128,
+            108
+          ],
+          "sample_id": "s99132c44"
+        },
+        {
+          "family_id": "brown",
+          "rgb": [
             90,
             71,
             61
@@ -231775,6 +231968,15 @@
             6
           ],
           "sample_id": "s9ec32ade"
+        },
+        {
+          "family_id": "blue",
+          "rgb": [
+            168,
+            198,
+            218
+          ],
+          "sample_id": "s9f209948"
         },
         {
           "family_id": "purple",
@@ -231793,6 +231995,24 @@
             166
           ],
           "sample_id": "sa884fa4f"
+        },
+        {
+          "family_id": "black",
+          "rgb": [
+            9,
+            15,
+            17
+          ],
+          "sample_id": "sa92b689b"
+        },
+        {
+          "family_id": "pink",
+          "rgb": [
+            180,
+            141,
+            152
+          ],
+          "sample_id": "sac2ea467"
         },
         {
           "family_id": "black",
@@ -231831,6 +232051,24 @@
           "sample_id": "safd73b91"
         },
         {
+          "family_id": "green",
+          "rgb": [
+            217,
+            247,
+            204
+          ],
+          "sample_id": "sb08599f9"
+        },
+        {
+          "family_id": "black",
+          "rgb": [
+            31,
+            28,
+            30
+          ],
+          "sample_id": "sb110acb5"
+        },
+        {
           "family_id": "brown",
           "rgb": [
             51,
@@ -231858,6 +232096,15 @@
           "sample_id": "sb1f14c11"
         },
         {
+          "family_id": "green",
+          "rgb": [
+            158,
+            178,
+            158
+          ],
+          "sample_id": "sb2637396"
+        },
+        {
           "family_id": "white",
           "rgb": [
             239,
@@ -231874,6 +232121,15 @@
             0
           ],
           "sample_id": "sb711e785"
+        },
+        {
+          "family_id": "pink",
+          "rgb": [
+            223,
+            192,
+            199
+          ],
+          "sample_id": "sb7f65c73"
         },
         {
           "family_id": "black",
@@ -231955,6 +232211,15 @@
             96
           ],
           "sample_id": "sc191f303"
+        },
+        {
+          "family_id": "gray",
+          "rgb": [
+            200,
+            195,
+            189
+          ],
+          "sample_id": "sc4a2bae8"
         },
         {
           "family_id": "purple",
@@ -232047,6 +232312,15 @@
           "sample_id": "scf7fe735"
         },
         {
+          "family_id": "blue",
+          "rgb": [
+            92,
+            109,
+            183
+          ],
+          "sample_id": "sd16d712f"
+        },
+        {
           "family_id": "white",
           "rgb": [
             236,
@@ -232081,6 +232355,15 @@
             180
           ],
           "sample_id": "sd603a002"
+        },
+        {
+          "family_id": "red",
+          "rgb": [
+            229,
+            24,
+            31
+          ],
+          "sample_id": "sd645f832"
         },
         {
           "family_id": "green",
@@ -232119,6 +232402,33 @@
           "sample_id": "sd8ce4059"
         },
         {
+          "family_id": "orange",
+          "rgb": [
+            249,
+            214,
+            177
+          ],
+          "sample_id": "sdb791661"
+        },
+        {
+          "family_id": "pink",
+          "rgb": [
+            172,
+            141,
+            145
+          ],
+          "sample_id": "sdc87324a"
+        },
+        {
+          "family_id": "red",
+          "rgb": [
+            95,
+            18,
+            37
+          ],
+          "sample_id": "sdf588730"
+        },
+        {
           "family_id": "gray",
           "rgb": [
             140,
@@ -232155,6 +232465,15 @@
           "sample_id": "sdfe3075e"
         },
         {
+          "family_id": "black",
+          "rgb": [
+            2,
+            3,
+            6
+          ],
+          "sample_id": "se1059b5a"
+        },
+        {
           "family_id": "brown",
           "rgb": [
             75,
@@ -232171,6 +232490,15 @@
             28
           ],
           "sample_id": "se699ed94"
+        },
+        {
+          "family_id": "green",
+          "rgb": [
+            162,
+            205,
+            160
+          ],
+          "sample_id": "se7082f87"
         },
         {
           "family_id": "black",
@@ -232245,6 +232573,15 @@
           "sample_id": "sf3866a8f"
         },
         {
+          "family_id": "pink",
+          "rgb": [
+            232,
+            132,
+            160
+          ],
+          "sample_id": "sf6b932b7"
+        },
+        {
           "family_id": "black",
           "rgb": [
             2,
@@ -232274,7 +232611,7 @@
       ],
       "status_counts": {
         "disputed": 118,
-        "high_consensus": 132,
+        "high_consensus": 165,
         "insufficient": 0
       }
     }

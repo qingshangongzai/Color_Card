@@ -140,20 +140,20 @@ def test_model_metadata_and_samples(color_space: ModuleType) -> None:
     model = _load_json(MODEL_PATH)
     assert model['version'].startswith('2.0-')
     assert model['schema_version'] == 2
+    assert model['rule_set_version'] == 1
     assert model['model_type'] == 'oklab_knn'
     assert model['structure'] in {'M0', 'M1'}
     assert model['k'] in {8, 16, 32}
     assert model['knn_eps'] == 0.001
     assert set(model['status_thresholds']) == {
-        'family_margin', 'family_top_weight', 'effective_samples_per_k',
-        'tone_margin', 'modifier_margin',
+        'family_margin', 'tone_margin', 'modifier_margin',
     }
     assert set(model['low_chroma']) == {'chroma_max'}
     assert set(model['families']) == FAMILIES
     assert model['split']['train_samples'] == len(model['samples'])
     assert model['split']['xkcd_train_samples'] + model['split']['proxy_train_samples'] == (
         len(model['samples']))
-    assert len(model['samples']) == 882
+    assert len(model['samples']) == 896
 
     source = model['source']
     assert source['url'] == 'https://xkcd.com/color/rgb.txt'
@@ -163,11 +163,13 @@ def test_model_metadata_and_samples(color_space: ModuleType) -> None:
     assert source['data_sha256'] == _file_sha256(DATA_PATH)
     assert source['mapping_sha256'] == _file_sha256(MAPPING_PATH)
     assert source['audit_sha256'] == _file_sha256(AUDIT_PATH)
+    assert source['proxy']['dedup']['removed_samples'] == 19
     audit = _load_json(AUDIT_PATH)
     assert source['vocabulary_fingerprint'] == audit['vocabulary']['fingerprint']
     assert source['acceptance_fingerprint'] == audit['acceptance']['fingerprint']
     expected = hashlib.sha256(json.dumps({
         'schema_version': model['schema_version'],
+        'rule_set_version': model['rule_set_version'],
         'structure': model['structure'],
         'k': model['k'],
         'knn_eps': model['knn_eps'],
@@ -211,11 +213,17 @@ def test_model_metadata_and_samples(color_space: ModuleType) -> None:
     assert proxy_count == model['split']['proxy_train_samples']
 
 
+def test_model_samples_have_unique_groups() -> None:
+    model = _load_json(MODEL_PATH)
+    group_ids = [sample['group_id'] for sample in model['samples']]
+    assert len(set(group_ids)) == len(group_ids)
+
+
 def test_model_uses_only_proxy_train_labels() -> None:
     model = _load_json(MODEL_PATH)
     audit = _load_json(AUDIT_PATH)
     split = audit['split']
-    assert split['train_labels']['status_counts']['high_consensus'] == 132
+    assert split['train_labels']['status_counts']['high_consensus'] == 165
     assert len(split['train_labels']['excluded_from_training']) == 118
     proxy_ids = {sample['name'] for sample in model['samples']
                  if sample['source'] == 'proxy'}
@@ -246,19 +254,16 @@ def test_report_records_dev_selection_and_reserves_tests() -> None:
     assert report['source'] == model['source']
 
     candidates = report['selection']['candidates']
-    assert len(candidates) == 6
-    assert {(item['structure'], item['k']) for item in candidates} == {
-        (structure, k) for structure in ('M0', 'M1') for k in (8, 16, 32)
-    }
+    assert len(candidates) == 1
+    assert {(item['structure'], item['k']) for item in candidates} == {('M1', 8)}
     for item in candidates:
         assert set(item['config']) == {
-            'family_margin', 'family_top_weight', 'effective_samples_per_k',
-            'low_chroma_c_max', 'tone_margin',
+            'family_margin', 'low_chroma_c_max', 'tone_margin',
         }
         metrics = item['dev']
-        assert metrics['samples'] == 80
+        assert metrics['samples'] == 117
         assert metrics['labelled'] == 37
-        assert sum(metrics['status_counts'].values()) == 80
+        assert sum(metrics['status_counts'].values()) == 117
         assert metrics['determinate_coverage'] + metrics['uncertain_coverage'] == 1.0
         assert metrics['determinate_labelled'] <= metrics['labelled']
         assert item['cv']['folds'] == 5
@@ -266,7 +271,7 @@ def test_report_records_dev_selection_and_reserves_tests() -> None:
         assert 0.0 <= item['cv']['family_micro_f1'] <= 1.0
         assert 0.0 <= item['cv']['family_top_macro_f1'] <= 1.0
         assert 0.0 <= item['cv']['family_top_micro_f1'] <= 1.0
-    assert set(report['selection']['k_comparison']) == {'8', '16', '32'}
+    assert set(report['selection']['k_comparison']) == {'8'}
     best_k = min(report['selection']['k_comparison'],
                  key=lambda key: (-report['selection']['k_comparison'][key], int(key)))
     assert str(model['k']) == best_k
@@ -280,11 +285,11 @@ def test_report_records_dev_selection_and_reserves_tests() -> None:
     }
 
     dev = report['dev']
-    assert dev['samples'] == 80
+    assert dev['samples'] == 117
     assert dev['labelled'] == 37
     assert dev['status_counts'] == selected['metrics']['status_counts']
     assert sum(dev['by_stratum'][name]['samples']
-               for name in dev['by_stratum']) == 80
+               for name in dev['by_stratum']) == 117
     assert sum(dev['by_stratum'][name]['labelled']
                for name in dev['by_stratum']) == 37
     assert dev['bootstrap']['iterations'] == 1000

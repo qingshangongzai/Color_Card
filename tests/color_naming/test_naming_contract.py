@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -23,8 +24,7 @@ EVIDENCE_FIELDS = {
     'modifier_margin', 'effective_samples', 'nearest_distance', 'window_distance',
 }
 ACHROMATIC = {'black', 'white', 'gray'}
-REASONS = {'family_competition', 'modifier_competition', 'sparse_neighbors',
-           'low_chroma_boundary'}
+REASONS = {'family_competition', 'modifier_competition', 'low_chroma_boundary'}
 
 
 def _load_module(name: str, path: Path) -> ModuleType:
@@ -142,6 +142,54 @@ def test_model_version_and_thresholds_are_present(naming: ModuleType) -> None:
     payload = json.loads(MODEL_PATH.read_text(encoding='utf-8'))
     assert payload['status_thresholds']['modifier_margin'] > 0
     assert payload['low_chroma']['chroma_max'] >= 0
+
+
+def _synthetic_model(naming: ModuleType, samples: list[tuple]) -> Any:
+    color_space = sys.modules[f'{PACKAGE}.color_space']
+    payload_samples = []
+    for rgb, family, has_labels in samples:
+        lab = color_space.srgb255_to_oklab(rgb)
+        payload_samples.append({
+            'oklab': [float(value) for value in lab],
+            'family_id': family,
+            'tone_id': 'none' if has_labels else None,
+            'hue_modifier_id': None,
+            'has_modifier_labels': has_labels,
+        })
+    return naming.KnnColorModel({
+        'structure': 'M1',
+        'k': 8,
+        'knn_eps': 0.001,
+        'status_thresholds': {'family_margin': 0.05, 'tone_margin': 0.05,
+                              'modifier_margin': 0.05},
+        'low_chroma': {'chroma_max': 0.03},
+        'allowed_tones': {'black': ['none'], 'white': ['none'],
+                          'gray': ['none', 'dark', 'light']},
+        'allowed_hue_modifiers': {'black': [], 'white': [], 'gray': []},
+        'samples': payload_samples,
+    }, 'synthetic')
+
+
+def test_single_name_families_are_named_without_labelled_neighbors(
+        naming: ModuleType) -> None:
+    model = _synthetic_model(naming, [((0, 0, 0), 'black', False),
+                                      ((255, 255, 255), 'white', False)])
+    for rgb, family in (((0, 0, 0), 'black'), ((255, 255, 255), 'white')):
+        output = model.classify(rgb)
+        assert output['status'] == 'named'
+        assert output['family_id'] == family
+        assert output['tone_id'] == 'none'
+        assert output['hue_modifier_id'] is None
+        assert output['uncertainty_reasons'] == []
+
+
+def test_gray_without_labelled_neighbors_stays_broad(naming: ModuleType) -> None:
+    model = _synthetic_model(naming, [((128, 128, 128), 'gray', False)])
+    output = model.classify((128, 128, 128))
+    assert output['status'] == 'broad'
+    assert output['family_id'] == 'gray'
+    assert output['tone_id'] is None
+    assert output['uncertainty_reasons'] == ['modifier_competition']
 
 
 def _find_status(naming: ModuleType, status: str) -> dict:
