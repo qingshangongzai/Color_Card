@@ -122,6 +122,33 @@ def test_strata_quotas_and_anchor_groups(audit: ModuleType, batch: dict) -> None
             assert item['rgb'] is None
 
 
+def test_stability_anchors_are_reproducible_and_outside_samples(
+        audit: ModuleType, tmp_path: Path) -> None:
+    quotas = {'five_anchor_neighborhood': 5, 'very_dark': 2, 'near_white': 2,
+              'low_chroma': 2, 'red_purple': 2, 'dark_red_brown': 2, 'full_gamut': 2}
+    first = audit.build_batch('anchor-probe', 0, FIXED_TIME,
+                              output_root=tmp_path / 'first', quotas=quotas)
+    second = audit.build_batch('anchor-probe', 0, FIXED_TIME,
+                               output_root=tmp_path / 'second', quotas=quotas)
+    assert first['stability_anchors'] == second['stability_anchors']
+    anchors = first['stability_anchors']
+    assert [anchor['stratum'] for anchor in anchors] == list(audit.STRATA[1:])
+    assert len({anchor['anchor_id'] for anchor in anchors}) == len(anchors)
+    sample_rgbs = {tuple(sample['rgb']) for sample in first['samples']}
+    xkcd = audit._xkcd_rgbs()
+    for anchor in anchors:
+        rgb = tuple(anchor['rgb'])
+        assert rgb not in sample_rgbs
+        assert rgb not in xkcd
+        assert anchor['hex'] == '#{:02x}{:02x}{:02x}'.format(*rgb)
+        lab = audit.color_space.srgb255_to_oklab(rgb)
+        L, C, h = (float(value) for value in audit.color_space.oklab_to_lch(lab))
+        assert anchor['stratum'] in audit._sample_labels(L, C, h, anchor['stratum'])
+        assert anchor['attempts'] >= 1
+    assert first['batch']['target_count'] == sum(quotas.values())
+    assert first['batch']['quotas'] == quotas
+
+
 def test_contact_sheet_pixels_match_samples(audit: ModuleType, batch: dict) -> None:
     samples = {sample['sample_id']: sample for sample in batch['samples']}
     for round_key, sheet in batch['sheets']['visual'].items():
@@ -281,15 +308,22 @@ def test_generate_rejects_seed_change_before_writing_materials(
 
 def test_report_conservation(audit: ModuleType, batch: dict) -> None:
     model = audit._BaselineModel(MODEL_PATH)
-    report = audit.build_report(batch, model, FIXED_TIME)
+    batch_report = copy.deepcopy(batch)
+    batch_report['batch']['quotas']['low_chroma'] += 1
+    assert batch_report['batch']['quotas']['low_chroma'] != audit.STRATUM_QUOTAS['low_chroma']
+    report = audit.build_report(batch_report, model, FIXED_TIME)
     assert len(report['proxy_samples']) == SAMPLE_COUNT
     assert sum(item['generated'] for item in report['strata_support'].values()) == SAMPLE_COUNT
     assert set(report['strata_support']) == set(audit.STRATA)
+    for stratum in audit.STRATA:
+        assert report['strata_support'][stratum]['quota'] == \
+            batch_report['batch']['quotas'][stratum]
     assert report['rejected']['total'] == len(batch['rejected'])
     assert sum(report['rejected']['by_reason'].values()) == len(batch['rejected'])
     assert report['achromatic_axis']['count'] == 256
     assert [item['v'] for item in report['achromatic_axis']['samples']] == list(range(256))
-    assert len(report['flip_audit']['anchors']) == len(audit.REGISTERED_SAMPLES)
+    assert len(report['flip_audit']['anchors']) == (
+        len(audit.REGISTERED_SAMPLES) + len(batch_report['stability_anchors']))
     for anchor in report['flip_audit']['anchors']:
         assert anchor['comparison_count'] == anchor['neighbor_count'] - 1
         assert anchor['family_flips'] <= anchor['comparison_count']
@@ -302,6 +336,33 @@ def test_report_conservation(audit: ModuleType, batch: dict) -> None:
     assert report['model']['matches_generation'] is True
     assert report['model']['registered_mismatches'] == []
     assert report['notes']
+
+
+def test_flip_audit_reads_batch_anchors(audit: ModuleType) -> None:
+    model = audit._BaselineModel(MODEL_PATH)
+    batch_anchors = [
+        {'anchor_id': 'stability:very_dark', 'stratum': 'very_dark',
+         'rgb': [3, 2, 4], 'hex': '#030204', 'oklch': {}, 'attempts': 13},
+        {'anchor_id': 'stability:full_gamut', 'stratum': 'full_gamut',
+         'rgb': [200, 10, 120], 'hex': '#c80a78', 'oklch': {}, 'attempts': 1},
+    ]
+    result = audit._flip_audit(model, batch_anchors)
+    anchors = result['anchors']
+    assert len(anchors) == len(audit.REGISTERED_SAMPLES) + len(batch_anchors)
+    assert [anchor['source'] for anchor in anchors] == (
+        ['registered'] * len(audit.REGISTERED_SAMPLES) + ['batch'] * len(batch_anchors))
+    assert [anchor['anchor_id'] for anchor in anchors[-2:]] == [
+        'stability:very_dark', 'stability:full_gamut']
+    for source in ('registered', 'batch'):
+        subset = [anchor for anchor in anchors if anchor['source'] == source]
+        summary = result['summary_by_source'][source]
+        assert summary['comparison_count'] == sum(
+            anchor['comparison_count'] for anchor in subset)
+        assert summary['family_flips'] == sum(anchor['family_flips'] for anchor in subset)
+        assert summary['full_name_flips'] == sum(
+            anchor['full_name_flips'] for anchor in subset)
+    assert result['summary']['comparison_count'] == sum(
+        anchor['comparison_count'] for anchor in anchors)
 
 
 def test_registered_samples_match_current_model(audit: ModuleType) -> None:
@@ -406,6 +467,12 @@ def _add_six(batch: dict, sample_id: str, names: list[str]) -> None:
             'tone_hint': None,
             'uncertain': name == '',
         })
+
+
+def _replace_six(batch: dict, sample_id: str, names: list[str]) -> None:
+    batch['answers'] = [answer for answer in batch['answers']
+                        if answer['sample_id'] != sample_id]
+    _add_six(batch, sample_id, names)
 
 
 def test_vocabulary_validates_families_and_overlap(audit: ModuleType) -> None:
@@ -530,6 +597,7 @@ def _split_audit(audit: ModuleType) -> tuple[dict, list[str]]:
     spec += [('near_white', f'sample:n{index}') for index in range(8)]
     samples = _make_samples(spec)
     batch = _make_batch(samples)
+    batch['batch']['quotas'] = dict(audit.STRATUM_QUOTAS)
     for sample in samples:
         name = '红' if int(sample['sample_id'][1:]) % 2 == 0 else '绿'
         _add_six(batch, sample['sample_id'], [name] * 6)
@@ -613,6 +681,110 @@ def test_split_rejects_stale_consensus(audit: ModuleType) -> None:
         audit.apply_split(audit_payload, 0, FIXED_TIME, freeze=False)
 
 
+def _carry_audit(audit: ModuleType, *,
+                 disputed_test_row: bool = False) -> tuple[dict, dict, str | None]:
+    """旧批次完成 60/20/20 并冻结；活动批次是追加 6 条新样本的超集"""
+    spec = ([('very_dark', f'sample:o{index}') for index in range(12)]
+            + [('very_dark', f'sample:n{index}') for index in range(6)])
+    all_samples = _make_samples(spec)
+    old_samples = all_samples[:12]
+    old_batch = _make_batch(old_samples)
+    for sample in old_samples:
+        _add_six(old_batch, sample['sample_id'], ['红'] * 6)
+    active_batch = _make_batch(copy.deepcopy(all_samples))
+    active_batch['batch']['batch_id'] = 'active-batch'
+    for sample in active_batch['samples']:
+        sample['batch_id'] = 'active-batch'
+    for sample in all_samples:
+        _add_six(active_batch, sample['sample_id'], ['红'] * 6)
+    vocabulary = _probe_vocabulary(audit)
+    container = _make_audit(old_batch, [old_samples[0]['sample_id']])
+    container['vocabulary'] = vocabulary
+    container['consensus'] = audit.evaluate_consensus(
+        old_batch, vocabulary, FIXED_TIME)
+    preview = audit.apply_split(container, 0, FIXED_TIME, freeze=False)
+    disputed_id: str | None = None
+    if disputed_test_row:
+        disputed_id = preview['splits']['test']['sample_ids'][0]
+        names = ['红', '红', '绿', '绿', '红', '绿']
+        _replace_six(old_batch, disputed_id, names)
+        _replace_six(active_batch, disputed_id, names)
+        container['consensus'] = audit.evaluate_consensus(
+            old_batch, vocabulary, FIXED_TIME)
+    old_split = audit.apply_split(container, 0, FIXED_TIME, freeze=True)
+    container['batches']['active-batch'] = active_batch
+    container['active_batch_id'] = 'active-batch'
+    container['consensus'] = audit.evaluate_consensus(
+        active_batch, vocabulary, FIXED_TIME)
+    return container, old_split, disputed_id
+
+
+def test_split_carry_from_downgrades_old_test_and_freezes_new_rows(
+        audit: ModuleType) -> None:
+    container, old_split, _ = _carry_audit(audit)
+    old_batch = container['batches']['probe-batch']
+    rebuilt = audit.rebuild_split_from_previous(
+        container, 'probe-batch', 0, FIXED_TIME, freeze=True)
+    assert rebuilt['mode'] == 'rebuild'
+    assert rebuilt['ratios'] == {}
+    assert rebuilt['rebuilt_from'] == {
+        'batch_id': 'probe-batch',
+        'test_sha256': old_split['test']['sha256'],
+        'test_count': old_split['test']['count'],
+        'test_frozen_at': FIXED_TIME,
+    }
+    old_test = set(old_split['splits']['test']['sample_ids'])
+    assert set(rebuilt['downgraded']['sample_ids']) == old_test
+    assert set(rebuilt['downgraded']['high_consensus']) == old_test
+    assert rebuilt['downgraded']['promoted_to_train'] is None
+    active_ids = {sample['sample_id']
+                  for sample in container['batches']['active-batch']['samples']}
+    old_ids = {sample['sample_id'] for sample in old_batch['samples']}
+    new_ids = active_ids - old_ids
+    assert set(rebuilt['splits']['test']['sample_ids']) == new_ids
+    assert set(rebuilt['splits']['dev']['sample_ids']) == (
+        set(old_split['splits']['dev']['sample_ids']) | old_test)
+    assert set(rebuilt['splits']['train']['sample_ids']) == set(
+        old_split['splits']['train']['sample_ids'])
+    assert rebuilt['test']['frozen'] is True
+    assert rebuilt['test']['frozen_at'] == FIXED_TIME
+    assert rebuilt['test']['count'] == len(new_ids)
+    assert all(row.split(',')[0] in new_ids for row in rebuilt['test']['rows'])
+    assert rebuilt['checks']['isolated'] is True
+    assert container['split'] is rebuilt
+    assert container['history'][-1]['action'] == 'split_rebuild'
+    with pytest.raises(ValueError, match='已按重建模式'):
+        audit.rebuild_split_from_previous(
+            container, 'probe-batch', 0, FIXED_TIME, freeze=False)
+
+
+def test_split_promote_moves_only_high_consensus_rows(audit: ModuleType) -> None:
+    unfrozen, _, _ = _carry_audit(audit)
+    audit.rebuild_split_from_previous(
+        unfrozen, 'probe-batch', 0, FIXED_TIME, freeze=False)
+    with pytest.raises(ValueError, match='尚未冻结'):
+        audit.promote_downgraded(unfrozen, FIXED_TIME)
+    container, _, disputed_id = _carry_audit(audit, disputed_test_row=True)
+    assert disputed_id is not None
+    audit.rebuild_split_from_previous(
+        container, 'probe-batch', 0, FIXED_TIME, freeze=True)
+    high = set(container['split']['downgraded']['high_consensus'])
+    assert disputed_id in container['split']['downgraded']['sample_ids']
+    assert disputed_id not in high
+    train_before = set(container['split']['splits']['train']['sample_ids'])
+    dev_before = set(container['split']['splits']['dev']['sample_ids'])
+    test_sha = container['split']['test']['sha256']
+    promoted = audit.promote_downgraded(container, FIXED_TIME)
+    assert set(promoted['splits']['train']['sample_ids']) == train_before | high
+    assert set(promoted['splits']['dev']['sample_ids']) == dev_before - high
+    assert disputed_id in promoted['splits']['dev']['sample_ids']
+    assert promoted['test']['sha256'] == test_sha
+    assert promoted['downgraded']['promoted_to_train'] == sorted(high)
+    assert container['history'][-1]['action'] == 'split_promote'
+    with pytest.raises(ValueError, match='晋升过'):
+        audit.promote_downgraded(container, FIXED_TIME)
+
+
 def test_import_replace_is_idempotent(audit: ModuleType, tmp_path: Path) -> None:
     samples = _make_samples([('very_dark', 'sample:one'), ('very_dark', 'sample:two')])
     batch = _make_batch(samples)
@@ -634,6 +806,83 @@ def test_import_replace_is_idempotent(audit: ModuleType, tmp_path: Path) -> None
     stats = audit._answer_stats(batch, samples)
     assert stats['invalid_lines'] == 1
     assert stats['answered'] == 2
+
+
+def test_import_review_archives_answers_without_touching_consensus(
+        audit: ModuleType, tmp_path: Path) -> None:
+    audit_payload, _ = _split_audit(audit)
+    batch = audit_payload['batches']['probe-batch']
+    vocabulary = audit_payload['vocabulary']
+    before = audit.evaluate_consensus(batch, vocabulary, FIXED_TIME)
+    answers_before = copy.deepcopy(batch['answers'])
+    review_ids = [sample['sample_id'] for sample in batch['samples'][:2]]
+    set_path = tmp_path / 'review_set.json'
+    set_path.write_text(json.dumps({
+        'purpose': 'probe review',
+        'model_version': 'probe-model',
+        'samples': [{'sample_id': sample_id} for sample_id in review_ids],
+    }), encoding='utf-8')
+    answers_dir = tmp_path / 'answers'
+    answers_dir.mkdir()
+    for track in ('visual', 'numeric'):
+        for round_index in (1, 2, 3):
+            rows = [{'sample_id': sample_id, 'raw_name': '红', 'tone_hint': None,
+                     'uncertain': False} for sample_id in review_ids]
+            rows.append({'sample_id': 's99999999', 'raw_name': '蓝',
+                         'tone_hint': None, 'uncertain': False})
+            _answer_file(answers_dir / f'answers_{track}_round{round_index}.jsonl', rows)
+    summary_path = tmp_path / 'review_summary.json'
+    outcome = {'outcome': {'review_majority_supports_model': 1}, 'samples': []}
+    summary_path.write_text(json.dumps(outcome), encoding='utf-8')
+    entry = audit.import_review(
+        audit_payload, review_id='review-probe', set_path=set_path,
+        answers_dir=answers_dir, summary_path=summary_path,
+        model_id='probe-model', run_params={'annotator': 'probe'},
+        imported_at=FIXED_TIME)
+    assert batch['answers'] == answers_before
+    assert audit.evaluate_consensus(batch, vocabulary, FIXED_TIME) == before
+    assert entry['review_id'] == 'review-probe'
+    assert entry['purpose'] == 'probe review'
+    assert entry['model_version'] == 'probe-model'
+    assert entry['sample_ids'] == sorted(review_ids)
+    assert entry['usage'] == '仅作评估存档；不参与共识；不提供训练标签'
+    assert entry['outcome'] == outcome
+    assert len(entry['runs']) == 6
+    assert len(entry['answers']) == 6 * 3
+    assert all(record['review_id'] == 'review-probe' for record in entry['answers'])
+    for run in entry['runs']:
+        assert run['valid'] == 2
+        assert run['invalid'] == 1
+        assert run['model_id'] == 'probe-model'
+        assert run['run_params'] == {'annotator': 'probe'}
+        assert run['source_sha256'] == audit._file_sha256(
+            answers_dir / f'answers_{run["track"]}_round{run["round"]}.jsonl')
+    assert audit_payload['reviews'] == [entry]
+    assert audit_payload['history'][-1]['action'] == 'import_review'
+    with pytest.raises(ValueError, match='已导入'):
+        audit.import_review(
+            audit_payload, review_id='review-probe', set_path=set_path,
+            answers_dir=answers_dir, summary_path=summary_path,
+            model_id='probe-model', run_params={}, imported_at=FIXED_TIME)
+    unknown_set = tmp_path / 'unknown_set.json'
+    unknown_set.write_text(json.dumps({'samples': [{'sample_id': 's99999999'}]}),
+                           encoding='utf-8')
+    with pytest.raises(ValueError, match='不在任何批次'):
+        audit.import_review(
+            audit_payload, review_id='review-unknown', set_path=unknown_set,
+            answers_dir=answers_dir, summary_path=summary_path,
+            model_id='probe-model', run_params={}, imported_at=FIXED_TIME)
+    legacy_path = tmp_path / 'audit_without_reviews.json'
+    legacy = {key: value for key, value in audit_payload.items() if key != 'reviews'}
+    legacy_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding='utf-8')
+    assert audit._load_audit(legacy_path)['reviews'] == []
+    legacy_batch_path = tmp_path / 'legacy_batch.json'
+    legacy_batch_path.write_text(
+        json.dumps(audit_payload['batches']['probe-batch'], ensure_ascii=False),
+        encoding='utf-8')
+    migrated = audit._load_audit(legacy_batch_path)
+    assert migrated['reviews'] == []
+    assert 'reviews' not in migrated['batches']['probe-batch']
 
 
 def test_carry_over_rejects_self_source(audit: ModuleType) -> None:

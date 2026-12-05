@@ -33,6 +33,8 @@ NAMING_DIR = ROOT / 'color_data' / 'naming'
 AUDIT_PATH = NAMING_DIR / 'boundary_audit.json'
 REPORT_PATH = NAMING_DIR / 'boundary_audit_report.json'
 MODEL_PATH = NAMING_DIR / 'color_name_model.json'
+XKCD_RGB_PATH = NAMING_DIR / 'xkcd_rgb.txt'
+XKCD_COLOR_COUNT = 949
 OUTPUT_ROOT = ROOT / 'output' / 'color_name_audit'
 COLOR_SPACE_PATH = ROOT / 'core' / 'color_space.py'
 COLOR_NAMING_PATH = ROOT / 'core' / 'color_naming.py'
@@ -492,6 +494,57 @@ def _collect_full_gamut(quota: int, seed: int, batch_id: str,
     return samples, rejected
 
 
+def _xkcd_rgbs() -> set[tuple[int, int, int]]:
+    """xkcd 源表里的全部颜色；锚点撞上它们会让翻转率混入训练样本的影响"""
+    colors: set[tuple[int, int, int]] = set()
+    for line in XKCD_RGB_PATH.read_text(encoding='utf-8').splitlines():
+        for token in line.split('\t'):
+            if token.startswith('#') and len(token) == 7:
+                colors.add((int(token[1:3], 16), int(token[3:5], 16), int(token[5:7], 16)))
+    _require(len(colors) == XKCD_COLOR_COUNT,
+             f'xkcd 源表应有 {XKCD_COLOR_COUNT} 个颜色，实际 {len(colors)}')
+    return colors
+
+
+def _collect_stability_anchors(seed: int, batch_id: str,
+                               forbidden: set[tuple[int, int, int]]
+                               ) -> list[dict[str, Any]]:
+    """每个窗口分层各抽一个稳定性锚点，只测翻转，不占样本配额"""
+    anchors: list[dict[str, Any]] = []
+    taken = set(forbidden)
+    for stratum in STRATA[1:]:
+        rng = random.Random(f'{seed}:stability_anchor:{stratum}')
+        anchor: dict[str, Any] | None = None
+        for attempt in range(1, MAX_ATTEMPTS_PER_SAMPLE + 1):
+            candidate: tuple[int, int, int] | None
+            if stratum == 'full_gamut':
+                candidate = (rng.randrange(256), rng.randrange(256), rng.randrange(256))
+            else:
+                candidate = _oklab_to_rgb255(_window_oklab(rng, WINDOWS[stratum]))
+            if candidate is None or candidate in taken:
+                continue
+            rgb = candidate
+            lab = color_space.srgb255_to_oklab(rgb)
+            L, C, h = (float(value) for value in color_space.oklab_to_lch(lab))
+            if stratum not in _sample_labels(L, C, h, stratum):
+                continue
+            anchor = {
+                'anchor_id': f'stability:{stratum}',
+                'stratum': stratum,
+                'rgb': [rgb[0], rgb[1], rgb[2]],
+                'hex': _hex(rgb),
+                'oklch': {'L': _round6(L), 'C': _round6(C), 'h': _round6(h)},
+                'attempts': attempt,
+            }
+            taken.add(rgb)
+            break
+        if anchor is None:
+            raise ValueError(f'审计失败: 批次 {batch_id} 的稳定性锚点 {stratum} '
+                             f'在 {MAX_ATTEMPTS_PER_SAMPLE} 次内未抽到')
+        anchors.append(anchor)
+    return anchors
+
+
 def _collect_samples(seed: int, batch_id: str, quotas: dict[str, int] | None = None
                      ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     targets = dict(quotas or STRATUM_QUOTAS)
@@ -783,6 +836,8 @@ def _build_payload(batch_id: str, seed: int, created_at: str,
     targets = dict(quotas or STRATUM_QUOTAS)
     model = _BaselineModel(MODEL_PATH)
     samples, rejected = _collect_samples(seed, batch_id, targets)
+    forbidden = {tuple(sample['rgb']) for sample in samples} | _xkcd_rgbs()
+    stability_anchors = _collect_stability_anchors(seed, batch_id, forbidden)
     registered = [_registered_baseline(model, anchor_id, rgb)
                   for anchor_id, rgb in REGISTERED_SAMPLES]
     return {
@@ -809,6 +864,7 @@ def _build_payload(batch_id: str, seed: int, created_at: str,
             'k': model.k,
         },
         'samples': samples,
+        'stability_anchors': stability_anchors,
         'rejected': rejected,
         'sheets': {'visual': {}},
         'tasks': {'visual': {}, 'numeric': {}},
@@ -982,6 +1038,71 @@ def import_responses(audit: dict[str, Any], *, track: str, round_index: int,
     return run
 
 
+def import_review(audit: dict[str, Any], *, review_id: str, set_path: Path,
+                  answers_dir: Path, summary_path: Path, model_id: str,
+                  run_params: dict[str, Any], imported_at: str) -> dict[str, Any]:
+    """把一次独立复核的原始回答存档到 audit['reviews']，不触碰共识与标签"""
+    reviews = audit.setdefault('reviews', [])
+    _require(all(entry.get('review_id') != review_id for entry in reviews),
+             f'复核批次已导入: {review_id}')
+    review_set = _load_json(set_path)
+    raw_samples = review_set.get('samples')
+    _require(isinstance(raw_samples, list) and bool(raw_samples), '复核集没有样本')
+    samples = cast(list[dict[str, Any]], raw_samples)
+    review_ids = [str(sample['sample_id']) for sample in samples]
+    _require(len(set(review_ids)) == len(review_ids), '复核集样本编号重复')
+    container_ids = {sample['sample_id'] for batch in audit['batches'].values()
+                     for sample in batch['samples']}
+    unknown = sorted(set(review_ids) - container_ids)
+    _require(not unknown,
+             f'复核集有 {len(unknown)} 个样本不在任何批次: {unknown[:10]}')
+    expected = set(review_ids)
+    answers: list[dict[str, Any]] = []
+    runs: list[dict[str, Any]] = []
+    for track in TRACKS:
+        for round_index in range(1, ROUNDS_PER_TRACK + 1):
+            source_path = answers_dir / f'answers_{track}_round{round_index}.jsonl'
+            _require(source_path.is_file(), f'回答文件不存在: {source_path}')
+            source_sha = _file_sha256(source_path)
+            run_id = f'review:{review_id}:{track}-r{round_index}'
+            lines = source_path.read_text(encoding='utf-8').splitlines()
+            accepted, rejected = _parse_round_answers(
+                lines, expected, run_id, track, round_index)
+            answered = {str(record['sample_id']) for record in accepted}
+            _require(answered == expected,
+                     f'{track} 第 {round_index} 轮未覆盖复核集全部样本：'
+                     f'缺 {len(expected - answered)} 条，多 {len(answered - expected)} 条')
+            for record in accepted + rejected:
+                record['review_id'] = review_id
+            answers.extend(accepted)
+            answers.extend(rejected)
+            runs.append({
+                'track': track,
+                'round': round_index,
+                'source_file': _relative(source_path),
+                'source_sha256': source_sha,
+                'valid': len(accepted),
+                'invalid': len(rejected),
+                'model_id': model_id,
+                'run_params': run_params,
+            })
+    entry = {
+        'review_id': review_id,
+        'imported_at': imported_at,
+        'purpose': review_set.get('purpose'),
+        'model_version': review_set.get('model_version'),
+        'sample_ids': sorted(review_ids),
+        'answers': answers,
+        'runs': runs,
+        'outcome': _load_json(summary_path),
+        'usage': '仅作评估存档；不参与共识；不提供训练标签',
+    }
+    reviews.append(entry)
+    _record_history(audit, 'import_review', imported_at, review_id=review_id,
+                    answers=len(answers), runs=len(runs))
+    return entry
+
+
 def _answer_stats(audit: dict[str, Any], samples: list[dict[str, Any]]
                   ) -> dict[str, Any]:
     per_round = len(samples)
@@ -1038,6 +1159,7 @@ def _empty_audit() -> dict[str, Any]:
         'consensus': None,
         'split': None,
         'dataset': None,
+        'reviews': [],
         'history': [],
     }
 
@@ -1046,6 +1168,7 @@ def _load_audit(path: Path) -> dict[str, Any]:
     """读取审计真源；单批次旧文件就地迁移成容器结构，内容不做改写"""
     payload = _load_json(path)
     if 'batches' in payload:
+        payload.setdefault('reviews', [])
         return payload
     batch_id = str(payload['batch']['batch_id'])
     audit = _empty_audit()
@@ -1582,9 +1705,9 @@ def build_split(audit: dict[str, Any], consensus: dict[str, Any], seed: int,
     }
 
 
-def apply_split(audit: dict[str, Any], seed: int, created_at: str,
-                freeze: bool) -> dict[str, Any]:
-    """写入划分结果；冻结后只允许重建出完全相同的测试清单"""
+def _require_current_consensus(audit: dict[str, Any]
+                               ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """确认共识与冻结词表都属于活动批次，返回（批次, 共识）"""
     batch = _active_batch(audit)
     consensus = cast(dict[str, Any], audit.get('consensus'))
     _require(bool(consensus), '缺少共识结果；请先运行 consensus')
@@ -1594,6 +1717,13 @@ def apply_split(audit: dict[str, Any], seed: int, created_at: str,
     _require(bool(vocabulary), '缺少冻结词表；请先运行 freeze-vocabulary')
     _require(consensus.get('vocabulary_fingerprint') == vocabulary.get('fingerprint'),
              '共识结果使用的词表与已冻结词表不同；请重新运行 consensus')
+    return batch, consensus
+
+
+def apply_split(audit: dict[str, Any], seed: int, created_at: str,
+                freeze: bool) -> dict[str, Any]:
+    """写入划分结果；冻结后只允许重建出完全相同的测试清单"""
+    _, consensus = _require_current_consensus(audit)
     split = build_split(audit, consensus, seed, created_at)
     previous = audit.get('split') or {}
     frozen = bool(previous.get('test', {}).get('frozen'))
@@ -1610,6 +1740,128 @@ def apply_split(audit: dict[str, Any], seed: int, created_at: str,
         split['test']['frozen'] = True
         split['test']['frozen_at'] = created_at
     audit['split'] = split
+    return split
+
+
+def _split_members(split: dict[str, Any]) -> dict[str, list[str]]:
+    return {name: list(split['splits'][name]['sample_ids']) for name in SPLITS}
+
+
+def rebuild_split_from_previous(audit: dict[str, Any], source_batch_id: str,
+                                seed: int, created_at: str,
+                                freeze: bool) -> dict[str, Any]:
+    """把旧 test 整体降级为 dev，新批次新增行进 test；新 test 只含新增行"""
+    previous = cast(dict[str, Any], audit.get('split'))
+    _require(bool(previous),
+             '缺少既有划分；请先完成旧批次的 60/20/20 划分并冻结 test')
+    _require(previous.get('mode') != 'rebuild',
+             '该划分已按重建模式生成，不能重复降级')
+    _require(previous.get('batch_id') == source_batch_id,
+             f'现有划分不属于 {source_batch_id}；不能按该批次重建')
+    _require(bool(previous.get('test', {}).get('frozen')),
+             '旧划分的 test 尚未冻结，不能降级')
+    source = audit['batches'].get(source_batch_id)
+    _require(source is not None, f'来源批次不存在: {source_batch_id}')
+    batch, consensus = _require_current_consensus(audit)
+    samples = {sample['sample_id']: sample for sample in batch['samples']}
+    source_ids = {sample['sample_id'] for sample in source['samples']}
+    missing = sorted(source_ids - set(samples))
+    _require(not missing,
+             f'旧批次有 {len(missing)} 个样本不在活动批次: {missing[:10]}')
+    pilot_ids = set((audit.get('dataset') or {}).get('pilot_sample_ids') or [])
+    _require(bool(pilot_ids),
+             '缺少试点样本清单：dataset 为空时无法保证试点样本不进 test；'
+             '请先运行 generate 刷新 dataset')
+    old_members = {name: set(previous['splits'][name]['sample_ids']) for name in SPLITS}
+    members: dict[str, list[str]] = {name: [] for name in SPLITS}
+    for sample_id in samples:
+        if sample_id in old_members['train']:
+            members['train'].append(sample_id)
+        elif sample_id in old_members['dev'] or sample_id in old_members['test']:
+            members['dev'].append(sample_id)
+        else:
+            members['test'].append(sample_id)
+    for name in SPLITS:
+        members[name].sort()
+    summary = _split_summary(samples, consensus, members)
+    manifest = _test_manifest(samples, consensus, members['test'])
+    records = {record['sample_id']: record for record in consensus['records']}
+    downgraded = sorted(old_members['test'])
+    split: dict[str, Any] = {
+        'created_at': created_at,
+        'batch_id': batch['batch']['batch_id'],
+        'seed': seed,
+        'mode': 'rebuild',
+        'ratios': {},
+        'group_rule': ('旧批次 train／dev 原地保留，旧 test 整体降级为 dev；'
+                       '新批次新增行全部进 test；同一组只进一个集合'),
+        'splits': summary,
+        'train_labels': _train_labels(samples, consensus, members['train']),
+        'test': {'frozen': False, 'frozen_at': None, 'count': manifest['count'],
+                 'sha256': manifest['sha256'], 'rows': manifest['rows']},
+        'checks': _isolation_checks(samples, summary, pilot_ids),
+        'rebuilt_from': {
+            'batch_id': source_batch_id,
+            'test_sha256': previous['test']['sha256'],
+            'test_count': previous['test']['count'],
+            'test_frozen_at': previous['test'].get('frozen_at'),
+        },
+        'downgraded': {
+            'sample_ids': downgraded,
+            'high_consensus': [sample_id for sample_id in downgraded
+                               if records[sample_id]['status'] == 'high_consensus'],
+            'promoted_to_train': None,
+        },
+    }
+    if freeze:
+        _require(split['checks']['isolated'], '划分未通过隔离检查，拒绝冻结')
+        _require(split['test']['count'] > 0,
+                 '测试集为空，拒绝冻结；请先扩量出新增样本')
+        split['test']['frozen'] = True
+        split['test']['frozen_at'] = created_at
+    audit['split'] = split
+    _record_history(audit, 'split_rebuild', created_at,
+                    batch_id=split['batch_id'], rebuilt_from=source_batch_id,
+                    old_test_sha256=split['rebuilt_from']['test_sha256'],
+                    test_sha256=split['test']['sha256'],
+                    test_count=split['test']['count'], freeze=freeze)
+    return split
+
+
+def promote_downgraded(audit: dict[str, Any], created_at: str) -> dict[str, Any]:
+    """把降级行里的高共识样本从 dev 移入 train；test 清单与冻结值必须不变"""
+    split = cast(dict[str, Any], audit.get('split'))
+    _require(bool(split), '缺少划分结果；请先运行 split')
+    downgraded = cast(dict[str, Any], split.get('downgraded'))
+    _require(bool(downgraded),
+             '当前划分没有降级记录；请先用 split --carry-from 重建划分')
+    _require(bool(split.get('test', {}).get('frozen')),
+             '新 test 尚未冻结，不能晋升降级行')
+    _require(downgraded.get('promoted_to_train') is None,
+             '降级行已经晋升过，不能重复操作')
+    batch, consensus = _require_current_consensus(audit)
+    samples = {sample['sample_id']: sample for sample in batch['samples']}
+    members = _split_members(split)
+    promoted = sorted(set(downgraded['high_consensus']))
+    dev_ids = set(members['dev'])
+    misplaced = sorted(set(promoted) - dev_ids)
+    _require(not misplaced,
+             f'{len(misplaced)} 条降级高共识行不在 dev: {misplaced[:10]}')
+    members['train'] = sorted(set(members['train']) | set(promoted))
+    members['dev'] = sorted(dev_ids - set(promoted))
+    summary = _split_summary(samples, consensus, members)
+    manifest = _test_manifest(samples, consensus, members['test'])
+    _require(manifest['sha256'] == split['test']['sha256'],
+             '晋升改变了 test 清单；拒绝写回')
+    pilot_ids = set((audit.get('dataset') or {}).get('pilot_sample_ids') or [])
+    split['splits'] = summary
+    split['train_labels'] = _train_labels(samples, consensus, members['train'])
+    split['test'] = {**split['test'], 'count': manifest['count'],
+                     'sha256': manifest['sha256'], 'rows': manifest['rows']}
+    split['checks'] = _isolation_checks(samples, summary, pilot_ids)
+    downgraded['promoted_to_train'] = promoted
+    _record_history(audit, 'split_promote', created_at, promoted=len(promoted),
+                    test_sha256=split['test']['sha256'])
     return split
 
 
@@ -1704,13 +1956,14 @@ def carry_over_answers(audit: dict[str, Any], target: dict[str, Any],
     return len(answers)
 
 
-def _strata_support(samples: list[dict[str, Any]]) -> dict[str, Any]:
+def _strata_support(samples: list[dict[str, Any]],
+                    quotas: dict[str, int]) -> dict[str, Any]:
     support: dict[str, Any] = {}
     for stratum in STRATA:
         primary = [sample for sample in samples if sample['stratum'] == stratum]
         members = [sample for sample in samples if stratum in sample['strata']]
         support[stratum] = {
-            'quota': STRATUM_QUOTAS[stratum],
+            'quota': quotas[stratum],
             'generated': len(primary),
             'members': len(members),
         }
@@ -1800,42 +2053,62 @@ def _flip_neighbors(model: _BaselineModel, rgb: tuple[int, int, int],
     return neighbors
 
 
-def _flip_audit(model: _BaselineModel) -> dict[str, Any]:
-    anchors: list[dict[str, Any]] = []
-    for anchor_id, rgb in REGISTERED_SAMPLES:
-        center = model.classify(rgb)
-        neighbors = _flip_neighbors(model, rgb, center)
-        comparisons = [item for item in neighbors if tuple(item['rgb']) != rgb]
-        family_flips = sum(1 for item in comparisons if not item['family_matches_center'])
-        name_flips = sum(1 for item in comparisons if not item['full_name_matches_center'])
-        count = len(comparisons)
-        anchors.append({
-            'anchor_id': f'anchor:{anchor_id}',
-            'rgb': list(rgb),
-            'hex': _hex(rgb),
-            'center': center,
-            'center_full_name_id': _full_name_id(center),
-            'neighbor_count': len(neighbors),
-            'comparison_count': count,
-            'family_flips': family_flips,
-            'full_name_flips': name_flips,
-            'family_flip_share': _round6(family_flips / count) if count else None,
-            'full_name_flip_share': _round6(name_flips / count) if count else None,
-            'neighbors': neighbors,
-        })
+def _flip_anchor(model: _BaselineModel, anchor_id: str,
+                 rgb: tuple[int, int, int], source: str) -> dict[str, Any]:
+    center = model.classify(rgb)
+    neighbors = _flip_neighbors(model, rgb, center)
+    comparisons = [item for item in neighbors if tuple(item['rgb']) != rgb]
+    family_flips = sum(1 for item in comparisons if not item['family_matches_center'])
+    name_flips = sum(1 for item in comparisons if not item['full_name_matches_center'])
+    count = len(comparisons)
+    return {
+        'anchor_id': anchor_id,
+        'source': source,
+        'rgb': list(rgb),
+        'hex': _hex(rgb),
+        'center': center,
+        'center_full_name_id': _full_name_id(center),
+        'neighbor_count': len(neighbors),
+        'comparison_count': count,
+        'family_flips': family_flips,
+        'full_name_flips': name_flips,
+        'family_flip_share': _round6(family_flips / count) if count else None,
+        'full_name_flip_share': _round6(name_flips / count) if count else None,
+        'neighbors': neighbors,
+    }
+
+
+def _flip_summary(anchors: list[dict[str, Any]]) -> dict[str, Any]:
     total = sum(item['comparison_count'] for item in anchors)
     family_total = sum(item['family_flips'] for item in anchors)
     name_total = sum(item['full_name_flips'] for item in anchors)
     return {
+        'comparison_count': total,
+        'family_flips': family_total,
+        'full_name_flips': name_total,
+        'family_flip_share': _round6(family_total / total) if total else None,
+        'full_name_flip_share': _round6(name_total / total) if total else None,
+    }
+
+
+def _flip_audit(
+        model: _BaselineModel,
+        batch_anchors: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    anchors = [_flip_anchor(model, f'anchor:{anchor_id}', rgb, 'registered')
+               for anchor_id, rgb in REGISTERED_SAMPLES]
+    for entry in batch_anchors:
+        rgb = (int(entry['rgb'][0]), int(entry['rgb'][1]), int(entry['rgb'][2]))
+        anchors.append(_flip_anchor(model, str(entry['anchor_id']), rgb, 'batch'))
+    return {
         'definition': ('以锚点自身输出为基准，统计 ±1 邻域内 family 或完整名称不同的比例；'
                        '分母不含锚点自身。该比例只表示稳定性，不折算为准确率。'),
         'anchors': anchors,
-        'summary': {
-            'comparison_count': total,
-            'family_flips': family_total,
-            'full_name_flips': name_total,
-            'family_flip_share': _round6(family_total / total) if total else None,
-            'full_name_flip_share': _round6(name_total / total) if total else None,
+        'summary': _flip_summary(anchors),
+        'summary_by_source': {
+            source: _flip_summary([anchor for anchor in anchors
+                                   if anchor['source'] == source])
+            for source in ('registered', 'batch')
         },
     }
 
@@ -1921,13 +2194,14 @@ def build_report(audit: dict[str, Any], model: _BaselineModel,
     registered = [_registered_report(model, entry)
                   for entry in audit.get('registered_baseline', [])]
     axis = _achromatic_axis(model)
+    quotas = audit['batch']['quotas']
     return {
         'version': AUDIT_VERSION,
         'generated_at': generated_at,
         'batch': audit['batch'],
         'model': _model_report(model, audit, registered),
         'contact_sheets': audit.get('sheets', {}),
-        'strata_support': _strata_support(samples),
+        'strata_support': _strata_support(samples, quotas),
         'rejected': _rejected_summary(audit.get('rejected', [])),
         'registered_samples': registered,
         'proxy_samples': proxy,
@@ -1939,7 +2213,7 @@ def build_report(audit: dict[str, Any], model: _BaselineModel,
                 if item['family_id'] not in ACHROMATIC_FAMILIES),
             'samples': axis,
         },
-        'flip_audit': _flip_audit(model),
+        'flip_audit': _flip_audit(model, audit.get('stability_anchors', [])),
         'responses': _answer_stats(audit, samples),
         'notes': _report_notes(),
     }
@@ -2064,6 +2338,7 @@ def _keep_previous_answers(payload: dict[str, Any],
 def _print_batch_summary(payload: dict[str, Any]) -> None:
     rejected = Counter(item['reason'] for item in payload['rejected'])
     print(f'批次 {payload["batch"]["batch_id"]}: 样本 {len(payload["samples"])} 条，'
+          f'稳定性锚点 {len(payload["stability_anchors"])} 个，'
           f'拒绝记录 {len(payload["rejected"])} 条（{dict(rejected)}）')
     for round_key, sheet in payload['sheets']['visual'].items():
         tiles_ok = all(tile['ok'] for tile in sheet['tiles'])
@@ -2137,6 +2412,25 @@ def _cmd_import(args: argparse.Namespace) -> None:
           f'{run["line_count"]} 行，有效 {run["valid"]}，无效 {run["invalid"]}')
 
 
+def _cmd_import_review(args: argparse.Namespace) -> None:
+    audit_path = Path(args.audit_path)
+    _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
+    audit = _load_audit(audit_path)
+    entry = import_review(
+        audit,
+        review_id=args.review_id,
+        set_path=Path(args.set_path),
+        answers_dir=Path(args.answers_dir),
+        summary_path=Path(args.summary_path),
+        model_id=args.model_id,
+        run_params=_parse_run_params(args.run_params),
+        imported_at=_now(),
+    )
+    _write_json(audit_path, audit)
+    print(f'复核 {entry["review_id"]} 已存档: 样本 {len(entry["sample_ids"])}，'
+          f'回答记录 {len(entry["answers"])}，文件 {len(entry["runs"])}')
+
+
 def _cmd_propose_vocabulary(args: argparse.Namespace) -> None:
     audit_path = Path(args.audit_path)
     _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
@@ -2205,9 +2499,26 @@ def _cmd_split(args: argparse.Namespace) -> None:
     _require(audit_path.is_file(), f'审计数据不存在: {audit_path}；请先运行 generate')
     audit = _load_audit(audit_path)
     _refresh_dataset(audit)
-    split = apply_split(audit, args.seed, _now(), args.freeze)
-    _record_history(audit, 'split', split['created_at'], freeze=args.freeze,
-                    test_sha256=split['test']['sha256'], test_count=split['test']['count'])
+    _require(not (args.carry_from and args.promote_downgraded),
+             '--carry-from 与 --promote-downgraded 不能同时使用')
+    _require(not args.carry_from or args.freeze,
+             '--carry-from 需要同时使用 --freeze：重建后的新 test 必须冻结')
+    if args.carry_from:
+        split = rebuild_split_from_previous(
+            audit, args.carry_from, args.seed, _now(), args.freeze)
+        print(f'降级来源 {split["rebuilt_from"]["batch_id"]}: '
+              f'旧 test {split["rebuilt_from"]["test_count"]} 行，'
+              f'sha256={split["rebuilt_from"]["test_sha256"][:12]}')
+        print(f'降级行 {len(split["downgraded"]["sample_ids"])} 行，'
+              f'其中高共识 {len(split["downgraded"]["high_consensus"])} 行')
+    elif args.promote_downgraded:
+        split = promote_downgraded(audit, _now())
+        print(f'并入 train: {len(split["downgraded"]["promoted_to_train"])} 行')
+    else:
+        split = apply_split(audit, args.seed, _now(), args.freeze)
+        _record_history(audit, 'split', split['created_at'], freeze=args.freeze,
+                        test_sha256=split['test']['sha256'],
+                        test_count=split['test']['count'])
     _write_json(audit_path, audit)
     for name in SPLITS:
         entry = split['splits'][name]
@@ -2269,6 +2580,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     import_cmd.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
     import_cmd.set_defaults(handler=_cmd_import)
 
+    review_cmd = sub.add_parser(
+        'import-review', help='存档独立复核的原始回答，不参与共识与训练')
+    review_cmd.add_argument('--review-id', required=True)
+    review_cmd.add_argument('--set', dest='set_path', type=Path, required=True)
+    review_cmd.add_argument('--answers-dir', type=Path, required=True)
+    review_cmd.add_argument('--summary', dest='summary_path', type=Path, required=True)
+    review_cmd.add_argument('--model-id', required=True)
+    review_cmd.add_argument('--run-params', default='{}')
+    review_cmd.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
+    review_cmd.set_defaults(handler=_cmd_import_review)
+
     propose = sub.add_parser('propose-vocabulary',
                              help='由原始自由回答生成词表草稿供开发者确认')
     propose.add_argument('--out', type=Path, required=True)
@@ -2296,6 +2618,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     split = sub.add_parser('split', help='按锚点组划分 train／dev／test')
     split.add_argument('--seed', type=int, default=DEFAULT_SEED)
     split.add_argument('--freeze', action='store_true', help='冻结测试清单')
+    split.add_argument('--carry-from', default=None,
+                       help='按该旧批次的划分重建：旧 test 降级为 dev，新增行进 test；'
+                            '须同时使用 --freeze')
+    split.add_argument('--promote-downgraded', action='store_true',
+                       help='把降级行里的高共识样本从 dev 移入 train')
     split.add_argument('--audit-path', type=Path, default=AUDIT_PATH)
     split.set_defaults(handler=_cmd_split)
 
