@@ -427,6 +427,25 @@ def test_broad_names_stay_in_family_bucket():
     assert not _uncertain_of(composition)
 
 
+def test_broad_and_named_none_merge_into_one_category():
+    """同色系的宽泛 X 与具名 X／none 合并为一行，面积与 chroma 相加"""
+    families = {}
+    broad = {'status': 'broad', 'family_id': 'gray', 'tone_id': None,
+             'hue_modifier_id': None}
+    named = {'status': 'named', 'family_id': 'gray', 'tone_id': 'none',
+             'hue_modifier_id': None}
+    e._hue_group_family_accumulate(
+        families, broad, (120, 120, 120), 30.0, 0.6, 0)
+    e._hue_group_family_accumulate(
+        families, named, (130, 130, 130), 20.0, 0.4, 1)
+    item = e._hue_group_family_item(families['gray'], 100.0, 10.0)
+    assert len(item['details']) == 1
+    category = item['details'][0]
+    assert category['color_name']['family_id'] == 'gray'
+    assert category['area_pct'] == pytest.approx(50.0)
+    assert category['chroma_pct'] == pytest.approx(10.0)
+
+
 def test_zero_chroma_parent_returns_none_percentages():
     """零 chroma 父集合：所有相关百分比为 None，面积仍守恒"""
     rgbs = np.array([(0, 0, 0), (64, 64, 64), (128, 128, 128), (200, 200, 200)],

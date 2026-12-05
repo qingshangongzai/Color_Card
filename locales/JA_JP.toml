@@ -753,6 +753,7 @@ hue_group_detail_candidates = "候補の色系"
 hue_group_detail_uncertainty = "不一致の理由"
 hue_group_list_separator = "、"
 dominant_uncertain_hint = "名称不確定 · 候補の色系：{families} · 不一致の理由：{reasons}"
+dominant_uncertain_more = "（計 {count} 色系）"
 
 [color_name]
 family_black = "黒"

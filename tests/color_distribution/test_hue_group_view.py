@@ -856,6 +856,28 @@ def test_uncertain_hint_lists_candidates_and_reasons():
     assert ColorDistributionDialog._uncertain_hint(_color('red')) == ''
 
 
+def test_uncertain_hint_truncates_candidates_and_reports_total():
+    """候选超过三个：只列前三位并附加候选总数，原候选表不改写"""
+    color_name = _color('red', status='uncertain',
+                        candidates={'brown': 0.30, 'red': 0.25, 'purple': 0.20,
+                                    'blue': 0.15, 'gray': 0.10},
+                        reasons=['family_competition'])
+    expected_families = (
+        '、'.join(tr(f'color_name.family_{family}')
+                  for family in ('brown', 'red', 'purple'))
+        + tr('color_distribution.dominant_uncertain_more', count=5))
+    assert ColorDistributionDialog._uncertain_hint(color_name) == \
+        tr('color_distribution.dominant_uncertain_hint',
+           families=expected_families,
+           reasons=tr(
+               'color_distribution.uncertain_reason_family_competition'))
+    hint = ColorDistributionDialog._uncertain_hint(color_name)
+    assert tr('color_name.family_blue') not in hint
+    assert tr('color_name.family_gray') not in hint
+    assert list(color_name['candidate_family_weights']) == [
+        'brown', 'red', 'purple', 'blue', 'gray']
+
+
 @pytest.mark.parametrize('lang', LOCALES)
 def test_color_name_templates_render_in_all_locales(lang):
     """六语言离屏渲染：三态色名与灰族模板均无裸 key、无未替换占位符"""
@@ -874,5 +896,25 @@ def test_color_name_templates_render_in_all_locales(lang):
             assert text and '{' not in text and 'color_name.' not in text
             hint = ColorDistributionDialog._uncertain_hint(color_name)
             assert '{' not in hint and 'color_distribution.' not in hint
+    finally:
+        manager.load_language(previous)
+
+
+@pytest.mark.parametrize('lang', LOCALES)
+def test_uncertain_hint_truncation_renders_in_all_locales(lang):
+    """六语言截断渲染：无裸 key、无未替换占位符，且说明里带候选总数"""
+    manager = get_locale_manager()
+    previous = manager.get_current_language()
+    manager.load_language(lang)
+    try:
+        color_name = _color('red', status='uncertain',
+                            candidates={'brown': 0.30, 'red': 0.25,
+                                        'purple': 0.20, 'blue': 0.15,
+                                        'gray': 0.10},
+                            reasons=['family_competition'])
+        hint = ColorDistributionDialog._uncertain_hint(color_name)
+        assert hint and '{' not in hint and 'color_distribution.' not in hint
+        assert tr('color_distribution.dominant_uncertain_more',
+                  count=5) in hint
     finally:
         manager.load_language(previous)

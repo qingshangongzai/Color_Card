@@ -753,6 +753,7 @@ hue_group_detail_candidates = "семейства-кандидаты"
 hue_group_detail_uncertainty = "причины расхождения"
 hue_group_list_separator = ", "
 dominant_uncertain_hint = "название не определено · семейства-кандидаты: {families} · причины расхождения: {reasons}"
+dominant_uncertain_more = " (всего {count})"
 
 [color_name]
 family_black = "чёрный"

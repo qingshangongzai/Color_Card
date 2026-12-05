@@ -1130,7 +1130,8 @@ def _hue_group_family_accumulate(families: dict, name: dict,
     """把一个已命名格累加到主色系聚合（面积、chroma、代表格与色名类别）
 
     色系维护面积最大与 chroma 贡献最大两种代表候选，格索引用于稳定决胜；
-    色名类别只维护面积最大候选。
+    色名类别只维护面积最大候选。宽泛 X（tone 为 None）与具名 X／none
+    （tone 为 'none'）展示文本相同，归为同一类别。
     """
     family = families.get(name['family_id'])
     if family is None:
@@ -1150,7 +1151,8 @@ def _hue_group_family_accumulate(families: dict, name: dict,
         family['chroma_best'] = chroma_candidate
         family['chroma_rgb'] = rgb
         family['chroma_name'] = name
-    key = (name['family_id'], name['tone_id'], name['hue_modifier_id'])
+    key = (name['family_id'], name['tone_id'] or 'none',
+           name['hue_modifier_id'])
     category = family['categories'].get(key)
     if category is None:
         category = {'name': name, 'rgb': rgb, 'area': 0.0, 'chroma': 0.0,
@@ -1196,8 +1198,8 @@ def _hue_group_named_families(cells: np.ndarray, cell_rgb: np.ndarray,
     """按命名状态拆分格面积/chroma：命名色系聚合与不确定聚合两部分
 
     每个格心只进一个桶：`named`／`broad` 按主色系归入色系聚合，`uncertain`
-    归入不确定聚合，键为（候选色系集合, 分歧原因）。色系内保留明暗与细色相
-    修饰的三字段类别。
+    归入不确定聚合，键为（候选色系集合, 分歧原因）。色系内按色系／明暗／
+    细色相归为色名类别，宽泛 X 与具名 X／none 合并为一类。
     """
     families: dict[str, dict] = {}
     uncertain: dict[tuple, dict] = {}
@@ -1262,7 +1264,7 @@ def _hue_group_split_retained(items: list[dict], uncertain_item: dict | None,
 
 def _hue_group_family_item(entry: dict, parent_area: float,
                            parent_chroma: float) -> dict:
-    """色系条目：按保留原因选代表格，明细保留全部三字段色名类别"""
+    """色系条目：按保留原因选代表格，明细为全部色名类别（宽泛与具名 none 合并）"""
     area_pct = entry['area'] / parent_area * 100.0
     chroma_pct = (entry['chroma'] / parent_chroma * 100.0
                   if parent_chroma > 0 else None)
@@ -1331,7 +1333,7 @@ def _hue_group_uncertain_item(groups: dict, parent_area: float,
 def _hue_group_grid_composition(lab: np.ndarray, C: np.ndarray,
                                 weights: np.ndarray, sel: np.ndarray,
                                 name_cache: dict) -> list[dict]:
-    """固定格命名估算：格心按命名状态汇总，色系内保留全部三字段类别
+    """固定格命名估算：格心按命名状态汇总，色系内保留全部色名类别（宽泛与具名 none 合并）
 
     名称不确定的格单列为顶层条目，命名色系继续按面积／chroma 门槛保留。
     """

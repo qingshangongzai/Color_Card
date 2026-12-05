@@ -182,6 +182,7 @@ _UNCERTAIN_KEYS = {
     'color_distribution.hue_group_detail_uncertainty': set(),
     'color_distribution.hue_group_list_separator': set(),
     'color_distribution.dominant_uncertain_hint': {'families', 'reasons'},
+    'color_distribution.dominant_uncertain_more': {'count'},
 }
 
 

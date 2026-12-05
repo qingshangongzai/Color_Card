@@ -62,6 +62,9 @@ _HUE_APPROX_SPAN_DEG = 30.0
 # 复制提示的停留时长（毫秒）：够看清又不挡住后续操作
 _COPY_INFO_DURATION_MS = 2000
 
+# 不确定悬停最多列出的候选色系个数：其余只报总数，明细行仍走全量
+_UNCERTAIN_HINT_CANDIDATES = 3
+
 # 分析中关闭但线程尚未结束的对话框：模态 exec() 在 hide() 时立即返回，
 # 调用方局部引用随之释放；这里暂持引用到 worker 自然结束，避免 QThread
 # 在运行中被销毁。仅存放关闭挂起的实例，收尾后立即移除。
@@ -385,12 +388,21 @@ class ColorDistributionDialog(BaseFramelessDialog):
 
     @staticmethod
     def _uncertain_hint(color_name: dict) -> str:
-        """名称不确定时的悬停说明：候选色系与分歧原因；确定名称返回空串"""
+        """名称不确定时的悬停说明：候选色系与分歧原因；确定名称返回空串
+
+        候选色系只列前 _UNCERTAIN_HINT_CANDIDATES 个，超出时在列表后追加
+        候选总数；候选表本身不改写。
+        """
         if color_name['status'] != 'uncertain':
             return ''
+        candidates = list(color_name['candidate_family_weights'])
+        shown = candidates[:_UNCERTAIN_HINT_CANDIDATES]
+        families = ColorDistributionDialog._family_list(shown)
+        if len(candidates) > len(shown):
+            families += tr('color_distribution.dominant_uncertain_more',
+                           count=len(candidates))
         return tr('color_distribution.dominant_uncertain_hint',
-                  families=ColorDistributionDialog._family_list(
-                      list(color_name['candidate_family_weights'])),
+                  families=families,
                   reasons=ColorDistributionDialog._uncertainty_text(
                       color_name['uncertainty_reasons']))
 
@@ -1045,7 +1057,8 @@ class ColorDistributionDialog(BaseFramelessDialog):
         """主色卡视图模型（色相角由该条色块 RGB 现算，与色块同源）
 
         每条始终带色块、HEX 来源 rgb 与占比；名称按三态显示，不确定条目的
-        候选色系与分歧原因进 uncertain_hint。hue_hint 是角度不可信时的悬停
+        候选色系与分歧原因进 uncertain_hint，其中候选色系只列前三位、超出时
+        附候选总数。hue_hint 是角度不可信时的悬停
         说明，full_name_hint 带完整色名，供色名被省略时悬停查看；提示都由
         主色条按需拼接，全为空则不弹提示。
         """

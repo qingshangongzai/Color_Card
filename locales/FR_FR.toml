@@ -753,6 +753,7 @@ hue_group_detail_candidates = "familles candidates"
 hue_group_detail_uncertainty = "motifs de divergence"
 hue_group_list_separator = ", "
 dominant_uncertain_hint = "nom incertain · familles candidates : {families} · motifs de divergence : {reasons}"
+dominant_uncertain_more = " ({count} au total)"
 
 [color_name]
 family_black = "noir"

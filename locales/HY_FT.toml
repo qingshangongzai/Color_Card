@@ -754,6 +754,7 @@ hue_group_detail_candidates = "候選色系"
 hue_group_detail_uncertainty = "分歧原因"
 hue_group_list_separator = "、"
 dominant_uncertain_hint = "名稱不確定 · 候選色系：{families} · 分歧原因：{reasons}"
+dominant_uncertain_more = "（共 {count} 個）"
 
 [color_name]
 family_black = "黑"
