@@ -23,20 +23,18 @@ jobs:
       with:
         python-version: '3.14'
 
-    - name: Restore pip cache
-      uses: actions/cache@v4
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v6
       with:
-        path: ~\AppData\Local\pip\Cache
-        key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
-        restore-keys: |
-          ${{ runner.os }}-pip-
+        enable-cache: true
+        cache-dependency-glob: uv.lock
 
     - name: Restore Nuitka ccache
       id: cache-nuitka-portable
       uses: actions/cache@v4
       with:
         path: ${{ github.workspace }}/_nuitka_cache
-        key: ${{ runner.os }}-nuitka-ccache-v1-${{ hashFiles('requirements.txt') }}
+        key: ${{ runner.os }}-nuitka-ccache-v1-${{ hashFiles('uv.lock') }}
         restore-keys: |
           ${{ runner.os }}-nuitka-ccache-v1-
 
@@ -64,10 +62,11 @@ jobs:
         Write-Host "缓存命中状态: ${{ steps.cache-nuitka-portable.outputs.cache-hit }}"
 
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install nuitka
-        pip install -r requirements.txt
+      run: uv sync --frozen --no-dev --group build
+
+    - name: Add virtualenv to PATH
+      shell: pwsh
+      run: echo "${{ github.workspace }}\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
     - name: Read version
       id: version
@@ -212,20 +211,18 @@ jobs:
       with:
         python-version: '3.14'
 
-    - name: Restore pip cache
-      uses: actions/cache@v4
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v6
       with:
-        path: ~\AppData\Local\pip\Cache
-        key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
-        restore-keys: |
-          ${{ runner.os }}-pip-
+        enable-cache: true
+        cache-dependency-glob: uv.lock
 
     - name: Restore Nuitka ccache
       id: cache-nuitka-installer
       uses: actions/cache@v4
       with:
         path: ${{ github.workspace }}/_nuitka_cache
-        key: ${{ runner.os }}-nuitka-ccache-v1-${{ hashFiles('requirements.txt') }}
+        key: ${{ runner.os }}-nuitka-ccache-v1-${{ hashFiles('uv.lock') }}
         restore-keys: |
           ${{ runner.os }}-nuitka-ccache-v1-
 
@@ -253,10 +250,11 @@ jobs:
         Write-Host "缓存命中状态: ${{ steps.cache-nuitka-installer.outputs.cache-hit }}"
 
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install nuitka[onefile]
-        pip install -r requirements.txt
+      run: uv sync --frozen --no-dev --group build
+
+    - name: Add virtualenv to PATH
+      shell: pwsh
+      run: echo "${{ github.workspace }}\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
     - name: Read version
       id: version

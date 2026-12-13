@@ -1,3 +1,31 @@
+[project]
+name = "color-card"
+version = "0.0.0"
+description = "图片颜色分析桌面应用"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.10.2",
+    "PySide6-Fluent-Widgets>=1.11.1",
+    "PySideSix-Frameless-Window>=0.8.0",
+    "Pillow>=12.1.1",
+    "requests>=2.32.5",
+    "numpy>=2.4.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-qt>=4.0.0",
+]
+build = ["nuitka[onefile]"]
+lint = ["ruff", "vulture"]
+
+[tool.uv]
+# 版本元数据占位，真实版本由 version.py / version.txt 管理
+package = false
+python-preference = "only-system"
+python-downloads = "never"
+
 [tool.vulture]
 ignore_names = [
     "icc_profile_size",

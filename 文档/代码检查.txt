@@ -1,10 +1,10 @@
 # 定期代码检查
 
-# 安装依赖
-pip install ruff vulture
+# 安装依赖（lint 组非默认安装）
+uv sync --group lint
 
 # 日常检查
-ruff check . --fix
+uv run --group lint ruff check . --fix
 
 # 发布前检查
-vulture core ui dialogs utils main.py --min-confidence 60
+uv run --group lint vulture core ui dialogs utils main.py --min-confidence 60

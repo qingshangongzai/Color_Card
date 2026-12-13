@@ -23,22 +23,26 @@ jobs:
       with:
         python-version: '3.14'
 
-    - name: Cache pip packages
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+
+    - name: Cache Nuitka
       uses: actions/cache@v4
       with:
-        path: |
-          ~/.cache/pip
-          ~/.cache/Nuitka
-        key: ${{ runner.os }}-pip-nuitka-${{ hashFiles('requirements.txt') }}-${{ hashFiles('main.py') }}
+        path: ~/.cache/Nuitka
+        key: ${{ runner.os }}-nuitka-${{ hashFiles('uv.lock') }}-${{ hashFiles('main.py') }}
         restore-keys: |
-          ${{ runner.os }}-pip-nuitka-${{ hashFiles('requirements.txt') }}-
-          ${{ runner.os }}-pip-nuitka-
+          ${{ runner.os }}-nuitka-${{ hashFiles('uv.lock') }}-
+          ${{ runner.os }}-nuitka-
 
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install nuitka[onefile]
-        pip install -r requirements.txt
+      run: uv sync --frozen --no-dev --group build
+
+    - name: Add virtualenv to PATH
+      run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
     - name: Read version
       id: version
