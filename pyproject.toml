@@ -25,6 +25,9 @@ lint = ["ruff", "vulture"]
 package = false
 python-preference = "only-system"
 python-downloads = "never"
+# 仅使用 QtCharts（Addons），代码未引用 WebEngine / Pdf，排除以减小体积
+# 注意：从已安装完整 PySide6 的旧环境迁移时需删除 .venv 重建，卸载会误删共享 DLL
+exclude-dependencies = ["pyside6-webengine", "pyside6-pdf"]
 
 [tool.vulture]
 ignore_names = [
