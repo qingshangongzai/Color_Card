@@ -1,3 +1,34 @@
+[project]
+name = "color-card"
+version = "0.0.0"
+description = "图片颜色分析桌面应用"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.10.2",
+    "PySide6-Fluent-Widgets>=1.11.1",
+    "PySideSix-Frameless-Window>=0.8.0",
+    "Pillow>=12.1.1",
+    "requests>=2.32.5",
+    "numpy>=2.4.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-qt>=4.0.0",
+]
+build = ["nuitka[onefile]"]
+lint = ["ruff", "vulture"]
+
+[tool.uv]
+# 版本元数据占位，真实版本由 version.py / version.txt 管理
+package = false
+python-preference = "only-system"
+python-downloads = "never"
+# 仅使用 QtCharts（Addons），代码未引用 WebEngine / Pdf，排除以减小体积
+# 注意：从已安装完整 PySide6 的旧环境迁移时需删除 .venv 重建，卸载会误删共享 DLL
+exclude-dependencies = ["pyside6-webengine", "pyside6-pdf"]
+
 [tool.vulture]
 ignore_names = [
     "icc_profile_size",

@@ -170,19 +170,16 @@
 
    cd color_card
    ```
-2. **创建虚拟环境（推荐）**：
+2. **同步依赖（自动创建 `.venv`）**：
    ```bash
-   python -m venv .venv
-   # 激活虚拟环境
-   .\.venv\Scripts\activate  # Windows
+   uv sync
    ```
-3. **安装项目依赖**：
+
+   > 依赖统一由 uv 管理；未安装 uv 请参考 <https://docs.astral.sh/uv/>。
+
+3. **启动应用程序**：
    ```bash
-   pip install -r requirements.txt
-   ```
-4. **启动应用程序**：
-   ```bash
-   python main.py
+   uv run python main.py
    ```
 
 🎉 安装完成！开始探索色彩的无限可能
@@ -458,19 +455,16 @@ Since the release of the first version on 2026-02-05, the project has maintained
 
    cd color_card
    ```
-2. **Create virtual environment (recommended)**:
+2. **Sync dependencies (creates `.venv` automatically)**:
    ```bash
-   python -m venv .venv
-   # Activate virtual environment
-   .\.venv\Scripts\activate  # Windows
+   uv sync
    ```
-3. **Install dependencies**:
+
+   > Dependencies are managed by uv; if uv is not installed, see <https://docs.astral.sh/uv/>.
+
+3. **Launch the application**:
    ```bash
-   pip install -r requirements.txt
-   ```
-4. **Launch the application**:
-   ```bash
-   python main.py
+   uv run python main.py
    ```
 
 🎉 Installation complete! Start exploring the infinite possibilities of color

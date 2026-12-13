@@ -1,8 +1,8 @@
-# 安装开发依赖
-pip install -r tests/requirements-dev.txt
+# 安装开发依赖（uv sync 默认安装 dev 组）
+uv sync
 
 # 运行测试
-python -m pytest tests/ -v
+uv run python -m pytest tests/ -v
 
 # 运行测试（带覆盖率报告，需要取消注释 pytest-cov）
-# python -m pytest tests/ -v --cov=core --cov-report=html
+# uv run python -m pytest tests/ -v --cov=core --cov-report=html
