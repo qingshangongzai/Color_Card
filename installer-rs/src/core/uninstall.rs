@@ -54,6 +54,11 @@ pub struct UninstallWorkerArgs {
     pub progress_file: PathBuf,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct UninstallUiArgs {
+    pub install_dir: Option<PathBuf>,
+}
+
 pub fn run_uninstall(
     options: &UninstallOptions,
     context: &UninstallContext,
@@ -139,11 +144,11 @@ pub fn prepare_temp_copy_and_relaunch(
     Ok(copy_path)
 }
 
-pub fn build_uninstall_worker_args(
+pub fn uninstall_worker_args_vector(
     install_dir: &Path,
     delete_config: bool,
     progress_file: &Path,
-) -> Result<String, String> {
+) -> Result<Vec<String>, String> {
     let mut parts = vec![
         "--uninstall-worker".to_string(),
         format!("--install-dir={}", quote_path_arg(install_dir)?),
@@ -155,7 +160,38 @@ pub fn build_uninstall_worker_args(
         "--progress-file={}",
         quote_path_arg(progress_file)?
     ));
-    Ok(parts.join(" "))
+    Ok(parts)
+}
+
+pub fn build_uninstall_worker_args(
+    install_dir: &Path,
+    delete_config: bool,
+    progress_file: &Path,
+) -> Result<String, String> {
+    Ok(uninstall_worker_args_vector(install_dir, delete_config, progress_file)?.join(" "))
+}
+
+pub fn parse_uninstall_ui_args(args: &[String]) -> Result<UninstallUiArgs, String> {
+    let mut install_dir = None;
+    for arg in args {
+        match arg.as_str() {
+            "--uninstall-ui" => {}
+            _ => {
+                let Some((key, value)) = split_option(arg) else {
+                    return Err(format!("未知参数: {arg}"));
+                };
+                if key != "install-dir" {
+                    return Err(format!("未知参数: {arg}"));
+                }
+                let path = parse_cli_path(value, "安装目录")?;
+                if !shell::validate_install_dir(&path) {
+                    return Err("安装目录无效".to_string());
+                }
+                install_dir = Some(path);
+            }
+        }
+    }
+    Ok(UninstallUiArgs { install_dir })
 }
 
 pub fn parse_uninstall_worker_args(args: &[String]) -> Result<UninstallWorkerArgs, String> {
@@ -647,6 +683,60 @@ mod tests {
             r"--install-dir=C:\Temp\app".to_string(),
             "--unknown".to_string(),
             r"--progress-file=C:\Temp\progress.json".to_string(),
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn worker_arg_vector_matches_built_command_line_and_roundtrips() {
+        let dir = Path::new(r"C:\Program Files\取色卡");
+        let progress = Path::new(r"C:\Temp\progress.json");
+        let vector = uninstall_worker_args_vector(dir, true, progress).unwrap();
+        assert_eq!(
+            vector.join(" "),
+            r#"--uninstall-worker --install-dir="C:\Program Files\取色卡" --delete-config --progress-file="C:\Temp\progress.json""#
+        );
+        let parsed = parse_uninstall_worker_args(&vector).unwrap();
+        assert_eq!(parsed.install_dir, dir);
+        assert!(parsed.delete_config);
+        assert_eq!(parsed.progress_file, progress);
+
+        let without_config = uninstall_worker_args_vector(dir, false, progress).unwrap();
+        assert!(!without_config.iter().any(|arg| arg == "--delete-config"));
+        assert!(!parse_uninstall_worker_args(&without_config)
+            .unwrap()
+            .delete_config);
+    }
+
+    #[test]
+    fn parse_uninstall_ui_args_accepts_ui_flag_and_optional_dir() {
+        assert_eq!(
+            parse_uninstall_ui_args(&[]).unwrap(),
+            UninstallUiArgs { install_dir: None }
+        );
+        assert_eq!(
+            parse_uninstall_ui_args(&[
+                "--uninstall-ui".to_string(),
+                r#"--install-dir="C:\Program Files\取色卡""#.to_string(),
+            ])
+            .unwrap(),
+            UninstallUiArgs {
+                install_dir: Some(PathBuf::from(r"C:\Program Files\取色卡"))
+            }
+        );
+        assert_eq!(
+            parse_uninstall_ui_args(&["--uninstall-ui".to_string()]).unwrap(),
+            UninstallUiArgs { install_dir: None }
+        );
+        assert!(parse_uninstall_ui_args(&["--unknown".to_string()]).is_err());
+        assert!(parse_uninstall_ui_args(&[
+            "--uninstall-ui".to_string(),
+            r#"--install-dir=C:\Windows\app"#.to_string(),
+        ])
+        .is_err());
+        assert!(parse_uninstall_ui_args(&[
+            "--uninstall-ui".to_string(),
+            r#"--install-dir=C:\bad"dir"#.to_string(),
         ])
         .is_err());
     }

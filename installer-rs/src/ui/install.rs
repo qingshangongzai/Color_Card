@@ -211,7 +211,7 @@ pub fn run_installer(payload: &'static [u8]) {
     }
 }
 
-fn load_window_icon(hwnd: HWND, hinstance: HINSTANCE) {
+pub(crate) fn load_window_icon(hwnd: HWND, hinstance: HINSTANCE) {
     unsafe {
         if let Ok(icon) = LoadIconW(Some(hinstance), PCWSTR(1 as *const u16)) {
             SendMessageW(hwnd, WM_SETICON, Some(WPARAM(1)), Some(LPARAM(icon.0 as isize)));
@@ -971,7 +971,7 @@ impl App {
             Id::DesktopCheck => self.checks[0] = !self.checks[0],
             Id::StartMenuCheck => self.checks[1] = !self.checks[1],
             Id::RunCheck => self.checks[2] = !self.checks[2],
-            Id::Field => {}
+            Id::Field | Id::Uninstall | Id::Cancel | Id::DeleteConfig => {}
         }
     }
 
@@ -1081,7 +1081,7 @@ fn launch_app(exe: &Path, dir: &Path) {
         .spawn();
 }
 
-fn to_wide(value: &str) -> Vec<u16> {
+pub(crate) fn to_wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 

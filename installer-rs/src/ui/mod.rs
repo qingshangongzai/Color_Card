@@ -6,5 +6,7 @@ pub mod text;
 pub mod theme;
 pub mod widgets;
 pub mod install;
+pub mod uninstall;
 
 pub use install::run_installer;
+pub use uninstall::run_uninstall_entry;

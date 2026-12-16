@@ -38,6 +38,9 @@ pub enum Id {
     Close,
     Field,
     FailClose,
+    Uninstall,
+    Cancel,
+    DeleteConfig,
 }
 
 #[derive(Clone)]
@@ -68,6 +71,8 @@ pub struct Painter<'a> {
     pub snap: UiSnap,
     pub pal: &'static Palette,
     pub hits: Vec<(Id, Rect)>,
+    pub win_w: f32,
+    pub win_h: f32,
 }
 
 impl<'a> Painter<'a> {
@@ -79,14 +84,21 @@ impl<'a> Painter<'a> {
             snap,
             pal,
             hits: Vec::new(),
+            win_w: WIN_W,
+            win_h: WIN_H,
         }
     }
 
     pub fn draw(&mut self) {
-        let pal = self.pal;
-        self.g.fill_rect(Rect::new(0.0, 0.0, WIN_W, WIN_H), pal.bg);
-        self.titlebar();
+        self.draw_chrome();
         crate::ui::page::draw(self);
+    }
+
+    pub fn draw_chrome(&mut self) {
+        let pal = self.pal;
+        self.g
+            .fill_rect(Rect::new(0.0, 0.0, self.win_w, self.win_h), pal.bg);
+        self.titlebar();
     }
 
     fn titlebar(&mut self) {
@@ -105,7 +117,7 @@ impl<'a> Painter<'a> {
             Align::Left,
         );
 
-        let close = Rect::new(474.0, 0.0, 46.0, TITLEBAR_H);
+        let close = Rect::new(self.win_w - 46.0, 0.0, 46.0, TITLEBAR_H);
         self.register(Id::Close, close);
         let hovered = self.snap.hover == Some(Id::Close);
         if hovered {
