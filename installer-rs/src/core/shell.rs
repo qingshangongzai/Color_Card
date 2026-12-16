@@ -112,9 +112,8 @@ pub fn start_menu_programs_dir() -> Result<PathBuf, String> {
     known_folder(&FOLDERID_Programs)
 }
 
-pub fn delete_user_config() -> Result<(), String> {
-    let config_dir = user_profile_dir()?.join(".color_card");
-    remove_dir_if_exists(&config_dir)
+pub fn user_config_dir() -> Result<PathBuf, String> {
+    Ok(user_profile_dir()?.join(".color_card"))
 }
 
 pub fn is_elevated() -> bool {
@@ -145,7 +144,7 @@ fn known_folder(folder_id: &windows::core::GUID) -> Result<PathBuf, String> {
     text.map(PathBuf::from).map_err(|error| error.to_string())
 }
 
-fn remove_dir_if_exists(path: &Path) -> Result<(), String> {
+pub(crate) fn remove_dir_if_exists(path: &Path) -> Result<(), String> {
     match fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -181,7 +180,7 @@ fn nearest_existing_dir(path: &Path) -> PathBuf {
     probe_dir
 }
 
-fn trim_trailing_separators(text: &str) -> &str {
+pub(crate) fn trim_trailing_separators(text: &str) -> &str {
     let mut end = text.len();
     while end > 0 && text.as_bytes()[end - 1] == b'\\' {
         if is_drive_root(&text[..end]) {
@@ -283,6 +282,7 @@ mod tests {
             assert!(!path.as_os_str().is_empty());
         }
         assert!(user_profile_dir().unwrap().exists());
+        assert!(user_config_dir().unwrap().ends_with(".color_card"));
     }
 
     #[test]

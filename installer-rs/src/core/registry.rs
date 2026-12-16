@@ -125,34 +125,9 @@ fn error_text(error: io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::test_util::unique_suffix;
     use crate::constants::REGISTRY_KEY;
+    use crate::core::test_util::TestRegistry;
     use winreg::enums::RegType;
-
-    struct TestRegistry {
-        target: RegistryTarget,
-        base_key: String,
-    }
-
-    impl TestRegistry {
-        fn new() -> Self {
-            let base_key = format!(r"Software\{}", unique_suffix("ColorCardInstallerTest"));
-            let target = RegistryTarget {
-                root: RegKey::predef(HKEY_CURRENT_USER),
-                software_key: format!(r"{}\Software", base_key),
-                uninstall_key: format!(r"{}\Uninstall", base_key),
-                app_id: "{TEST-APP-ID}".to_string(),
-            };
-            Self { target, base_key }
-        }
-    }
-
-    impl Drop for TestRegistry {
-        fn drop(&mut self) {
-            let root = RegKey::predef(HKEY_CURRENT_USER);
-            let _ = root.delete_subkey_all(&self.base_key);
-        }
-    }
 
     fn assert_reg_sz(key: &RegKey, name: &str, expected: &str) {
         let raw = key.get_raw_value(name).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -179,7 +154,7 @@ mod tests {
     #[test]
     fn write_read_and_remove_registry_entries() {
         let registry = TestRegistry::new();
-        let target = &registry.target;
+        let target = &registry.target();
         let root = RegKey::predef(HKEY_CURRENT_USER);
         let install_dir = Path::new(r"C:\Program Files\取色卡");
 
@@ -236,7 +211,7 @@ mod tests {
     #[test]
     fn get_install_path_ignores_missing_or_empty_values() {
         let registry = TestRegistry::new();
-        let target = &registry.target;
+        let target = &registry.target();
         assert_eq!(target.get_install_path(), None);
 
         let (key, _) = target
