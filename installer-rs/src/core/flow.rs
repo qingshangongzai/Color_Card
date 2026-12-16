@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use crate::cli::{parse_cli_path, split_option};
-use crate::constants::{APP_EXE_NAME, UNINSTALL_EXE_NAME};
+use crate::constants::{APP_EXE_NAME, REQUIRED_SPACE_MB, UNINSTALL_EXE_NAME};
 use crate::core::install_fs;
 use crate::core::payload;
 use crate::core::process;
@@ -16,6 +16,20 @@ const SAFE_CLEAR_ERROR: &str = "目标目录包含非应用文件，请确认安
 const MISSING_PAYLOAD_ERROR: &str = "安装包载荷缺失";
 const REGISTRY_WRITE_ERROR: &str = "注册表写入失败";
 const SHORTCUT_CREATE_ERROR: &str = "快捷方式创建失败";
+
+pub fn ensure_space_available(install_path: &Path) -> Result<(), String> {
+    ensure_disk_space(shell::free_space_mb(install_path))
+}
+
+fn ensure_disk_space(available_mb: u64) -> Result<(), String> {
+    if available_mb < REQUIRED_SPACE_MB {
+        return Err(format!(
+            "磁盘空间不足：需要 {} MB，可用 {} MB",
+            REQUIRED_SPACE_MB, available_mb
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallOptions {
@@ -60,7 +74,10 @@ pub fn run_install(
     sink: &dyn Fn(Progress),
 ) -> Result<(), String> {
     let install_path = &options.install_path;
-    sink(Progress::new("close", 0, "正在准备安装..."));
+    sink(Progress::new("close", 0, "正在准备..."));
+    if let Err(error) = ensure_space_available(install_path) {
+        return fail(sink, 0, &error);
+    }
 
     if install_path.exists() {
         process::kill_app_processes(install_path, &context.exe_name);
@@ -119,7 +136,7 @@ pub fn run_install(
         return fail(sink, 90, SHORTCUT_CREATE_ERROR);
     }
 
-    sink(Progress::done("done", 100, "安装完成！"));
+    sink(Progress::done("done", 100, "完成！"));
     Ok(())
 }
 
@@ -301,6 +318,21 @@ mod tests {
     }
 
     #[test]
+    fn disk_space_threshold_reports_required_and_available() {
+        assert_eq!(ensure_disk_space(REQUIRED_SPACE_MB), Ok(()));
+        assert_eq!(
+            ensure_disk_space(REQUIRED_SPACE_MB - 1),
+            Err(format!(
+                "磁盘空间不足：需要 {} MB，可用 {} MB",
+                REQUIRED_SPACE_MB,
+                REQUIRED_SPACE_MB - 1
+            ))
+        );
+        let temp = TempDir::new("flow-space-ok");
+        assert_eq!(ensure_space_available(temp.path()), Ok(()));
+    }
+
+    #[test]
     fn full_install_extracts_payload_writes_registry_and_shortcuts() {
         let fixture = FlowFixture::new("flow-install-ok");
         let install_dir = fixture.install_dir();
@@ -346,6 +378,7 @@ mod tests {
             .all(|pair| pair[0].percent <= pair[1].percent));
         assert_eq!(events[0].step, "close");
         assert_eq!(events[0].percent, 0);
+        assert_eq!(events[0].message, "正在准备...");
         assert!(events
             .iter()
             .any(|event| event.step == "registry" && event.percent == 80));
@@ -357,7 +390,7 @@ mod tests {
         assert_eq!(last.percent, 100);
         assert!(last.done);
         assert_eq!(last.error, None);
-        assert_eq!(last.message, "安装完成！");
+        assert_eq!(last.message, "完成！");
     }
 
     #[test]
@@ -399,6 +432,8 @@ mod tests {
         let version: String = key.get_value("Version").unwrap();
         assert_eq!(version, "2.0.0");
         assert!(fixture.desktop.join("取色卡.lnk").exists());
+        assert!(fixture.programs.join("取色卡").join("取色卡.lnk").exists());
+        assert!(fixture.programs.join("取色卡").join("卸载.lnk").exists());
     }
 
     #[test]
@@ -457,6 +492,49 @@ mod tests {
         assert_eq!(last.step, "error");
         assert!(last.done);
         assert_eq!(last.error, Some(SAFE_CLEAR_ERROR.to_string()));
+    }
+
+    #[test]
+    fn guard_rejects_registered_directory_without_install_marker() {
+        let fixture = FlowFixture::new("flow-install-guard-registered");
+        let install_dir = fixture.install_dir();
+        fs::create_dir_all(&install_dir).unwrap();
+        fs::write(install_dir.join("user.txt"), b"keep").unwrap();
+        fixture
+            .registry
+            .target()
+            .write_install_info(&install_dir, "1.0.0")
+            .unwrap();
+        let payload = fixture_bytes("payload_valid_lzma.zip");
+        let context = fixture.context(&payload, "2.0.0");
+
+        let (result, _) = run_with_events(&full_options(&install_dir), &context);
+        assert_eq!(result, Err(SAFE_CLEAR_ERROR.to_string()));
+        assert_eq!(
+            fs::read_to_string(install_dir.join("user.txt")).unwrap(),
+            "keep"
+        );
+    }
+
+    #[test]
+    fn shortcut_flags_control_recreation_during_update() {
+        let fixture = FlowFixture::new("flow-update-shortcut-flags");
+        let install_dir = fixture.install_dir();
+        fs::create_dir_all(&install_dir).unwrap();
+        fs::write(install_dir.join(APP_EXE_NAME), b"old-exe").unwrap();
+        let payload = fixture_bytes("payload_valid_lzma.zip");
+        let context = fixture.context(&payload, "2.0.0");
+        let options = InstallOptions {
+            install_path: install_dir,
+            desktop_shortcut: false,
+            start_menu_shortcut: false,
+        };
+
+        let (result, _) = run_with_events(&options, &context);
+        result.unwrap();
+        assert!(!fixture.desktop.join("取色卡.lnk").exists());
+        assert!(!fixture.programs.join("取色卡").join("取色卡.lnk").exists());
+        assert!(fixture.programs.join("取色卡").join("卸载.lnk").exists());
     }
 
     #[test]

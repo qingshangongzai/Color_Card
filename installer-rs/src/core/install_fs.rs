@@ -2,12 +2,16 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::constants::APP_EXE_NAME;
+use crate::constants::{APP_EXE_NAME, UNINSTALL_EXE_NAME};
 use crate::core::shell::normalize_path_for_compare;
 
 const CLEAR_RETRY_TIMES: u32 = 3;
 const CLEAR_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const CLEAR_FAILED_ERROR: &str = "无法清空目标目录，请关闭相关程序后重试";
+
+pub fn is_install_marker(path: &Path) -> bool {
+    path.join(APP_EXE_NAME).is_file() || path.join(UNINSTALL_EXE_NAME).is_file()
+}
 
 pub fn ensure_safe_to_clear(install_path: &Path, registry_install_path: Option<&Path>) -> bool {
     if !install_path.exists() {
@@ -20,12 +24,14 @@ pub fn ensure_safe_to_clear(install_path: &Path, registry_install_path: Option<&
     if entries.next().is_none() {
         return true;
     }
-    if let Some(registry_path) = registry_install_path {
-        if paths_equal_ignore_case(registry_path, install_path) {
-            return true;
-        }
+    if install_path.join(APP_EXE_NAME).is_file() {
+        return true;
     }
-    install_path.join(APP_EXE_NAME).exists()
+    let Some(registry_path) = registry_install_path else {
+        return false;
+    };
+    paths_equal_ignore_case(registry_path, install_path)
+        && install_path.join(UNINSTALL_EXE_NAME).is_file()
 }
 
 pub fn clear_install_path(path: &Path) -> Result<(), String> {
@@ -101,12 +107,19 @@ mod tests {
         ));
 
         let upper = PathBuf::from(non_empty.to_string_lossy().to_uppercase());
-        assert!(ensure_safe_to_clear(&non_empty, Some(&upper)));
         let with_separator = PathBuf::from(format!("{}\\", non_empty.display()));
+        assert!(!ensure_safe_to_clear(&non_empty, Some(&upper)));
+        assert!(!ensure_safe_to_clear(&non_empty, Some(&with_separator)));
+
+        fs::write(non_empty.join(UNINSTALL_EXE_NAME), b"uninstaller").unwrap();
+        assert!(ensure_safe_to_clear(&non_empty, Some(&upper)));
         assert!(ensure_safe_to_clear(&non_empty, Some(&with_separator)));
+        assert!(!ensure_safe_to_clear(&non_empty, None));
 
         fs::write(non_empty.join(APP_EXE_NAME), b"exe").unwrap();
         assert!(ensure_safe_to_clear(&non_empty, None));
+        assert!(is_install_marker(&non_empty));
+        assert!(!is_install_marker(&temp.path().join("missing")));
     }
 
     #[test]

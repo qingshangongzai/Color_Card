@@ -38,6 +38,16 @@ impl RegistryTarget {
         }
     }
 
+    pub fn get_installed_version(&self) -> Option<String> {
+        let key = self.root.open_subkey(&self.software_key).ok()?;
+        let value: String = key.get_value("Version").ok()?;
+        if value.is_empty() {
+            None
+        } else {
+            Some(value)
+        }
+    }
+
     pub fn write_install_info(&self, install_path: &Path, version: &str) -> Result<(), String> {
         let (key, _) = self
             .root
@@ -159,9 +169,11 @@ mod tests {
         let install_dir = Path::new(r"C:\Program Files\取色卡");
 
         assert_eq!(target.get_install_path(), None);
+        assert_eq!(target.get_installed_version(), None);
 
         target.write_install_info(install_dir, "1.2.3").unwrap();
         assert_eq!(target.get_install_path(), Some(install_dir.to_path_buf()));
+        assert_eq!(target.get_installed_version(), Some("1.2.3".to_string()));
 
         let key = root.open_subkey(&target.software_key).unwrap();
         assert_reg_sz(&key, "AppId", &target.app_id);
@@ -201,6 +213,7 @@ mod tests {
         target.remove_install_info().unwrap();
         assert!(root.open_subkey(&target.software_key).is_err());
         assert_eq!(target.get_install_path(), None);
+        assert_eq!(target.get_installed_version(), None);
         target.remove_install_info().unwrap();
 
         target.remove_uninstall_entry().unwrap();
@@ -220,5 +233,7 @@ mod tests {
             .unwrap();
         key.set_value("InstallPath", &String::new()).unwrap();
         assert_eq!(target.get_install_path(), None);
+        key.set_value("Version", &String::new()).unwrap();
+        assert_eq!(target.get_installed_version(), None);
     }
 }

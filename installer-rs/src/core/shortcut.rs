@@ -12,8 +12,16 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 
 use crate::constants::APP_NAME;
 
+pub fn desktop_shortcut_exists(desktop_dir: &Path) -> bool {
+    desktop_shortcut_path(desktop_dir).is_file()
+}
+
+pub fn start_menu_shortcut_exists(programs_dir: &Path) -> bool {
+    start_menu_shortcut_path(programs_dir).is_file()
+}
+
 pub fn create_desktop_shortcut(desktop_dir: &Path, exe_path: &Path) -> Result<(), String> {
-    let shortcut_path = desktop_dir.join(format!("{APP_NAME}.lnk"));
+    let shortcut_path = desktop_shortcut_path(desktop_dir);
     write_shortcut(
         &shortcut_path,
         exe_path,
@@ -24,9 +32,7 @@ pub fn create_desktop_shortcut(desktop_dir: &Path, exe_path: &Path) -> Result<()
 }
 
 pub fn create_start_menu_shortcut(programs_dir: &Path, exe_path: &Path) -> Result<(), String> {
-    let shortcut_path = programs_dir
-        .join(APP_NAME)
-        .join(format!("{APP_NAME}.lnk"));
+    let shortcut_path = start_menu_shortcut_path(programs_dir);
     write_shortcut(
         &shortcut_path,
         exe_path,
@@ -51,7 +57,7 @@ pub fn create_uninstall_shortcut(
 }
 
 pub fn remove_desktop_shortcut(desktop_dir: &Path) -> Result<(), String> {
-    remove_file_if_exists(&desktop_dir.join(format!("{APP_NAME}.lnk")))
+    remove_file_if_exists(&desktop_shortcut_path(desktop_dir))
 }
 
 pub fn remove_start_menu_dir(programs_dir: &Path) -> Result<(), String> {
@@ -61,6 +67,16 @@ pub fn remove_start_menu_dir(programs_dir: &Path) -> Result<(), String> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(format!("删除开始菜单目录失败: {error}")),
     }
+}
+
+fn desktop_shortcut_path(desktop_dir: &Path) -> PathBuf {
+    desktop_dir.join(format!("{APP_NAME}.lnk"))
+}
+
+fn start_menu_shortcut_path(programs_dir: &Path) -> PathBuf {
+    programs_dir
+        .join(APP_NAME)
+        .join(format!("{APP_NAME}.lnk"))
 }
 
 fn write_shortcut(
@@ -185,6 +201,8 @@ mod tests {
         create_desktop_shortcut(&desktop, &exe_path).unwrap();
         let desktop_link = desktop.join("取色卡.lnk");
         assert!(desktop_link.exists());
+        assert!(desktop_shortcut_exists(&desktop));
+        assert!(!start_menu_shortcut_exists(&programs));
         let (target, args, desc, work) = read_shortcut(&desktop_link);
         assert_eq!(PathBuf::from(&target), exe_path);
         assert_eq!(args, "");
@@ -194,6 +212,7 @@ mod tests {
         create_start_menu_shortcut(&programs, &exe_path).unwrap();
         let start_link = programs.join("取色卡").join("取色卡.lnk");
         assert!(start_link.exists());
+        assert!(start_menu_shortcut_exists(&programs));
         let (target, args, desc, work) = read_shortcut(&start_link);
         assert_eq!(PathBuf::from(&target), exe_path);
         assert_eq!(args, "");
@@ -211,10 +230,12 @@ mod tests {
 
         remove_desktop_shortcut(&desktop).unwrap();
         assert!(!desktop_link.exists());
+        assert!(!desktop_shortcut_exists(&desktop));
         remove_desktop_shortcut(&desktop).unwrap();
 
         remove_start_menu_dir(&programs).unwrap();
         assert!(!programs.join("取色卡").exists());
+        assert!(!start_menu_shortcut_exists(&programs));
         remove_start_menu_dir(&programs).unwrap();
     }
 }

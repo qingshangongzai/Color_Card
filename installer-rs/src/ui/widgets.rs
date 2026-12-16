@@ -7,6 +7,7 @@ use crate::ui::theme::{palette, Palette, Rgba};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Welcome,
+    Update,
     Path,
     Progress,
     Finish,
@@ -28,6 +29,7 @@ pub enum Id {
     Quit,
     Back,
     Install,
+    UpdateNow,
     Finish,
     Browse,
     DesktopCheck,
@@ -56,6 +58,8 @@ pub struct UiSnap {
     pub space_text: String,
     pub failed: bool,
     pub title: String,
+    pub updating: bool,
+    pub installed_version: Option<String>,
 }
 
 pub struct Painter<'a> {
@@ -328,6 +332,33 @@ impl<'a> Painter<'a> {
         if focused {
             self.g.band(r, 5.0, 10.0, 8.0, pal.accent);
         }
+    }
+
+    /// 只读路径框：外观与输入框一致，不注册命中区、不显示焦点与光标。
+    pub fn field_read_only(&mut self, r: Rect) {
+        let pal = self.pal;
+        self.g.fill_round(r, 5.0, pal.field_bg);
+        self.g.stroke_round_inside(r, 5.0, pal.field_border, 1.0);
+        self.g.bottom_edge(r, 5.0, pal.field_bottom, 1.0);
+
+        let size = 14.0;
+        let inner_x = r.x + FIELD_PAD_X;
+        let inner_w = (r.w - FIELD_PAD_X * 2.0).max(1.0);
+        let text = String::from_utf16_lossy(&self.snap.input);
+        let ty = self.t.vcenter(&text, size, false, r.y, r.h);
+        self.g
+            .push_clip(Rect::new(inner_x, r.y + 1.0, inner_w, r.h - 2.0));
+        self.t.draw(
+            self.g,
+            &text,
+            inner_x,
+            ty,
+            size,
+            false,
+            pal.control_fg,
+            Align::Left,
+        );
+        self.g.pop_clip();
     }
 
     pub fn check(&mut self, id: Id, x: f32, y: f32, label: &str, checked: bool) {

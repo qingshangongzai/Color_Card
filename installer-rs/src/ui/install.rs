@@ -40,9 +40,11 @@ use crate::constants::{
     WINDOW_CLASS_INSTALLER, WINDOW_TITLE_INSTALLER,
 };
 use crate::core::flow::{self, InstallContext, InstallOptions};
+use crate::core::install_fs;
 use crate::core::process::app_processes;
 use crate::core::registry::RegistryTarget;
 use crate::core::shell;
+use crate::core::shortcut;
 use crate::elevation;
 use crate::progress::{self, Progress, ProgressPoller};
 use crate::ui::d2d::{Gfx, Rect};
@@ -62,12 +64,55 @@ enum UiEvent {
     ElevatedDone(Result<u32, String>),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartupMode {
+    Update(PathBuf),
+    Install(PathBuf),
+}
+
+impl StartupMode {
+    pub fn start_page(&self) -> Page {
+        match self {
+            StartupMode::Update(_) => Page::Update,
+            StartupMode::Install(_) => Page::Path,
+        }
+    }
+
+    fn into_path(self) -> PathBuf {
+        match self {
+            StartupMode::Update(path) | StartupMode::Install(path) => path,
+        }
+    }
+}
+
+pub fn resolve_startup_mode(registry_install_path: Option<PathBuf>) -> StartupMode {
+    match registry_install_path.filter(|path| !path.as_os_str().is_empty()) {
+        Some(path) if install_fs::is_install_marker(&path) => StartupMode::Update(path),
+        Some(path) => StartupMode::Install(path),
+        None => StartupMode::Install(default_install_path(None)),
+    }
+}
+
+pub fn detect_existing_install() -> StartupMode {
+    resolve_startup_mode(RegistryTarget::production().get_install_path())
+}
+
+pub fn update_shortcut_flags(desktop_dir: &Path, programs_dir: &Path) -> (bool, bool) {
+    (
+        shortcut::desktop_shortcut_exists(desktop_dir),
+        shortcut::start_menu_shortcut_exists(programs_dir),
+    )
+}
+
 pub struct App {
     pub hwnd: HWND,
     pub gfx: Gfx,
     pub text: Text,
     pub dark: bool,
     pub page: Page,
+    start_page: Page,
+    updating: bool,
+    installed_version: Option<String>,
     pub hover: Option<Id>,
     pub pressed: Option<Id>,
     pub focus: Option<Id>,
@@ -218,7 +263,15 @@ impl App {
         let scale = dpi / 96.0;
         let gfx = Gfx::new().expect("Direct2D factory");
         let text = Text::new().expect("DirectWrite factory");
-        let initial_path = default_install_path(RegistryTarget::production().get_install_path());
+        let mode = detect_existing_install();
+        let start_page = mode.start_page();
+        let updating = start_page == Page::Update;
+        let installed_version = if updating {
+            RegistryTarget::production().get_installed_version()
+        } else {
+            None
+        };
+        let initial_path = mode.into_path();
         let mut input = Input::default();
         input.text = initial_path.to_string_lossy().encode_utf16().collect();
         input.caret = input.text.len();
@@ -228,6 +281,9 @@ impl App {
             text,
             dark: theme::system_theme_is_dark(),
             page: Page::Welcome,
+            start_page,
+            updating,
+            installed_version,
             hover: None,
             pressed: None,
             focus: None,
@@ -241,7 +297,11 @@ impl App {
             selecting: false,
             payload,
             title: WINDOW_TITLE_INSTALLER.to_string(),
-            status: "准备安装...".to_string(),
+            status: if updating {
+                "准备更新...".to_string()
+            } else {
+                "准备安装...".to_string()
+            },
             space_text: String::new(),
             failed: false,
             installing: false,
@@ -270,6 +330,8 @@ impl App {
             space_text: self.space_text.clone(),
             failed: self.failed,
             title: self.title.clone(),
+            updating: self.updating,
+            installed_version: self.installed_version.clone(),
         }
     }
 
@@ -351,7 +413,7 @@ impl App {
         self.message_box_with_title(text, WINDOW_TITLE_INSTALLER, style)
     }
 
-    fn request_install(&mut self) {
+    fn request_install(&mut self, desktop: bool, start_menu: bool) {
         let raw = String::from_utf16_lossy(&self.input.text);
         let install_path = match normalize_and_validate_path(&raw) {
             Ok(path) => path,
@@ -360,23 +422,32 @@ impl App {
                 return;
             }
         };
+        if let Err(error) = flow::ensure_space_available(&install_path) {
+            self.message_box(&error, MB_OK | MB_ICONWARNING);
+            return;
+        }
 
         if !app_processes(&install_path, APP_EXE_NAME).is_empty() {
-            let answer = self.message_box(
-                "安装前需要关闭正在运行的取色卡，是否继续？",
-                MB_YESNO | MB_ICONQUESTION,
-            );
+            let prompt = if self.updating {
+                "更新前需要关闭正在运行的取色卡，是否继续？"
+            } else {
+                "安装前需要关闭正在运行的取色卡，是否继续？"
+            };
+            let answer = self.message_box(prompt, MB_YESNO | MB_ICONQUESTION);
             if answer != IDYES.0 {
                 return;
             }
         }
 
-        let desktop = self.checks[0];
-        let start_menu = self.checks[1];
         let needs_elevation = shell::requires_admin(&install_path) && !shell::is_elevated();
         if needs_elevation {
+            let prompt = if self.updating {
+                "更新到该位置需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。"
+            } else {
+                "安装到该位置需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。"
+            };
             let answer = self.message_box_with_title(
-                "安装到该位置需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。",
+                prompt,
                 "需要管理员权限",
                 MB_OKCANCEL | MB_ICONWARNING,
             );
@@ -397,7 +468,11 @@ impl App {
     fn begin_progress(&mut self) {
         self.page = Page::Progress;
         self.progress = 0.0;
-        self.status = "准备安装...".to_string();
+        self.status = if self.updating {
+            "准备更新...".to_string()
+        } else {
+            "准备安装...".to_string()
+        };
         self.failed = false;
         self.installing = true;
         self.focus = None;
@@ -544,8 +619,9 @@ impl App {
                         .as_ref()
                         .and_then(|progress| progress.error.clone())
                         .unwrap_or_else(|| {
+                            let action = if self.updating { "更新" } else { "安装" };
                             format!(
-                                "安装进程异常退出（退出码 {code}），日志见 %TEMP%\\{ERROR_LOG_FILE_NAME}"
+                                "{action}进程异常退出（退出码 {code}），日志见 %TEMP%\\{ERROR_LOG_FILE_NAME}"
                             )
                         });
                     self.fail_install(&reason);
@@ -569,7 +645,11 @@ impl App {
     fn complete_install(&mut self) {
         self.finish_task_resources();
         self.progress = 100.0;
-        self.status = "安装完成！".to_string();
+        self.status = if self.updating {
+            "更新完成！".to_string()
+        } else {
+            "安装完成！".to_string()
+        };
         self.failed = false;
         self.page = Page::Finish;
         self.invalidate();
@@ -579,7 +659,8 @@ impl App {
         self.finish_task_resources();
         self.progress = 0.0;
         self.failed = true;
-        self.status = format!("安装失败：{reason}");
+        let prefix = if self.updating { "更新失败" } else { "安装失败" };
+        self.status = format!("{prefix}：{reason}");
         self.invalidate();
     }
 
@@ -853,9 +934,11 @@ impl App {
     fn activate(&mut self, id: Id) {
         match id {
             Id::StartInstall => {
-                self.page = Page::Path;
+                self.page = self.start_page;
                 self.focus = None;
-                self.refresh_space_text();
+                if self.page == Page::Path {
+                    self.refresh_space_text();
+                }
             }
             Id::Quit | Id::Close => {
                 if !self.blocks_close() {
@@ -872,7 +955,14 @@ impl App {
                 self.page = Page::Welcome;
                 self.focus = None;
             }
-            Id::Install => self.request_install(),
+            Id::Install => self.request_install(self.checks[0], self.checks[1]),
+            Id::UpdateNow => {
+                let flags = match (shell::desktop_dir(), shell::start_menu_programs_dir()) {
+                    (Ok(desktop), Ok(programs)) => update_shortcut_flags(&desktop, &programs),
+                    _ => (false, false),
+                };
+                self.request_install(flags.0, flags.1);
+            }
             Id::Browse => {
                 if let Some(path) = browse_folder(self.hwnd) {
                     self.set_input_text(&path.to_string_lossy());
@@ -1064,6 +1154,82 @@ mod tests {
         let text = space_info_for_path(&temp.path().to_string_lossy());
         assert!(text.starts_with("所需空间：150 MB    可用空间："));
         assert!(text.ends_with(" MB"));
+    }
+
+    #[test]
+    fn startup_mode_routes_existing_install_to_update_page() {
+        let temp = TempDir::new("startup-update");
+        let old_path = temp.path().join("取色卡");
+        std::fs::create_dir_all(&old_path).unwrap();
+        std::fs::write(old_path.join(APP_EXE_NAME), b"exe").unwrap();
+
+        let mode = resolve_startup_mode(Some(old_path.clone()));
+        assert_eq!(mode, StartupMode::Update(old_path.clone()));
+        assert_eq!(mode.start_page(), Page::Update);
+        assert_eq!(mode.into_path(), old_path);
+
+        let uninstall_only = temp.path().join("仅卸载器");
+        std::fs::create_dir_all(&uninstall_only).unwrap();
+        std::fs::write(uninstall_only.join("uninstall.exe"), b"uninstaller").unwrap();
+        assert_eq!(
+            resolve_startup_mode(Some(uninstall_only.clone())),
+            StartupMode::Update(uninstall_only)
+        );
+    }
+
+    #[test]
+    fn startup_mode_requires_install_marker_for_update() {
+        let temp = TempDir::new("startup-no-marker");
+        let old_path = temp.path().join("非应用目录");
+        std::fs::create_dir_all(&old_path).unwrap();
+        std::fs::write(old_path.join("user.txt"), b"keep").unwrap();
+
+        let mode = resolve_startup_mode(Some(old_path.clone()));
+        assert_eq!(mode, StartupMode::Install(old_path.clone()));
+        assert_eq!(mode.start_page(), Page::Path);
+        assert_eq!(mode.into_path(), old_path);
+    }
+
+    #[test]
+    fn update_shortcut_flags_follow_existing_shortcuts() {
+        let temp = TempDir::new("update-shortcuts");
+        let desktop = temp.path().join("Desktop");
+        let programs = temp.path().join("Programs");
+        assert_eq!(update_shortcut_flags(&desktop, &programs), (false, false));
+
+        std::fs::create_dir_all(&desktop).unwrap();
+        std::fs::write(desktop.join("取色卡.lnk"), b"lnk").unwrap();
+        assert_eq!(update_shortcut_flags(&desktop, &programs), (true, false));
+
+        let group = programs.join("取色卡");
+        std::fs::create_dir_all(&group).unwrap();
+        std::fs::write(group.join("卸载.lnk"), b"lnk").unwrap();
+        assert_eq!(update_shortcut_flags(&desktop, &programs), (true, false));
+
+        std::fs::write(group.join("取色卡.lnk"), b"lnk").unwrap();
+        assert_eq!(update_shortcut_flags(&desktop, &programs), (true, true));
+    }
+
+    #[test]
+    fn startup_mode_prefills_stale_registry_path_for_install_page() {
+        let temp = TempDir::new("startup-stale");
+        let old_path = temp.path().join("已删除的安装目录");
+
+        let mode = resolve_startup_mode(Some(old_path.clone()));
+        assert_eq!(mode, StartupMode::Install(old_path.clone()));
+        assert_eq!(mode.start_page(), Page::Path);
+        assert_eq!(mode.into_path(), old_path);
+    }
+
+    #[test]
+    fn startup_mode_defaults_to_program_files_when_registry_missing_or_empty() {
+        let expected = default_install_path(None);
+        for value in [None, Some(PathBuf::new())] {
+            let mode = resolve_startup_mode(value);
+            assert_eq!(mode, StartupMode::Install(expected.clone()));
+            assert_eq!(mode.start_page(), Page::Path);
+            assert_eq!(mode.into_path(), expected);
+        }
     }
 
     #[test]
