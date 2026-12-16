@@ -66,7 +66,7 @@ description: "审查代码变更，检测过度设计、冗余代码、无效修
 
 此外核对**接口契约**：
 
-- 版本号是否多处同步：`version.py`、`version.txt`，以及 `installer/`、`docs/`、`website/public/` 的 changelog
+- 版本号是否多处同步：`version.py`、`version.txt`，以及 `docs/`、`website/public/` 的 changelog
 - `scenes_data/` 的配置字段与预览代码读取是否一致
 - 跨模块共享结构改动，消费方是否同步修改
 

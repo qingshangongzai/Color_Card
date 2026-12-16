@@ -32,7 +32,7 @@ static void show_launch_error(const wchar_t *app_path, INT_PTR code)
     show_error(detail);
 }
 
-/* 把自身命令行参数拼成带引号的参数字符串，保留 --uninstall 等语义 */
+/* 把自身命令行参数拼成带引号的参数字符串，完整透传给主程序 */
 static void build_parameters(wchar_t *parameters, size_t size)
 {
     int argc = 0;
