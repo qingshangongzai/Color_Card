@@ -132,6 +132,7 @@ pub struct App {
     title: String,
     status: String,
     space_text: String,
+    show_clear_warning: bool,
     failed: bool,
     installing: bool,
     rx: Option<Receiver<UiEvent>>,
@@ -197,6 +198,7 @@ pub fn run_installer(payload: &'static [u8]) {
             std::mem::size_of::<i32>() as u32,
         );
         load_window_icon(hwnd, hinstance);
+        crate::ui::prepare_window_show(hwnd);
 
         let mut app = Box::new(App::new(hwnd, payload));
         app.refresh_space_text();
@@ -209,6 +211,7 @@ pub fn run_installer(payload: &'static [u8]) {
 
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
+        crate::ui::reveal_window(hwnd);
         let _ = SetTimer(Some(hwnd), ID_TIMER_CARET, 500, None);
 
         let mut msg = MSG::default();
@@ -252,6 +255,13 @@ pub fn format_space_info(required: Option<u64>, available: Option<u64>) -> Strin
         available,
     }
     .text()
+}
+
+pub fn clear_warning_for_path(raw_path: &str) -> bool {
+    match normalize_and_validate_path(raw_path) {
+        Ok(path) => install_fs::has_existing_entries(&path),
+        Err(_) => false,
+    }
 }
 
 pub fn space_info_for_path(raw_path: &str, file_sizes: Option<&[u64]>) -> String {
@@ -311,6 +321,7 @@ impl App {
                 "准备安装...".to_string()
             },
             space_text: String::new(),
+            show_clear_warning: false,
             failed: false,
             installing: false,
             rx: None,
@@ -336,6 +347,7 @@ impl App {
             caret_on: self.caret_on,
             status: self.status.clone(),
             space_text: self.space_text.clone(),
+            show_clear_warning: self.show_clear_warning,
             failed: self.failed,
             title: self.title.clone(),
             updating: self.updating,
@@ -394,6 +406,7 @@ impl App {
     fn refresh_space_text(&mut self) {
         let text = String::from_utf16_lossy(&self.input.text);
         self.space_text = space_info_for_path(&text, self.file_sizes.as_deref());
+        self.show_clear_warning = clear_warning_for_path(&text);
     }
 
     fn set_input_text(&mut self, text: &str) {
@@ -691,6 +704,8 @@ impl App {
         };
         self.set_focus(None);
         self.invalidate();
+        // 弹窗消息循环会过滤父窗口消息，先同步绘制一帧，避免背景停留在旧页面。
+        self.paint();
         let message = if self.updating {
             "已取消管理员权限请求，未进行更新"
         } else {
@@ -1389,6 +1404,23 @@ mod tests {
         assert!(!with_sizes.starts_with("所需空间：-- MB"), "{with_sizes}");
         assert!(with_sizes.ends_with(" MB"));
         assert_eq!(space_info_for_path("  ", Some(&[1024])), "所需空间：-- MB    可用空间：-- MB");
+    }
+
+    #[test]
+    fn clear_warning_only_for_non_empty_target_dir() {
+        let temp = TempDir::new("clear-warning");
+        let missing = temp.path().join("missing");
+        let empty = temp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let non_empty = temp.path().join("non-empty");
+        std::fs::create_dir_all(non_empty.join("nested")).unwrap();
+
+        assert!(!clear_warning_for_path("  "));
+        assert!(!clear_warning_for_path("."));
+        assert!(!clear_warning_for_path("C:\\"));
+        assert!(!clear_warning_for_path(&missing.to_string_lossy()));
+        assert!(!clear_warning_for_path(&empty.to_string_lossy()));
+        assert!(clear_warning_for_path(&non_empty.to_string_lossy()));
     }
 
     #[test]

@@ -42,7 +42,6 @@ use crate::ui::theme;
 use crate::ui::widgets::{Id, Page, Painter, UiSnap, TITLEBAR_H, wrap_text};
 
 const WIN_W: f32 = 440.0;
-const WIN_H_CONFIRM: f32 = 260.0;
 const WIN_H_NOT_FOUND: f32 = 230.0;
 const WIN_H_PROGRESS: f32 = 120.0;
 const ID_TIMER_POLL: usize = 3;
@@ -63,7 +62,11 @@ const CONFIRM_BODY_TOP: f32 = 80.0;
 const CONFIRM_BODY_FONT: f32 = 13.0;
 const CONFIRM_BODY_LINE_H: f32 = 18.0;
 const CONFIRM_BODY_WIDTH: f32 = 400.0;
-const CONFIRM_BUTTON_Y: f32 = 206.0;
+const CONFIRM_CHECKBOX_GAP: f32 = 18.0;
+const CONFIRM_CHECKBOX_SIZE: f32 = 20.0;
+const CONFIRM_ACTION_GAP: f32 = 28.0;
+const CONFIRM_BUTTON_H: f32 = 32.0;
+const CONFIRM_BOTTOM: f32 = 22.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UiPage {
@@ -95,6 +98,7 @@ struct App {
     working: bool,
     warnings: Vec<String>,
     has_user_config: bool,
+    confirm_height: f32,
     drag: Option<(i32, i32, i32, i32)>,
     install_dir: Option<PathBuf>,
     rx: Option<Receiver<UiEvent>>,
@@ -182,11 +186,17 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
             return;
         }
 
+        let mut text = Text::new().expect("DirectWrite factory");
+        let has_user_config = shell::user_config_dir()
+            .map(|path| path.exists())
+            .unwrap_or(false);
+        let confirm_height = confirm_page_height(&mut text, has_user_config);
+
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
         let width = (WIN_W * scale).round() as i32;
         let initial_height = if install_dir.is_some() {
-            WIN_H_CONFIRM
+            confirm_height
         } else {
             WIN_H_NOT_FOUND
         };
@@ -222,8 +232,15 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
             std::mem::size_of::<i32>() as u32,
         );
         load_window_icon(hwnd, hinstance);
+        crate::ui::prepare_window_show(hwnd);
 
-        let mut app = Box::new(App::new(hwnd, install_dir));
+        let mut app = Box::new(App::new(
+            hwnd,
+            install_dir,
+            text,
+            has_user_config,
+            confirm_height,
+        ));
         app.page = if app.install_dir.is_some() {
             UiPage::Confirm
         } else {
@@ -238,6 +255,7 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
 
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
+        crate::ui::reveal_window(hwnd);
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -248,15 +266,18 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
 }
 
 impl App {
-    fn new(hwnd: HWND, install_dir: Option<PathBuf>) -> Self {
+    fn new(
+        hwnd: HWND,
+        install_dir: Option<PathBuf>,
+        text: Text,
+        has_user_config: bool,
+        confirm_height: f32,
+    ) -> Self {
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32;
-        let has_user_config = shell::user_config_dir()
-            .map(|path| path.exists())
-            .unwrap_or(false);
         Self {
             hwnd,
             gfx: Gfx::new().expect("Direct2D factory"),
-            text: Text::new().expect("DirectWrite factory"),
+            text,
             dark: theme::system_theme_is_dark(),
             page: UiPage::NotFound,
             hover: None,
@@ -272,6 +293,7 @@ impl App {
             working: false,
             warnings: Vec::new(),
             has_user_config,
+            confirm_height,
             drag: None,
             install_dir,
             rx: None,
@@ -284,7 +306,7 @@ impl App {
     fn logical_height(&self) -> f32 {
         match self.page {
             UiPage::Progress => self.progress_height,
-            UiPage::Confirm => WIN_H_CONFIRM,
+            UiPage::Confirm => self.confirm_height,
             UiPage::NotFound => WIN_H_NOT_FOUND,
         }
     }
@@ -305,6 +327,7 @@ impl App {
             caret_on: false,
             status: self.status.clone(),
             space_text: String::new(),
+            show_clear_warning: false,
             failed: self.failed,
             title: self.title.clone(),
             updating: false,
@@ -628,14 +651,16 @@ impl App {
         self.warnings.clear();
         self.status = "准备卸载...".to_string();
         self.page = UiPage::Confirm;
-        self.progress_height = WIN_H_CONFIRM;
         self.has_user_config = shell::user_config_dir()
             .map(|path| path.exists())
             .unwrap_or(false);
+        let has_user_config = self.has_user_config;
+        self.confirm_height = confirm_page_height(&mut self.text, has_user_config);
+        self.progress_height = self.confirm_height;
         self.set_focus(None);
         self.gfx.reset();
         let width = (WIN_W * self.scale).round() as i32;
-        let height = (WIN_H_CONFIRM * self.scale).round() as i32;
+        let height = (self.confirm_height * self.scale).round() as i32;
         unsafe {
             let _ = SetWindowPos(
                 self.hwnd,
@@ -650,6 +675,8 @@ impl App {
         self.hover = None;
         self.pressed = None;
         self.invalidate();
+        // 弹窗消息循环会过滤父窗口消息，先同步绘制一帧，避免背景停在未绘制区域显透明。
+        self.paint();
         dialog::alert(
             Some(self.hwnd),
             &DialogSpec::new(WINDOW_TITLE_UNINSTALL, "已取消管理员权限请求，未进行卸载"),
@@ -924,12 +951,45 @@ fn spawn_worker(exe: &Path, args: &[String]) -> Result<u32, String> {
     Ok(status.code().unwrap_or(1) as u32)
 }
 
+fn confirm_body(has_user_config: bool) -> &'static str {
+    if has_user_config {
+        "卸载将删除程序文件、快捷方式和注册表项。用户配置和数据文件默认保留，勾选后将一并删除。"
+    } else {
+        "卸载将删除程序文件、快捷方式和注册表项。"
+    }
+}
+
+fn confirm_button_y(body_lines: usize, has_user_config: bool) -> f32 {
+    let body_bottom = CONFIRM_BODY_TOP + body_lines.max(1) as f32 * CONFIRM_BODY_LINE_H;
+    let content_bottom = if has_user_config {
+        body_bottom + CONFIRM_CHECKBOX_GAP + CONFIRM_CHECKBOX_SIZE
+    } else {
+        body_bottom
+    };
+    content_bottom + CONFIRM_ACTION_GAP
+}
+
+fn confirm_page_height(text: &mut Text, has_user_config: bool) -> f32 {
+    let lines = wrap_text(
+        text,
+        confirm_body(has_user_config),
+        CONFIRM_BODY_FONT,
+        CONFIRM_BODY_WIDTH,
+    )
+    .len()
+    .max(1);
+    confirm_button_y(lines, has_user_config) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM
+}
+
 fn draw_confirm(p: &mut Painter, has_user_config: bool) {
     let pal = p.pal;
     p.text("确定要卸载 取色卡 吗？", 220.0, 42.0, 16.0, true, pal.fg, Align::Center);
-    let body =
-        "卸载将删除程序文件、快捷方式和注册表项。用户配置和数据文件默认保留，勾选后将一并删除。";
-    let lines = wrap_text(p.t, body, CONFIRM_BODY_FONT, CONFIRM_BODY_WIDTH);
+    let lines = wrap_text(
+        p.t,
+        confirm_body(has_user_config),
+        CONFIRM_BODY_FONT,
+        CONFIRM_BODY_WIDTH,
+    );
     for (index, line) in lines.iter().enumerate() {
         p.text(
             line,
@@ -944,32 +1004,24 @@ fn draw_confirm(p: &mut Painter, has_user_config: bool) {
     if has_user_config {
         let label = "删除用户配置和数据文件";
         let (tw, _) = p.t.measure(label, 14.0, false);
-        let w = 20.0 + 8.0 + tw + 2.0;
+        let w = CONFIRM_CHECKBOX_SIZE + 8.0 + tw + 2.0;
         let x = (WIN_W - w) / 2.0;
-        let checkbox_y =
-            CONFIRM_BODY_TOP + lines.len() as f32 * CONFIRM_BODY_LINE_H + CONFIRM_BODY_LINE_H;
+        let checkbox_y = CONFIRM_BODY_TOP
+            + lines.len() as f32 * CONFIRM_BODY_LINE_H
+            + CONFIRM_CHECKBOX_GAP;
         p.check(Id::DeleteConfig, x, checkbox_y, label, p.snap.checks[0]);
-        let note = "位于用户目录 .color_card，勾选后一并删除";
-        p.text(
-            note,
-            x,
-            checkbox_y + 20.0 + 4.0,
-            12.0,
-            false,
-            pal.sub,
-            Align::Left,
-        );
     }
+    let button_y = confirm_button_y(lines.len(), has_user_config);
     p.button(
         Id::Uninstall,
-        Rect::new(134.0, CONFIRM_BUTTON_Y, 80.0, 32.0),
+        Rect::new(134.0, button_y, 80.0, CONFIRM_BUTTON_H),
         "卸载",
         true,
         false,
     );
     p.button(
         Id::Cancel,
-        Rect::new(226.0, CONFIRM_BUTTON_Y, 80.0, 32.0),
+        Rect::new(226.0, button_y, 80.0, CONFIRM_BUTTON_H),
         "取消",
         false,
         false,
@@ -1077,4 +1129,23 @@ unsafe extern "system" fn wndproc(
         }
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn confirm_layout_adapts_to_user_config_presence() {
+        assert_eq!(confirm_button_y(2, true), 182.0);
+        assert_eq!(
+            confirm_button_y(2, true) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM,
+            236.0
+        );
+        assert_eq!(confirm_button_y(1, false), 126.0);
+        assert_eq!(
+            confirm_button_y(1, false) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM,
+            180.0
+        );
+    }
 }

@@ -121,15 +121,17 @@ fn path(p: &mut Painter) {
         p.pal.sub,
         Align::Left,
     );
-    p.text(
-        "安装时会清空该目录中的原有文件",
-        tx(30.0),
-        ty(187.0),
-        12.0,
-        false,
-        p.pal.warning,
-        Align::Left,
-    );
+    if p.snap.show_clear_warning {
+        p.text(
+            "安装时会清空该目录中的原有文件",
+            tx(30.0),
+            ty(187.0),
+            12.0,
+            false,
+            p.pal.warning,
+            Align::Left,
+        );
+    }
     p.check(Id::DesktopCheck, tx(30.0), ty(236.5), "创建桌面快捷方式", p.snap.checks[0]);
     p.check(Id::StartMenuCheck, tx(30.0), ty(268.5), "创建开始菜单快捷方式", p.snap.checks[1]);
     p.button(Id::Back, r(155.0, 324.0, 100.0, 32.0), "上一步", false, false);

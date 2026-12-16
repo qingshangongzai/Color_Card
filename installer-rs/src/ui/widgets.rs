@@ -93,6 +93,7 @@ pub struct UiSnap {
     pub caret_on: bool,
     pub status: String,
     pub space_text: String,
+    pub show_clear_warning: bool,
     pub failed: bool,
     pub title: String,
     pub updating: bool,

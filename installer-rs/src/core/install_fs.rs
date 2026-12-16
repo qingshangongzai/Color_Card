@@ -34,6 +34,13 @@ pub fn ensure_safe_to_clear(install_path: &Path, registry_install_path: Option<&
         && install_path.join(UNINSTALL_EXE_NAME).is_file()
 }
 
+pub fn has_existing_entries(path: &Path) -> bool {
+    match fs::read_dir(path) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(_) => false,
+    }
+}
+
 pub fn clear_install_path(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Ok(());
@@ -120,6 +127,27 @@ mod tests {
         assert!(ensure_safe_to_clear(&non_empty, None));
         assert!(is_install_marker(&non_empty));
         assert!(!is_install_marker(&temp.path().join("missing")));
+    }
+
+    #[test]
+    fn has_existing_entries_distinguishes_missing_empty_and_non_empty() {
+        let temp = TempDir::new("existing-entries");
+        let missing = temp.path().join("missing");
+        assert!(!has_existing_entries(&missing));
+
+        let empty = temp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(!has_existing_entries(&empty));
+
+        let nested_only = temp.path().join("nested-only");
+        fs::create_dir_all(nested_only.join("child")).unwrap();
+        assert!(has_existing_entries(&nested_only));
+
+        let with_file = temp.path().join("with-file");
+        fs::create_dir_all(&with_file).unwrap();
+        fs::write(with_file.join("file.txt"), b"x").unwrap();
+        assert!(has_existing_entries(&with_file));
+        assert!(!has_existing_entries(&with_file.join("file.txt")));
     }
 
     #[test]

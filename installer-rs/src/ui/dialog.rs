@@ -25,8 +25,8 @@ use crate::ui::widgets::{wrap_text, Id, Page, Painter, UiSnap, TITLEBAR_H};
 
 const DIALOG_CLASS: &str = "ColorCardDialog";
 const DIALOG_W: f32 = 400.0;
-const MIN_H: f32 = 180.0;
 const TOP: f32 = 40.0;
+const BODY_ONLY_TOP: f32 = 48.0;
 const HEADING_BLOCK_H: f32 = 22.0;
 const GAP: f32 = 15.0;
 const BOTTOM: f32 = 20.0;
@@ -75,14 +75,13 @@ pub fn body_top(has_heading: bool) -> f32 {
     if has_heading {
         TOP + HEADING_BLOCK_H + GAP
     } else {
-        TOP
+        BODY_ONLY_TOP
     }
 }
 
 pub fn dialog_height(has_heading: bool, body_lines: usize) -> f32 {
     let lines = body_lines.max(1) as f32;
-    let required = body_top(has_heading) + lines * BODY_LINE_H + GAP + BTN_H + BOTTOM;
-    required.max(MIN_H)
+    body_top(has_heading) + lines * BODY_LINE_H + GAP + BTN_H + BOTTOM
 }
 
 pub fn alert(parent: Option<HWND>, spec: &DialogSpec) {
@@ -141,6 +140,7 @@ impl DialogApp {
             caret_on: false,
             status: String::new(),
             space_text: String::new(),
+            show_clear_warning: false,
             failed: false,
             title: self.title.clone(),
             updating: false,
@@ -495,6 +495,7 @@ fn run_dialog(parent: Option<HWND>, spec: &DialogSpec, kind: DialogKind) -> bool
             std::mem::size_of::<i32>() as u32,
         );
         crate::ui::install::load_window_icon(hwnd, hinstance);
+        crate::ui::prepare_window_show(hwnd);
 
         let mut app = Box::new(DialogApp {
             hwnd,
@@ -525,6 +526,7 @@ fn run_dialog(parent: Option<HWND>, spec: &DialogSpec, kind: DialogKind) -> bool
         }
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
+        crate::ui::reveal_window(hwnd);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
 
@@ -578,11 +580,11 @@ mod tests {
     }
 
     #[test]
-    fn height_has_minimum_and_grows_with_wrapped_lines() {
-        assert_eq!(dialog_height(false, 1), 180.0);
-        assert_eq!(dialog_height(false, 2), 180.0);
+    fn height_fits_content_and_grows_with_wrapped_lines() {
+        assert_eq!(dialog_height(false, 1), 133.0);
+        assert_eq!(dialog_height(false, 2), 151.0);
         let many = dialog_height(false, 6);
-        assert!(many > 180.0);
+        assert_eq!(many, 223.0);
         let heading_many = dialog_height(true, 4);
         assert!(heading_many > dialog_height(true, 2));
     }
