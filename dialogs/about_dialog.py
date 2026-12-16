@@ -198,7 +198,6 @@ class AboutDialog(BaseFramelessDialog):
 
         rows = (
             (tr('dialogs.about.developer'), '青山公仔'),
-            (tr('dialogs.about.ai_assist'), 'Trae · Qoder · Kimi'),
             (tr('dialogs.about.logo_design'), 'Deepseek · 智谱轻言 · 青山公仔'),
         )
 
