@@ -41,6 +41,8 @@ pub enum Id {
     Uninstall,
     Cancel,
     DeleteConfig,
+    DialogOk,
+    DialogCancel,
 }
 
 #[derive(Clone)]

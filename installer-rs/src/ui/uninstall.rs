@@ -32,6 +32,7 @@ use crate::core::uninstall;
 use crate::elevation;
 use crate::progress::{self, ProgressPoller};
 use crate::ui::d2d::{Gfx, Rect};
+use crate::ui::dialog::{self, DialogSpec};
 use crate::ui::install::{load_window_icon, to_wide};
 use crate::ui::text::{Align, Text};
 use crate::ui::theme;
@@ -116,7 +117,19 @@ pub fn run_uninstall_entry(args: &[String]) -> i32 {
             ) {
                 Ok(_) => return 0,
                 Err(error) => {
-                    show_error_box(&error);
+                    let com_initialized = unsafe {
+                        let _ = SetProcessDpiAwarenessContext(
+                            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                        );
+                        CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
+                    };
+                    dialog::alert(
+                        None,
+                        &DialogSpec::new(WINDOW_TITLE_UNINSTALL, &error),
+                    );
+                    if com_initialized {
+                        unsafe { CoUninitialize() };
+                    }
                     Some(self_dir.to_path_buf())
                 }
             }
@@ -128,19 +141,6 @@ pub fn run_uninstall_entry(args: &[String]) -> i32 {
     };
     run_uninstall_ui(install_dir);
     0
-}
-
-fn show_error_box(text: &str) {
-    let text_w = to_wide(text);
-    let caption_w = to_wide(WINDOW_TITLE_UNINSTALL);
-    unsafe {
-        MessageBoxW(
-            None,
-            PCWSTR(text_w.as_ptr()),
-            PCWSTR(caption_w.as_ptr()),
-            MB_OK | MB_ICONERROR,
-        );
-    }
 }
 
 fn run_uninstall_ui(install_dir: Option<PathBuf>) {
@@ -331,45 +331,33 @@ impl App {
         }
     }
 
-    fn message_box_with_title(&self, text: &str, caption: &str, style: MESSAGEBOX_STYLE) -> i32 {
-        let text_w = to_wide(text);
-        let caption_w = to_wide(caption);
-        unsafe {
-            MessageBoxW(
-                Some(self.hwnd),
-                PCWSTR(text_w.as_ptr()),
-                PCWSTR(caption_w.as_ptr()),
-                style,
-            )
-            .0
-        }
-    }
-
-    fn message_box(&self, text: &str, style: MESSAGEBOX_STYLE) -> i32 {
-        self.message_box_with_title(text, WINDOW_TITLE_UNINSTALL, style)
-    }
-
     fn request_uninstall(&mut self) {
         let Some(install_dir) = self.install_dir.clone() else {
             return;
         };
         if !app_processes(&install_dir, APP_EXE_NAME).is_empty() {
-            let answer = self.message_box(
-                "卸载前需要关闭正在运行的取色卡，是否继续？",
-                MB_YESNO | MB_ICONQUESTION,
+            let confirmed = dialog::confirm(
+                Some(self.hwnd),
+                &DialogSpec::new(
+                    WINDOW_TITLE_UNINSTALL,
+                    "卸载前需要关闭正在运行的取色卡，是否继续？",
+                ),
             );
-            if answer != IDYES.0 {
+            if !confirmed {
                 return;
             }
         }
         let needs_elevation = shell::requires_admin(&install_dir) && !shell::is_elevated();
         if needs_elevation {
-            let answer = self.message_box_with_title(
-                "卸载该程序需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。",
-                "需要管理员权限",
-                MB_OKCANCEL | MB_ICONWARNING,
+            let confirmed = dialog::confirm(
+                Some(self.hwnd),
+                &DialogSpec::with_heading(
+                    "需要管理员权限",
+                    "需要管理员权限",
+                    "卸载该程序需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。",
+                ),
             );
-            if answer != IDOK.0 {
+            if !confirmed {
                 return;
             }
         }
@@ -602,8 +590,8 @@ impl App {
                 let (x, y) = self.logical(lparam);
                 if let Some((sx, sy, wx, wy)) = self.drag {
                     let mut pt = POINT {
-                        x: x as i32,
-                        y: y as i32,
+                        x: (lparam.0 & 0xffff) as i16 as i32,
+                        y: ((lparam.0 >> 16) & 0xffff) as i16 as i32,
                     };
                     unsafe {
                         let _ = ClientToScreen(self.hwnd, &mut pt);
@@ -632,8 +620,8 @@ impl App {
                 self.pressed = hit;
                 if y <= TITLEBAR_H + 1.0 && hit != Some(Id::Close) {
                     let mut pt = POINT {
-                        x: x as i32,
-                        y: y as i32,
+                        x: (lparam.0 & 0xffff) as i16 as i32,
+                        y: ((lparam.0 >> 16) & 0xffff) as i16 as i32,
                     };
                     let mut wr = RECT::default();
                     unsafe {

@@ -48,6 +48,7 @@ use crate::core::shortcut;
 use crate::elevation;
 use crate::progress::{self, Progress, ProgressPoller};
 use crate::ui::d2d::{Gfx, Rect};
+use crate::ui::dialog::{self, DialogSpec};
 use crate::ui::input::Input;
 use crate::ui::text::Text;
 use crate::ui::theme;
@@ -395,35 +396,23 @@ impl App {
         self.invalidate();
     }
 
-    fn message_box_with_title(&self, text: &str, caption: &str, style: MESSAGEBOX_STYLE) -> i32 {
-        let text_w = to_wide(text);
-        let caption_w = to_wide(caption);
-        unsafe {
-            MessageBoxW(
-                Some(self.hwnd),
-                PCWSTR(text_w.as_ptr()),
-                PCWSTR(caption_w.as_ptr()),
-                style,
-            )
-            .0
-        }
-    }
-
-    fn message_box(&self, text: &str, style: MESSAGEBOX_STYLE) -> i32 {
-        self.message_box_with_title(text, WINDOW_TITLE_INSTALLER, style)
-    }
-
     fn request_install(&mut self, desktop: bool, start_menu: bool) {
         let raw = String::from_utf16_lossy(&self.input.text);
         let install_path = match normalize_and_validate_path(&raw) {
             Ok(path) => path,
             Err(error) => {
-                self.message_box(&error, MB_OK | MB_ICONWARNING);
+                dialog::alert(
+                    Some(self.hwnd),
+                    &DialogSpec::new(WINDOW_TITLE_INSTALLER, &error),
+                );
                 return;
             }
         };
         if let Err(error) = flow::ensure_space_available(&install_path) {
-            self.message_box(&error, MB_OK | MB_ICONWARNING);
+            dialog::alert(
+                Some(self.hwnd),
+                &DialogSpec::new(WINDOW_TITLE_INSTALLER, &error),
+            );
             return;
         }
 
@@ -433,8 +422,11 @@ impl App {
             } else {
                 "安装前需要关闭正在运行的取色卡，是否继续？"
             };
-            let answer = self.message_box(prompt, MB_YESNO | MB_ICONQUESTION);
-            if answer != IDYES.0 {
+            let confirmed = dialog::confirm(
+                Some(self.hwnd),
+                &DialogSpec::new(WINDOW_TITLE_INSTALLER, prompt),
+            );
+            if !confirmed {
                 return;
             }
         }
@@ -446,12 +438,11 @@ impl App {
             } else {
                 "安装到该位置需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。"
             };
-            let answer = self.message_box_with_title(
-                prompt,
-                "需要管理员权限",
-                MB_OKCANCEL | MB_ICONWARNING,
+            let confirmed = dialog::confirm(
+                Some(self.hwnd),
+                &DialogSpec::with_heading("需要管理员权限", "需要管理员权限", prompt),
             );
-            if answer != IDOK.0 {
+            if !confirmed {
                 return;
             }
         }
@@ -700,8 +691,8 @@ impl App {
                     self.invalidate();
                 } else if let Some((sx, sy, wx, wy)) = self.drag {
                     let mut pt = POINT {
-                        x: x as i32,
-                        y: y as i32,
+                        x: (lparam.0 & 0xffff) as i16 as i32,
+                        y: ((lparam.0 >> 16) & 0xffff) as i16 as i32,
                     };
                     unsafe {
                         let _ = ClientToScreen(self.hwnd, &mut pt);
@@ -744,8 +735,8 @@ impl App {
                 let on_titlebar_buttons = hit == Some(Id::Close);
                 if y <= TITLEBAR_H + 1.0 && !on_titlebar_buttons {
                     let mut pt = POINT {
-                        x: x as i32,
-                        y: y as i32,
+                        x: (lparam.0 & 0xffff) as i16 as i32,
+                        y: ((lparam.0 >> 16) & 0xffff) as i16 as i32,
                     };
                     let mut wr = RECT::default();
                     unsafe {
@@ -971,7 +962,12 @@ impl App {
             Id::DesktopCheck => self.checks[0] = !self.checks[0],
             Id::StartMenuCheck => self.checks[1] = !self.checks[1],
             Id::RunCheck => self.checks[2] = !self.checks[2],
-            Id::Field | Id::Uninstall | Id::Cancel | Id::DeleteConfig => {}
+            Id::Field
+            | Id::Uninstall
+            | Id::Cancel
+            | Id::DeleteConfig
+            | Id::DialogOk
+            | Id::DialogCancel => {}
         }
     }
 
