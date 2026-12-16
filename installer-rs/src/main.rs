@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use color_card_installer::constants;
 use color_card_installer::core::flow;
+use color_card_installer::ui;
 
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.zip"));
 
@@ -10,6 +10,5 @@ fn main() {
     if args.iter().any(|arg| arg == "--elevated-install") {
         std::process::exit(flow::run_elevated_install_worker(&args, PAYLOAD));
     }
-    std::hint::black_box(PAYLOAD);
-    let _ = constants::WINDOW_TITLE_INSTALLER;
+    ui::run_installer(PAYLOAD);
 }
