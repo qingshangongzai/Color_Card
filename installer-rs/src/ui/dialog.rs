@@ -13,7 +13,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_ESCAPE, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::ui::d2d::{Gfx, Rect};
@@ -110,7 +112,7 @@ struct DialogApp {
 }
 
 impl DialogApp {
-    fn paint(&mut self) {
+    fn paint(&mut self) -> bool {
         if self.gfx.target.is_none() {
             let dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96) as f32;
             self.scale = dpi / 96.0;
@@ -121,7 +123,7 @@ impl DialogApp {
                 .create_hwnd_target(self.hwnd, dpi, width, height)
                 .is_err()
             {
-                return;
+                return false;
             }
         }
         let snap = UiSnap {
@@ -143,6 +145,8 @@ impl DialogApp {
             title: self.title.clone(),
             updating: false,
             installed_version: None,
+            close_disabled: false,
+            warnings: Vec::new(),
         };
         let heading = self.heading.clone();
         let lines = self.lines.clone();
@@ -204,7 +208,7 @@ impl DialogApp {
             );
         }
         self.hits = p.hits;
-        self.gfx.end();
+        self.gfx.end()
     }
 
     fn logical(&self, lparam: LPARAM) -> (f32, f32) {
@@ -295,6 +299,7 @@ impl DialogApp {
                     unsafe {
                         let _ = ClientToScreen(self.hwnd, &mut pt);
                         let _ = GetWindowRect(self.hwnd, &mut wr);
+                        SetCapture(self.hwnd);
                     }
                     self.drag = Some((pt.x, pt.y, wr.left, wr.top));
                 }
@@ -307,11 +312,20 @@ impl DialogApp {
                 let pressed = self.pressed;
                 self.pressed = None;
                 self.drag = None;
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
                 if let (Some(p), Some(h)) = (pressed, hit) {
                     if p == h {
                         self.activate(p);
                     }
                 }
+                self.invalidate();
+                Some(LRESULT(0))
+            }
+            WM_CAPTURECHANGED => {
+                self.drag = None;
+                self.pressed = None;
                 self.invalidate();
                 Some(LRESULT(0))
             }
@@ -482,7 +496,7 @@ fn run_dialog(parent: Option<HWND>, spec: &DialogSpec, kind: DialogKind) -> bool
         );
         crate::ui::install::load_window_icon(hwnd, hinstance);
 
-        let app = Box::new(DialogApp {
+        let mut app = Box::new(DialogApp {
             hwnd,
             gfx,
             text,
@@ -499,6 +513,10 @@ fn run_dialog(parent: Option<HWND>, spec: &DialogSpec, kind: DialogKind) -> bool
             drag: None,
             result: None,
         });
+        if !app.paint() {
+            let _ = DestroyWindow(hwnd);
+            return false;
+        }
         let raw = Box::into_raw(app);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
 

@@ -41,6 +41,7 @@ pub struct Palette {
     pub close_hover: Rgba,
     pub close_fg: Rgba,
     pub green: Rgba,
+    pub warning: Rgba,
 }
 
 pub const LIGHT: Palette = Palette {
@@ -69,6 +70,7 @@ pub const LIGHT: Palette = Palette {
     close_hover: hex(0xe81123),
     close_fg: hex(0xffffff),
     green: hex(0x4caf50),
+    warning: hex(0xc42b1c),
 };
 
 pub const DARK: Palette = Palette {
@@ -97,6 +99,7 @@ pub const DARK: Palette = Palette {
     close_hover: hex(0xc42b1c),
     close_fg: hex(0xffffff),
     green: hex(0x4caf50),
+    warning: hex(0xff99a4),
 };
 
 pub fn palette(dark: bool) -> &'static Palette {

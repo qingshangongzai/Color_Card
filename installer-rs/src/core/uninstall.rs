@@ -69,13 +69,31 @@ pub fn run_uninstall(
         return fail(sink, 0, NOT_FOUND_ERROR);
     }
 
-    let mut errors = Vec::new();
     sink(Progress::new("close", 0, "正在关闭程序..."));
     if install_dir.exists() {
         process::kill_app_processes(install_dir, &context.exe_name);
     }
 
-    sink(Progress::new("shortcut", 20, "正在删除快捷方式..."));
+    // 先删文件：失败时保留快捷方式与注册表入口，避免卸载失败后入口丢失。
+    sink(Progress::new("files", 20, "正在删除程序文件..."));
+    if install_dir.exists() {
+        if let Err(error) = remove_dir_with_retry(
+            install_dir,
+            context.files_timeout,
+            context.files_retry_interval,
+        ) {
+            let summary = match restore_uninstaller_if_missing(install_dir) {
+                Ok(()) => error,
+                Err(restore_error) => format!("{error}；{restore_error}"),
+            };
+            return fail(sink, 20, &summary);
+        }
+    }
+
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+
+    sink(Progress::new("shortcut", 40, "正在删除快捷方式..."));
     if let Err(error) = shortcut::remove_desktop_shortcut(&context.desktop_dir) {
         errors.push(error);
     }
@@ -83,38 +101,65 @@ pub fn run_uninstall(
         errors.push(error);
     }
 
-    sink(Progress::new("registry", 40, "正在删除注册表项..."));
+    sink(Progress::new("registry", 60, "正在删除注册表项..."));
     if let Err(error) = context.registry.remove_install_info() {
-        errors.push(format!("删除安装信息失败: {error}"));
+        errors.push(format!(
+            "删除安装信息失败: {error}，请手动清理注册表项"
+        ));
     }
     if let Err(error) = context.registry.remove_uninstall_entry() {
-        errors.push(format!("删除卸载条目失败: {error}"));
+        errors.push(format!(
+            "删除卸载条目失败: {error}，请手动清理卸载注册表项"
+        ));
     }
 
     if options.delete_config {
-        sink(Progress::new("config", 60, "正在删除用户配置..."));
-        let _ = shell::remove_dir_if_exists(&context.user_config_dir);
-    }
-
-    sink(Progress::new("files", 80, "正在删除程序文件..."));
-    if install_dir.exists() {
-        if let Err(error) = remove_dir_with_retry(
-            install_dir,
-            context.files_timeout,
-            context.files_retry_interval,
-        ) {
-            errors.push(error);
+        sink(Progress::new("config", 80, "正在删除用户配置..."));
+        if shell::remove_dir_if_exists(&context.user_config_dir).is_err() {
+            warnings.push(format!(
+                "卸载完成，但用户配置未能删除，请手动删除 {}",
+                context.user_config_dir.display()
+            ));
         }
     }
 
-    if errors.is_empty() {
-        sink(Progress::done("done", 100, "卸载完成！"));
-        Ok(())
-    } else {
+    if !errors.is_empty() {
+        errors.extend(warnings);
         let summary = errors.join("；");
         sink(Progress::error(100, summary.clone()));
-        Err(summary)
+        return Err(summary);
     }
+    let mut done = Progress::done("done", 100, "卸载完成！");
+    done.warnings = warnings;
+    sink(done);
+    Ok(())
+}
+
+/// 文件删除部分失败时，若安装目录仍在且 `uninstall.exe` 已被移除，
+/// 把当前运行的卸载器副本回拷，保持快捷方式与卸载注册表入口可用。
+fn restore_uninstaller_if_missing(install_dir: &Path) -> Result<(), String> {
+    let target = install_dir.join(UNINSTALL_EXE_NAME);
+    if !install_dir.is_dir() || target.exists() {
+        return Ok(());
+    }
+    let current_exe = std::env::current_exe().map_err(|error| format!("卸载入口恢复失败: {error}"))?;
+    fs::copy(&current_exe, &target)
+        .map(|_| ())
+        .map_err(|error| format!("卸载入口恢复失败（{}）: {error}", target.display()))
+}
+
+/// 当前卸载器是否从安装目录内启动：目录内含主程序，或目录与注册表安装路径一致。
+pub fn should_relaunch_from_install_dir(
+    self_dir: &Path,
+    registered_install_path: Option<&Path>,
+) -> bool {
+    if self_dir.join(APP_EXE_NAME).exists() {
+        return true;
+    }
+    registered_install_path.is_some_and(|registered| {
+        shell::normalize_path_for_compare(registered)
+            == shell::normalize_path_for_compare(self_dir)
+    })
 }
 
 pub fn detect_install_dir(self_dir: &Path, registry: &RegistryTarget) -> Option<PathBuf> {
@@ -184,9 +229,7 @@ pub fn parse_uninstall_ui_args(args: &[String]) -> Result<UninstallUiArgs, Strin
                     return Err(format!("未知参数: {arg}"));
                 }
                 let path = parse_cli_path(value, "安装目录")?;
-                if !shell::validate_install_dir(&path) {
-                    return Err("安装目录无效".to_string());
-                }
+                shell::validate_install_dir_reason(&path)?;
                 install_dir = Some(path);
             }
         }
@@ -211,9 +254,7 @@ pub fn parse_uninstall_worker_args(args: &[String]) -> Result<UninstallWorkerArg
                 match key {
                     "install-dir" => {
                         let path = parse_cli_path(value, "安装目录")?;
-                        if !shell::validate_install_dir(&path) {
-                            return Err("安装目录无效".to_string());
-                        }
+                        shell::validate_install_dir_reason(&path)?;
                         install_dir = Some(path);
                     }
                     "progress-file" => {
@@ -434,7 +475,7 @@ mod tests {
         let steps: Vec<&str> = events.iter().map(|event| event.step.as_str()).collect();
         assert_eq!(
             steps,
-            vec!["close", "shortcut", "registry", "files", "done"]
+            vec!["close", "files", "shortcut", "registry", "done"]
         );
         assert!(events
             .windows(2)
@@ -466,7 +507,7 @@ mod tests {
         let steps: Vec<&str> = events.iter().map(|event| event.step.as_str()).collect();
         assert_eq!(
             steps,
-            vec!["close", "shortcut", "registry", "config", "files", "done"]
+            vec!["close", "files", "shortcut", "registry", "config", "done"]
         );
     }
 
@@ -566,15 +607,10 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_aggregates_step_errors_and_continues() {
-        let fixture = UninstallFixture::new("flow-uninstall-errors");
+    fn uninstall_file_failure_keeps_shortcuts_registry_and_uninstaller_entry() {
+        let fixture = UninstallFixture::new("flow-uninstall-file-fail");
         let install_dir = fixture.setup_installed();
         let start_link = fixture.programs.join("取色卡").join("取色卡.lnk");
-        let start_handle = OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(&start_link)
-            .unwrap();
         let locked_file = install_dir.join("locked.bin");
         fs::write(&locked_file, b"lock").unwrap();
         let locked_handle = OpenOptions::new()
@@ -591,18 +627,152 @@ mod tests {
         };
         let (result, events) = run_with_events(&options, &context);
         let error = result.unwrap_err();
-        drop(start_handle);
         drop(locked_handle);
 
-        assert!(error.contains("删除开始菜单目录失败"), "error={error}");
-        assert!(error.contains(FILES_DELETE_ERROR), "error={error}");
-        assert!(!fixture.desktop.join("取色卡.lnk").exists());
-        assert_eq!(fixture.registry.target().get_install_path(), None);
-        assert!(install_dir.exists());
+        assert_eq!(error, FILES_DELETE_ERROR);
+        assert!(fixture.desktop.join("取色卡.lnk").exists());
+        assert!(start_link.exists());
+        assert_eq!(
+            fixture.registry.target().get_install_path(),
+            Some(install_dir.clone())
+        );
+        assert!(install_dir.join(UNINSTALL_EXE_NAME).is_file());
+        let steps: Vec<&str> = events.iter().map(|event| event.step.as_str()).collect();
+        assert_eq!(steps, vec!["close", "files", "error"]);
         let last = events.last().unwrap();
         assert_eq!(last.step, "error");
         assert!(last.done);
         assert_eq!(last.error, Some(error));
+    }
+
+    #[test]
+    fn uninstall_aggregates_shortcut_and_registry_errors_after_files_removed() {
+        let fixture = UninstallFixture::new("flow-uninstall-aggregate");
+        let install_dir = fixture.setup_installed();
+        let start_link = fixture.programs.join("取色卡").join("取色卡.lnk");
+        let start_handle = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&start_link)
+            .unwrap();
+        let mut context = fixture.context();
+        let invalid_key = format!(r"Software\{}", "x".repeat(300));
+        context.registry = RegistryTarget {
+            root: RegKey::predef(HKEY_CURRENT_USER),
+            software_key: invalid_key.clone(),
+            uninstall_key: invalid_key,
+            app_id: "{TEST-APP-ID}".to_string(),
+        };
+        let options = UninstallOptions {
+            install_dir: install_dir.clone(),
+            delete_config: false,
+        };
+        let (result, events) = run_with_events(&options, &context);
+        let error = result.unwrap_err();
+        drop(start_handle);
+
+        assert!(error.contains("删除开始菜单目录失败"), "error={error}");
+        assert!(error.contains("删除安装信息失败"), "error={error}");
+        assert!(!install_dir.exists());
+        assert!(!fixture.desktop.join("取色卡.lnk").exists());
+        let last = events.last().unwrap();
+        assert_eq!(last.step, "error");
+        assert!(last.done);
+        assert_eq!(last.error, Some(error));
+    }
+
+    #[test]
+    fn uninstall_config_delete_failure_becomes_warning_and_succeeds() {
+        let fixture = UninstallFixture::new("flow-uninstall-config-warn");
+        let install_dir = fixture.setup_installed();
+        let config_file = fixture.user_config.join("config.toml");
+        let config_handle = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&config_file)
+            .unwrap();
+        let context = fixture.context();
+        let options = UninstallOptions {
+            install_dir: install_dir.clone(),
+            delete_config: true,
+        };
+        let (result, events) = run_with_events(&options, &context);
+        let expected_warning = format!(
+            "卸载完成，但用户配置未能删除，请手动删除 {}",
+            fixture.user_config.display()
+        );
+        drop(config_handle);
+
+        result.unwrap();
+        assert!(!install_dir.exists());
+        assert_removed(&fixture);
+        assert!(config_file.exists());
+        let last = events.last().unwrap();
+        assert_eq!(last.step, "done");
+        assert!(last.done);
+        assert_eq!(last.percent, 100);
+        assert_eq!(last.error, None);
+        assert_eq!(last.warnings, vec![expected_warning]);
+    }
+
+    #[test]
+    fn uninstall_merges_config_warning_into_fatal_error_summary() {
+        let fixture = UninstallFixture::new("flow-uninstall-config-fatal");
+        let install_dir = fixture.setup_installed();
+        let config_file = fixture.user_config.join("config.toml");
+        let config_handle = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&config_file)
+            .unwrap();
+        let start_link = fixture.programs.join("取色卡").join("取色卡.lnk");
+        let start_handle = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&start_link)
+            .unwrap();
+        let context = fixture.context();
+        let options = UninstallOptions {
+            install_dir,
+            delete_config: true,
+        };
+        let (result, events) = run_with_events(&options, &context);
+        let error = result.unwrap_err();
+        drop(start_handle);
+        drop(config_handle);
+
+        assert!(error.contains("删除开始菜单目录失败"), "error={error}");
+        assert!(
+            error.contains(&format!(
+                "卸载完成，但用户配置未能删除，请手动删除 {}",
+                fixture.user_config.display()
+            )),
+            "error={error}"
+        );
+        let last = events.last().unwrap();
+        assert_eq!(last.step, "error");
+        assert_eq!(last.error, Some(error));
+        assert!(last.warnings.is_empty());
+    }
+
+    #[test]
+    fn relaunch_from_install_dir_accepts_registered_path_without_app_exe() {
+        let temp = TempDir::new("uninstall-relaunch-dir");
+        let self_dir = temp.path();
+        assert!(!should_relaunch_from_install_dir(self_dir, None));
+        assert!(!should_relaunch_from_install_dir(
+            self_dir,
+            Some(Path::new(r"C:\Other\Color Card"))
+        ));
+        assert!(should_relaunch_from_install_dir(self_dir, Some(self_dir)));
+
+        let upper = PathBuf::from(self_dir.to_string_lossy().to_uppercase());
+        assert!(should_relaunch_from_install_dir(self_dir, Some(&upper)));
+        let with_separator = PathBuf::from(format!("{}\\", self_dir.display()));
+        assert!(should_relaunch_from_install_dir(self_dir, Some(&with_separator)));
+
+        fs::write(self_dir.join(APP_EXE_NAME), b"app").unwrap();
+        assert!(should_relaunch_from_install_dir(self_dir, None));
     }
 
     #[test]

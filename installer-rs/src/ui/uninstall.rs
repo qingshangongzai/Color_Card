@@ -18,6 +18,9 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, ReleaseCapture, SetCapture, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
+};
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -39,7 +42,8 @@ use crate::ui::theme;
 use crate::ui::widgets::{Id, Page, Painter, UiSnap, TITLEBAR_H, wrap_text};
 
 const WIN_W: f32 = 440.0;
-const WIN_H_CONFIRM: f32 = 230.0;
+const WIN_H_CONFIRM: f32 = 260.0;
+const WIN_H_NOT_FOUND: f32 = 230.0;
 const WIN_H_PROGRESS: f32 = 120.0;
 const ID_TIMER_POLL: usize = 3;
 const ID_TIMER_CLOSE: usize = 4;
@@ -47,12 +51,19 @@ const WM_UI_EVENT: u32 = 0x8000 + 1;
 const SUCCESS_CLOSE_DELAY_MS: u32 = 1000;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FAIL_TEXT_TOP: f32 = 40.0;
-const FAIL_TEXT_FONT: f32 = 11.0;
+const FAIL_TEXT_FONT: f32 = 12.0;
 const FAIL_TEXT_WIDTH: f32 = 400.0;
-const FAIL_TEXT_LINE_H: f32 = 15.0;
-const FAIL_BUTTON_H: f32 = 28.0;
-const FAIL_BOTTOM_MARGIN: f32 = 8.0;
-const FAIL_GAP: f32 = 6.0;
+const FAIL_TEXT_LINE_H: f32 = 18.0;
+const FAIL_BUTTON_W: f32 = 80.0;
+const FAIL_BUTTON_H: f32 = 32.0;
+const FAIL_BOTTOM_MARGIN: f32 = 10.0;
+const FAIL_GAP: f32 = 10.0;
+const WARNING_TEXT_TOP: f32 = 110.0;
+const CONFIRM_BODY_TOP: f32 = 80.0;
+const CONFIRM_BODY_FONT: f32 = 13.0;
+const CONFIRM_BODY_LINE_H: f32 = 18.0;
+const CONFIRM_BODY_WIDTH: f32 = 400.0;
+const CONFIRM_BUTTON_Y: f32 = 206.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UiPage {
@@ -73,6 +84,7 @@ struct App {
     page: UiPage,
     hover: Option<Id>,
     pressed: Option<Id>,
+    focus: Option<Id>,
     checks: [bool; 3],
     progress: f32,
     hits: Vec<(Id, Rect)>,
@@ -81,6 +93,8 @@ struct App {
     status: String,
     failed: bool,
     working: bool,
+    warnings: Vec<String>,
+    has_user_config: bool,
     drag: Option<(i32, i32, i32, i32)>,
     install_dir: Option<PathBuf>,
     rx: Option<Receiver<UiEvent>>,
@@ -108,8 +122,14 @@ pub fn run_uninstall_entry(args: &[String]) -> i32 {
             return 1;
         }
     };
+    let registry = RegistryTarget::production();
     let install_dir = match current_exe.parent() {
-        Some(self_dir) if self_dir.join(APP_EXE_NAME).exists() => {
+        Some(self_dir)
+            if uninstall::should_relaunch_from_install_dir(
+                self_dir,
+                registry.get_install_path().as_deref(),
+            ) =>
+        {
             match uninstall::prepare_temp_copy_and_relaunch(
                 &current_exe,
                 self_dir,
@@ -123,10 +143,7 @@ pub fn run_uninstall_entry(args: &[String]) -> i32 {
                         );
                         CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
                     };
-                    dialog::alert(
-                        None,
-                        &DialogSpec::new(WINDOW_TITLE_UNINSTALL, &error),
-                    );
+                    dialog::alert(None, &DialogSpec::new(WINDOW_TITLE_UNINSTALL, &error));
                     if com_initialized {
                         unsafe { CoUninitialize() };
                     }
@@ -134,9 +151,7 @@ pub fn run_uninstall_entry(args: &[String]) -> i32 {
                 }
             }
         }
-        Some(self_dir) => {
-            uninstall::detect_install_dir(self_dir, &RegistryTarget::production())
-        }
+        Some(self_dir) => uninstall::detect_install_dir(self_dir, &registry),
         None => None,
     };
     run_uninstall_ui(install_dir);
@@ -170,7 +185,12 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
         let width = (WIN_W * scale).round() as i32;
-        let height = (WIN_H_CONFIRM * scale).round() as i32;
+        let initial_height = if install_dir.is_some() {
+            WIN_H_CONFIRM
+        } else {
+            WIN_H_NOT_FOUND
+        };
+        let height = (initial_height * scale).round() as i32;
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let screen_h = GetSystemMetrics(SM_CYSCREEN);
         let x = (screen_w - width) / 2;
@@ -209,6 +229,10 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
         } else {
             UiPage::NotFound
         };
+        if !app.paint() {
+            let _ = DestroyWindow(hwnd);
+            return;
+        }
         let raw = Box::into_raw(app);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
 
@@ -226,6 +250,9 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
 impl App {
     fn new(hwnd: HWND, install_dir: Option<PathBuf>) -> Self {
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32;
+        let has_user_config = shell::user_config_dir()
+            .map(|path| path.exists())
+            .unwrap_or(false);
         Self {
             hwnd,
             gfx: Gfx::new().expect("Direct2D factory"),
@@ -234,6 +261,7 @@ impl App {
             page: UiPage::NotFound,
             hover: None,
             pressed: None,
+            focus: None,
             checks: [false; 3],
             progress: 0.0,
             hits: Vec::new(),
@@ -242,6 +270,8 @@ impl App {
             status: "准备卸载...".to_string(),
             failed: false,
             working: false,
+            warnings: Vec::new(),
+            has_user_config,
             drag: None,
             install_dir,
             rx: None,
@@ -254,7 +284,8 @@ impl App {
     fn logical_height(&self) -> f32 {
         match self.page {
             UiPage::Progress => self.progress_height,
-            UiPage::Confirm | UiPage::NotFound => WIN_H_CONFIRM,
+            UiPage::Confirm => WIN_H_CONFIRM,
+            UiPage::NotFound => WIN_H_NOT_FOUND,
         }
     }
 
@@ -264,7 +295,7 @@ impl App {
             dark: self.dark,
             hover: self.hover,
             pressed: self.pressed,
-            focus: None,
+            focus: self.focus,
             checks: self.checks,
             input: Vec::new(),
             caret: 0,
@@ -278,10 +309,12 @@ impl App {
             title: self.title.clone(),
             updating: false,
             installed_version: None,
+            close_disabled: self.working,
+            warnings: self.warnings.clone(),
         }
     }
 
-    fn paint(&mut self) {
+    fn paint(&mut self) -> bool {
         let logical_h = self.logical_height();
         if self.gfx.target.is_none() {
             let dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96) as f32;
@@ -293,22 +326,24 @@ impl App {
                 .create_hwnd_target(self.hwnd, dpi, width, height)
                 .is_err()
             {
-                return;
+                return false;
             }
         }
         self.gfx.begin();
         let snap = self.snapshot();
+        let has_user_config = self.has_user_config;
+        let page = self.page;
         let mut p = Painter::new(&mut self.gfx, &mut self.text, snap);
         p.win_w = WIN_W;
         p.win_h = logical_h;
         p.draw_chrome();
-        match self.page {
-            UiPage::Confirm => draw_confirm(&mut p),
+        match page {
+            UiPage::Confirm => draw_confirm(&mut p, has_user_config),
             UiPage::Progress => draw_progress(&mut p),
             UiPage::NotFound => draw_not_found(&mut p),
         }
         self.hits = p.hits;
-        self.gfx.end();
+        self.gfx.end()
     }
 
     fn logical(&self, lparam: LPARAM) -> (f32, f32) {
@@ -340,7 +375,7 @@ impl App {
                 Some(self.hwnd),
                 &DialogSpec::new(
                     WINDOW_TITLE_UNINSTALL,
-                    "卸载前需要关闭正在运行的取色卡，是否继续？",
+                    "卸载前需要关闭正在运行的取色卡，程序将被强制关闭，未保存的内容可能会丢失，是否继续？",
                 ),
             );
             if !confirmed {
@@ -372,9 +407,11 @@ impl App {
         self.progress = 0.0;
         self.status = "准备卸载...".to_string();
         self.failed = false;
+        self.warnings.clear();
         self.working = true;
         self.hover = None;
         self.pressed = None;
+        self.set_focus(None);
         let width = (WIN_W * self.scale).round() as i32;
         let height = (WIN_H_PROGRESS * self.scale).round() as i32;
         self.gfx.reset();
@@ -480,10 +517,15 @@ impl App {
         }
         let last = self.poller.as_ref().and_then(|poller| poller.last().cloned());
         match result {
+            Err(error) if error == elevation::UAC_CANCELLED_ERROR => self.cancel_elevated(),
             Err(error) => self.fail_uninstall(&error),
             Ok(code) => {
                 if code == 0 && last.as_ref().is_none_or(|progress| progress.error.is_none()) {
-                    self.complete_uninstall();
+                    let warnings = last
+                        .as_ref()
+                        .map(|progress| progress.warnings.clone())
+                        .unwrap_or_default();
+                    self.complete_uninstall(warnings);
                 } else {
                     let reason = last
                         .as_ref()
@@ -511,21 +553,62 @@ impl App {
         self.working = false;
     }
 
-    fn complete_uninstall(&mut self) {
+    fn set_progress_height(&mut self, height: f32) {
+        if height == self.progress_height {
+            return;
+        }
+        self.progress_height = height;
+        if self.page == UiPage::Progress {
+            self.gfx.reset();
+            let width = (WIN_W * self.scale).round() as i32;
+            let height = (self.progress_height * self.scale).round() as i32;
+            unsafe {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+
+    fn complete_uninstall(&mut self, warnings: Vec<String>) {
         self.finish_task_resources();
         self.progress = 100.0;
         self.status = "卸载完成！".to_string();
         self.failed = false;
-        self.invalidate();
-        unsafe {
-            let _ = SetTimer(Some(self.hwnd), ID_TIMER_CLOSE, SUCCESS_CLOSE_DELAY_MS, None);
+        self.warnings = warnings;
+        self.set_focus(None);
+        if self.warnings.is_empty() {
+            self.invalidate();
+            unsafe {
+                let _ = SetTimer(Some(self.hwnd), ID_TIMER_CLOSE, SUCCESS_CLOSE_DELAY_MS, None);
+            }
+            return;
         }
+        let text = self.warnings.join("\n");
+        let lines = wrap_text(&mut self.text, &text, FAIL_TEXT_FONT, FAIL_TEXT_WIDTH)
+            .len()
+            .max(1);
+        let required = WARNING_TEXT_TOP
+            + lines as f32 * FAIL_TEXT_LINE_H
+            + FAIL_GAP
+            + FAIL_BUTTON_H
+            + FAIL_BOTTOM_MARGIN;
+        self.set_progress_height(required.max(WIN_H_PROGRESS));
+        self.invalidate();
     }
 
     fn fail_uninstall(&mut self, reason: &str) {
         self.finish_task_resources();
         self.failed = true;
-        self.status = format!("卸载失败: {reason}");
+        self.warnings.clear();
+        self.status = format!("卸载失败：{reason}");
+        self.set_focus(None);
         let lines = wrap_text(&mut self.text, &self.status, FAIL_TEXT_FONT, FAIL_TEXT_WIDTH)
             .len()
             .max(1);
@@ -534,27 +617,43 @@ impl App {
             + FAIL_GAP
             + FAIL_BUTTON_H
             + FAIL_BOTTOM_MARGIN;
-        let height = required.max(WIN_H_PROGRESS);
-        if height != self.progress_height {
-            self.progress_height = height;
-            if self.page == UiPage::Progress {
-                self.gfx.reset();
-                let width = (WIN_W * self.scale).round() as i32;
-                let height = (self.progress_height * self.scale).round() as i32;
-                unsafe {
-                    let _ = SetWindowPos(
-                        self.hwnd,
-                        None,
-                        0,
-                        0,
-                        width,
-                        height,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
-            }
-        }
+        self.set_progress_height(required.max(WIN_H_PROGRESS));
         self.invalidate();
+    }
+
+    fn cancel_elevated(&mut self) {
+        self.finish_task_resources();
+        self.progress = 0.0;
+        self.failed = false;
+        self.warnings.clear();
+        self.status = "准备卸载...".to_string();
+        self.page = UiPage::Confirm;
+        self.progress_height = WIN_H_CONFIRM;
+        self.has_user_config = shell::user_config_dir()
+            .map(|path| path.exists())
+            .unwrap_or(false);
+        self.set_focus(None);
+        self.gfx.reset();
+        let width = (WIN_W * self.scale).round() as i32;
+        let height = (WIN_H_CONFIRM * self.scale).round() as i32;
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                width,
+                height,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        self.hover = None;
+        self.pressed = None;
+        self.invalidate();
+        dialog::alert(
+            Some(self.hwnd),
+            &DialogSpec::new(WINDOW_TITLE_UNINSTALL, "已取消管理员权限请求，未进行卸载"),
+        );
     }
 
     fn close_window(&self) {
@@ -565,10 +664,106 @@ impl App {
 
     fn activate(&mut self, id: Id) {
         match id {
-            Id::Uninstall => self.request_uninstall(),
+            Id::Uninstall | Id::FailRetry => self.request_uninstall(),
             Id::DeleteConfig => self.checks[0] = !self.checks[0],
             Id::Cancel | Id::FailClose | Id::Close if !self.working => self.close_window(),
             _ => {}
+        }
+    }
+
+    fn focus_order(&self) -> Vec<Id> {
+        match self.page {
+            UiPage::Confirm => {
+                if self.has_user_config {
+                    vec![Id::DeleteConfig, Id::Uninstall, Id::Cancel]
+                } else {
+                    vec![Id::Uninstall, Id::Cancel]
+                }
+            }
+            UiPage::Progress => {
+                if self.working {
+                    Vec::new()
+                } else if self.failed {
+                    vec![Id::FailRetry, Id::FailClose]
+                } else if !self.warnings.is_empty() {
+                    vec![Id::FailClose]
+                } else {
+                    Vec::new()
+                }
+            }
+            UiPage::NotFound => vec![Id::FailClose],
+        }
+    }
+
+    fn set_focus(&mut self, focus: Option<Id>) {
+        self.focus = focus;
+        self.invalidate();
+    }
+
+    fn cycle_focus(&mut self, backward: bool) {
+        let order = self.focus_order();
+        if order.is_empty() {
+            return;
+        }
+        let current = self
+            .focus
+            .and_then(|focus| order.iter().position(|id| *id == focus));
+        let next = match current {
+            Some(index) if backward => (index + order.len() - 1) % order.len(),
+            Some(index) => (index + 1) % order.len(),
+            None if backward => order.len() - 1,
+            None => 0,
+        };
+        self.set_focus(Some(order[next]));
+    }
+
+    fn default_action(&self) -> Option<Id> {
+        match self.page {
+            UiPage::Confirm => Some(Id::Uninstall),
+            UiPage::Progress if self.working => None,
+            UiPage::Progress if self.failed => Some(Id::FailRetry),
+            UiPage::Progress if !self.warnings.is_empty() => Some(Id::FailClose),
+            UiPage::Progress => None,
+            UiPage::NotFound => Some(Id::FailClose),
+        }
+    }
+
+    fn on_nav_key(&mut self, key: u16) {
+        let shift = (unsafe { GetKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
+        if key == VK_TAB.0 {
+            self.cycle_focus(shift);
+            return;
+        }
+        if key == VK_RETURN.0 {
+            let target = self
+                .focus
+                .filter(|id| id.is_button())
+                .or_else(|| self.default_action());
+            if let Some(id) = target {
+                self.activate(id);
+                self.invalidate();
+            }
+            return;
+        }
+        if key == VK_ESCAPE.0 {
+            match self.page {
+                UiPage::Progress if self.working => {}
+                UiPage::Confirm | UiPage::Progress | UiPage::NotFound if !self.working => {
+                    self.activate(Id::Cancel);
+                    self.invalidate();
+                }
+                _ => {}
+            }
+            return;
+        }
+        if key == VK_SPACE.0 {
+            let target = self
+                .focus
+                .filter(|id| id.is_checkbox() || id.is_button());
+            if let Some(id) = target {
+                self.activate(id);
+                self.invalidate();
+            }
         }
     }
 
@@ -618,7 +813,10 @@ impl App {
                 let (x, y) = self.logical(lparam);
                 let hit = self.hit(x, y);
                 self.pressed = hit;
-                if y <= TITLEBAR_H + 1.0 && hit != Some(Id::Close) {
+                self.set_focus(None);
+                let on_close = hit == Some(Id::Close)
+                    || (self.working && x >= WIN_W - 46.0 && y <= TITLEBAR_H + 1.0);
+                if y <= TITLEBAR_H + 1.0 && !on_close {
                     let mut pt = POINT {
                         x: (lparam.0 & 0xffff) as i16 as i32,
                         y: ((lparam.0 >> 16) & 0xffff) as i16 as i32,
@@ -627,6 +825,7 @@ impl App {
                     unsafe {
                         let _ = ClientToScreen(self.hwnd, &mut pt);
                         let _ = GetWindowRect(self.hwnd, &mut wr);
+                        SetCapture(self.hwnd);
                     }
                     self.drag = Some((pt.x, pt.y, wr.left, wr.top));
                 }
@@ -639,12 +838,28 @@ impl App {
                 let pressed = self.pressed;
                 self.pressed = None;
                 self.drag = None;
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
                 if let (Some(p), Some(h)) = (pressed, hit) {
                     if p == h {
                         self.activate(p);
                     }
                 }
                 self.invalidate();
+                Some(LRESULT(0))
+            }
+            WM_CAPTURECHANGED => {
+                self.drag = None;
+                self.pressed = None;
+                self.invalidate();
+                Some(LRESULT(0))
+            }
+            WM_KEYDOWN => {
+                // 忽略按键自动重复，避免按住 Enter/Space 连续触发页面动作。
+                if (lparam.0 & (1 << 30)) == 0 {
+                    self.on_nav_key(wparam.0 as u16);
+                }
                 Some(LRESULT(0))
             }
             WM_TIMER => {
@@ -709,25 +924,56 @@ fn spawn_worker(exe: &Path, args: &[String]) -> Result<u32, String> {
     Ok(status.code().unwrap_or(1) as u32)
 }
 
-fn draw_confirm(p: &mut Painter) {
+fn draw_confirm(p: &mut Painter, has_user_config: bool) {
     let pal = p.pal;
     p.text("确定要卸载 取色卡 吗？", 220.0, 42.0, 16.0, true, pal.fg, Align::Center);
-    p.text(
-        "卸载将删除程序文件和注册表项。",
-        220.0,
-        82.0,
-        13.0,
+    let body =
+        "卸载将删除程序文件、快捷方式和注册表项。用户配置和数据文件默认保留，勾选后将一并删除。";
+    let lines = wrap_text(p.t, body, CONFIRM_BODY_FONT, CONFIRM_BODY_WIDTH);
+    for (index, line) in lines.iter().enumerate() {
+        p.text(
+            line,
+            220.0,
+            CONFIRM_BODY_TOP + index as f32 * CONFIRM_BODY_LINE_H,
+            CONFIRM_BODY_FONT,
+            false,
+            pal.fg,
+            Align::Center,
+        );
+    }
+    if has_user_config {
+        let label = "删除用户配置和数据文件";
+        let (tw, _) = p.t.measure(label, 14.0, false);
+        let w = 20.0 + 8.0 + tw + 2.0;
+        let x = (WIN_W - w) / 2.0;
+        let checkbox_y =
+            CONFIRM_BODY_TOP + lines.len() as f32 * CONFIRM_BODY_LINE_H + CONFIRM_BODY_LINE_H;
+        p.check(Id::DeleteConfig, x, checkbox_y, label, p.snap.checks[0]);
+        let note = "位于用户目录 .color_card，勾选后一并删除";
+        p.text(
+            note,
+            x,
+            checkbox_y + 20.0 + 4.0,
+            12.0,
+            false,
+            pal.sub,
+            Align::Left,
+        );
+    }
+    p.button(
+        Id::Uninstall,
+        Rect::new(134.0, CONFIRM_BUTTON_Y, 80.0, 32.0),
+        "卸载",
+        true,
         false,
-        pal.fg,
-        Align::Center,
     );
-    let label = "删除用户配置和数据文件";
-    let (tw, _) = p.t.measure(label, 14.0, false);
-    let w = 20.0 + 8.0 + tw + 2.0;
-    let x = (WIN_W - w) / 2.0;
-    p.check(Id::DeleteConfig, x, 138.0, label, p.snap.checks[0]);
-    p.button(Id::Uninstall, Rect::new(134.0, 178.0, 80.0, 32.0), "卸载", true, false);
-    p.button(Id::Cancel, Rect::new(226.0, 178.0, 80.0, 32.0), "取消", false, false);
+    p.button(
+        Id::Cancel,
+        Rect::new(226.0, CONFIRM_BUTTON_Y, 80.0, 32.0),
+        "取消",
+        false,
+        false,
+    );
 }
 
 fn draw_not_found(p: &mut Painter) {
@@ -739,6 +985,15 @@ fn draw_not_found(p: &mut Painter) {
         14.0,
         false,
         pal.fg,
+        Align::Center,
+    );
+    p.text(
+        "程序可能已卸载，可关闭此窗口",
+        220.0,
+        116.0,
+        12.0,
+        false,
+        pal.sub,
         Align::Center,
     );
     p.button(Id::FailClose, Rect::new(180.0, 160.0, 80.0, 32.0), "关闭", true, false);
@@ -759,25 +1014,52 @@ fn draw_progress(p: &mut Painter) {
         );
         let button_y = p.win_h - FAIL_BOTTOM_MARGIN - FAIL_BUTTON_H;
         p.button(
+            Id::FailRetry,
+            Rect::new(134.0, button_y, FAIL_BUTTON_W, FAIL_BUTTON_H),
+            "重试",
+            true,
+            false,
+        );
+        p.button(
             Id::FailClose,
-            Rect::new(180.0, button_y, 80.0, FAIL_BUTTON_H),
+            Rect::new(226.0, button_y, FAIL_BUTTON_W, FAIL_BUTTON_H),
+            "关闭",
+            false,
+            false,
+        );
+        return;
+    }
+    p.progress(Rect::new(20.0, 48.0, 400.0, 6.0), p.snap.progress);
+    p.text(
+        &format!("{}%", p.snap.progress as i32),
+        220.0,
+        60.0,
+        14.0,
+        false,
+        pal.fg,
+        Align::Center,
+    );
+    let status = p.snap.status.clone();
+    p.text(&status, 220.0, 86.0, 12.0, false, pal.fg, Align::Center);
+    if !p.snap.warnings.is_empty() {
+        let warning = p.snap.warnings.join("\n");
+        p.text_wrapped_center(
+            &warning,
+            220.0,
+            WARNING_TEXT_TOP,
+            FAIL_TEXT_WIDTH,
+            FAIL_TEXT_FONT,
+            pal.fg,
+            FAIL_TEXT_LINE_H,
+        );
+        let button_y = p.win_h - FAIL_BOTTOM_MARGIN - FAIL_BUTTON_H;
+        p.button(
+            Id::FailClose,
+            Rect::new(180.0, button_y, FAIL_BUTTON_W, FAIL_BUTTON_H),
             "关闭",
             true,
             false,
         );
-    } else {
-        p.progress(Rect::new(20.0, 48.0, 400.0, 6.0), p.snap.progress);
-        p.text(
-            &format!("{}%", p.snap.progress as i32),
-            220.0,
-            60.0,
-            14.0,
-            false,
-            pal.fg,
-            Align::Center,
-        );
-        let status = p.snap.status.clone();
-        p.text(&status, 220.0, 86.0, 12.0, false, pal.fg, Align::Center);
     }
 }
 

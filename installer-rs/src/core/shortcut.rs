@@ -65,7 +65,9 @@ pub fn remove_start_menu_dir(programs_dir: &Path) -> Result<(), String> {
     match fs::remove_dir_all(&program_group) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("删除开始菜单目录失败: {error}")),
+        Err(error) => Err(format!(
+            "删除开始菜单目录失败: {error}，请手动删除开始菜单中的「{APP_NAME}」文件夹"
+        )),
     }
 }
 
@@ -119,7 +121,9 @@ fn remove_file_if_exists(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("删除快捷方式失败: {error}")),
+        Err(error) => Err(format!(
+            "删除桌面快捷方式失败: {error}，请手动删除桌面上的「{APP_NAME}」快捷方式"
+        )),
     }
 }
 

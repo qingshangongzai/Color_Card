@@ -26,21 +26,23 @@ use windows::Win32::UI::Input::Ime::{
     COMPOSITIONFORM, CFS_POINT, GCS_COMPSTR, GCS_RESULTSTR, HIMC, IME_COMPOSITION_STRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, SetFocus, VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_HOME, VK_LEFT, VK_RIGHT,
-    VK_SHIFT,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_BACK, VK_CONTROL, VK_DELETE, VK_END,
+    VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, SetCurrentProcessExplicitAppUserModelID, FOS_FORCEFILESYSTEM,
-    FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
+    SetCurrentProcessExplicitAppUserModelID, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS,
+    SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::constants::{
-    APP_EXE_NAME, APP_NAME, AUMID_INSTALLER, ERROR_LOG_FILE_NAME, REQUIRED_SPACE_MB,
-    WINDOW_CLASS_INSTALLER, WINDOW_TITLE_INSTALLER,
+    APP_EXE_NAME, APP_NAME, AUMID_INSTALLER, ERROR_LOG_FILE_NAME, WINDOW_CLASS_INSTALLER,
+    WINDOW_TITLE_INSTALLER,
 };
 use crate::core::flow::{self, InstallContext, InstallOptions};
 use crate::core::install_fs;
+use crate::core::payload;
 use crate::core::process::app_processes;
 use crate::core::registry::RegistryTarget;
 use crate::core::shell;
@@ -126,6 +128,7 @@ pub struct App {
     drag: Option<(i32, i32, i32, i32)>,
     selecting: bool,
     payload: &'static [u8],
+    file_sizes: Option<Vec<u64>>,
     title: String,
     status: String,
     space_text: String,
@@ -197,6 +200,10 @@ pub fn run_installer(payload: &'static [u8]) {
 
         let mut app = Box::new(App::new(hwnd, payload));
         app.refresh_space_text();
+        if !app.paint() {
+            let _ = DestroyWindow(hwnd);
+            return;
+        }
         let raw = Box::into_raw(app);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
 
@@ -235,27 +242,25 @@ pub fn default_install_path(registry_install_path: Option<PathBuf>) -> PathBuf {
 
 pub fn normalize_and_validate_path(raw: &str) -> Result<PathBuf, String> {
     let normalized = shell::normalize_install_dir(raw)?;
-    if !shell::validate_install_dir(&normalized) {
-        return Err("安装路径无效".to_string());
-    }
+    shell::validate_install_dir_reason(&normalized)?;
     Ok(normalized)
 }
 
-pub fn format_space_info(available_mb: u64) -> String {
-    format!(
-        "所需空间：{} MB    可用空间：{} MB",
-        REQUIRED_SPACE_MB, available_mb
-    )
+pub fn format_space_info(required: Option<u64>, available: Option<u64>) -> String {
+    flow::SpaceReport {
+        required,
+        available,
+    }
+    .text()
 }
 
-pub fn space_info_for_path(raw_path: &str) -> String {
+pub fn space_info_for_path(raw_path: &str, file_sizes: Option<&[u64]>) -> String {
     let trimmed = raw_path.trim();
-    let available = if trimmed.is_empty() {
-        0
-    } else {
-        shell::free_space_mb(Path::new(trimmed))
-    };
-    format_space_info(available)
+    if trimmed.is_empty() {
+        return format_space_info(None, None);
+    }
+    let report = flow::space_report(Path::new(trimmed), file_sizes);
+    format_space_info(report.required, report.available)
 }
 
 impl App {
@@ -276,6 +281,7 @@ impl App {
         let mut input = Input::default();
         input.text = initial_path.to_string_lossy().encode_utf16().collect();
         input.caret = input.text.len();
+        let file_sizes = payload::payload_file_sizes(payload);
         Self {
             hwnd,
             gfx,
@@ -297,6 +303,7 @@ impl App {
             drag: None,
             selecting: false,
             payload,
+            file_sizes,
             title: WINDOW_TITLE_INSTALLER.to_string(),
             status: if updating {
                 "准备更新...".to_string()
@@ -333,10 +340,12 @@ impl App {
             title: self.title.clone(),
             updating: self.updating,
             installed_version: self.installed_version.clone(),
+            close_disabled: self.blocks_close(),
+            warnings: Vec::new(),
         }
     }
 
-    fn paint(&mut self) {
+    fn paint(&mut self) -> bool {
         if self.gfx.target.is_none() {
             let dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96) as f32;
             self.scale = dpi / 96.0;
@@ -347,7 +356,7 @@ impl App {
                 .create_hwnd_target(self.hwnd, dpi, width, height)
                 .is_err()
             {
-                return;
+                return false;
             }
         }
         self.gfx.begin();
@@ -355,7 +364,7 @@ impl App {
         let mut p = Painter::new(&mut self.gfx, &mut self.text, snap);
         p.draw();
         self.hits = p.hits;
-        self.gfx.end();
+        self.gfx.end()
     }
 
     fn logical(&self, lparam: LPARAM) -> (f32, f32) {
@@ -384,7 +393,7 @@ impl App {
 
     fn refresh_space_text(&mut self) {
         let text = String::from_utf16_lossy(&self.input.text);
-        self.space_text = space_info_for_path(&text);
+        self.space_text = space_info_for_path(&text, self.file_sizes.as_deref());
     }
 
     fn set_input_text(&mut self, text: &str) {
@@ -408,7 +417,16 @@ impl App {
                 return;
             }
         };
-        if let Err(error) = flow::ensure_space_available(&install_path) {
+        if let Err(error) = flow::ensure_space_available(&install_path, self.file_sizes.as_deref()) {
+            dialog::alert(
+                Some(self.hwnd),
+                &DialogSpec::new(WINDOW_TITLE_INSTALLER, &error),
+            );
+            return;
+        }
+        if let Err(error) =
+            flow::check_safe_to_clear(&install_path, &RegistryTarget::production())
+        {
             dialog::alert(
                 Some(self.hwnd),
                 &DialogSpec::new(WINDOW_TITLE_INSTALLER, &error),
@@ -418,9 +436,9 @@ impl App {
 
         if !app_processes(&install_path, APP_EXE_NAME).is_empty() {
             let prompt = if self.updating {
-                "更新前需要关闭正在运行的取色卡，是否继续？"
+                "更新前需要关闭正在运行的取色卡，程序将被强制关闭，未保存的内容可能会丢失，是否继续？"
             } else {
-                "安装前需要关闭正在运行的取色卡，是否继续？"
+                "安装前需要关闭正在运行的取色卡，程序将被强制关闭，未保存的内容可能会丢失，是否继续？"
             };
             let confirmed = dialog::confirm(
                 Some(self.hwnd),
@@ -466,7 +484,7 @@ impl App {
         };
         self.failed = false;
         self.installing = true;
-        self.focus = None;
+        self.set_focus(None);
         self.hover = None;
         self.pressed = None;
         self.invalidate();
@@ -601,6 +619,7 @@ impl App {
         }
         let last = self.poller.as_ref().and_then(|poller| poller.last().cloned());
         match result {
+            Err(error) if error == elevation::UAC_CANCELLED_ERROR => self.cancel_elevated(),
             Err(error) => self.fail_install(&error),
             Ok(code) => {
                 if code == 0 && last.as_ref().map_or(true, |progress| progress.error.is_none()) {
@@ -643,6 +662,7 @@ impl App {
         };
         self.failed = false;
         self.page = Page::Finish;
+        self.set_focus(None);
         self.invalidate();
     }
 
@@ -650,8 +670,55 @@ impl App {
         self.finish_task_resources();
         self.progress = 0.0;
         self.failed = true;
-        let prefix = if self.updating { "更新失败" } else { "安装失败" };
-        self.status = format!("{prefix}：{reason}");
+        self.status = reason.to_string();
+        self.set_focus(None);
+        self.invalidate();
+    }
+
+    fn cancel_elevated(&mut self) {
+        self.finish_task_resources();
+        self.progress = 0.0;
+        self.failed = false;
+        self.page = if self.updating {
+            Page::Update
+        } else {
+            Page::Path
+        };
+        self.status = if self.updating {
+            "准备更新...".to_string()
+        } else {
+            "准备安装...".to_string()
+        };
+        self.set_focus(None);
+        self.invalidate();
+        let message = if self.updating {
+            "已取消管理员权限请求，未进行更新"
+        } else {
+            "已取消管理员权限请求，未进行安装"
+        };
+        dialog::alert(
+            Some(self.hwnd),
+            &DialogSpec::new(WINDOW_TITLE_INSTALLER, message),
+        );
+    }
+
+    fn return_from_failure(&mut self) {
+        self.failed = false;
+        self.progress = 0.0;
+        self.page = if self.updating {
+            Page::Update
+        } else {
+            Page::Path
+        };
+        self.status = if self.updating {
+            "准备更新...".to_string()
+        } else {
+            "准备安装...".to_string()
+        };
+        if self.page == Page::Path {
+            self.refresh_space_text();
+        }
+        self.set_focus(None);
         self.invalidate();
     }
 
@@ -721,18 +788,16 @@ impl App {
                 self.pressed = hit;
                 self.caret_on = true;
                 if hit == Some(Id::Field) && self.page == Page::Path {
-                    self.focus = Some(Id::Field);
-                    unsafe {
-                        let _ = SetFocus(Some(self.hwnd));
-                    }
+                    self.set_focus(Some(Id::Field));
                     let shift = (unsafe { GetKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
                     let idx = self.caret_index_at(x);
                     self.input.set_caret(idx, shift);
                     self.selecting = true;
                 } else {
-                    self.focus = None;
+                    self.set_focus(None);
                 }
-                let on_titlebar_buttons = hit == Some(Id::Close);
+                let on_titlebar_buttons =
+                    hit == Some(Id::Close) || (x >= WIN_W - 46.0 && y <= TITLEBAR_H + 1.0);
                 if y <= TITLEBAR_H + 1.0 && !on_titlebar_buttons {
                     let mut pt = POINT {
                         x: (lparam.0 & 0xffff) as i16 as i32,
@@ -742,6 +807,7 @@ impl App {
                     unsafe {
                         let _ = ClientToScreen(self.hwnd, &mut pt);
                         let _ = GetWindowRect(self.hwnd, &mut wr);
+                        SetCapture(self.hwnd);
                     }
                     self.drag = Some((pt.x, pt.y, wr.left, wr.top));
                 }
@@ -755,11 +821,21 @@ impl App {
                 self.pressed = None;
                 self.drag = None;
                 self.selecting = false;
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
                 if let (Some(p), Some(h)) = (pressed, hit) {
                     if p == h {
                         self.activate(p);
                     }
                 }
+                self.invalidate();
+                Some(LRESULT(0))
+            }
+            WM_CAPTURECHANGED => {
+                self.drag = None;
+                self.pressed = None;
+                self.selecting = false;
                 self.invalidate();
                 Some(LRESULT(0))
             }
@@ -824,10 +900,16 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_KEYDOWN => {
-                if self.focus == Some(Id::Field) {
-                    self.on_key(wparam);
+                let key = wparam.0 as u16;
+                if self.focus == Some(Id::Field) && self.on_key(wparam) {
                     self.refresh_space_text();
                     self.invalidate();
+                    return Some(LRESULT(0));
+                }
+                // 忽略按键自动重复，避免按住 Enter/Space 连续触发页面动作。
+                let repeat = (lparam.0 & (1 << 30)) != 0;
+                if !repeat {
+                    self.on_nav_key(key);
                 }
                 Some(LRESULT(0))
             }
@@ -926,7 +1008,7 @@ impl App {
         match id {
             Id::StartInstall => {
                 self.page = self.start_page;
-                self.focus = None;
+                self.set_focus(None);
                 if self.page == Page::Path {
                     self.refresh_space_text();
                 }
@@ -939,12 +1021,13 @@ impl App {
                 }
             }
             Id::Finish => self.finish(),
+            Id::FailBack => self.return_from_failure(),
             Id::FailClose => unsafe {
                 let _ = DestroyWindow(self.hwnd);
             },
             Id::Back => {
                 self.page = Page::Welcome;
-                self.focus = None;
+                self.set_focus(None);
             }
             Id::Install => self.request_install(self.checks[0], self.checks[1]),
             Id::UpdateNow => {
@@ -955,7 +1038,8 @@ impl App {
                 self.request_install(flags.0, flags.1);
             }
             Id::Browse => {
-                if let Some(path) = browse_folder(self.hwnd) {
+                let current = String::from_utf16_lossy(&self.input.text);
+                if let Some(path) = browse_folder(self.hwnd, &current) {
                     self.set_input_text(&path.to_string_lossy());
                 }
             }
@@ -963,6 +1047,7 @@ impl App {
             Id::StartMenuCheck => self.checks[1] = !self.checks[1],
             Id::RunCheck => self.checks[2] = !self.checks[2],
             Id::Field
+            | Id::FailRetry
             | Id::Uninstall
             | Id::Cancel
             | Id::DeleteConfig
@@ -971,7 +1056,120 @@ impl App {
         }
     }
 
-    fn on_key(&mut self, wparam: WPARAM) {
+    fn focus_order(&self) -> Vec<Id> {
+        match self.page {
+            Page::Welcome => vec![Id::StartInstall, Id::Quit],
+            Page::Update => vec![Id::Back, Id::UpdateNow],
+            Page::Path => vec![
+                Id::Field,
+                Id::Browse,
+                Id::DesktopCheck,
+                Id::StartMenuCheck,
+                Id::Back,
+                Id::Install,
+            ],
+            Page::Progress => {
+                if self.failed {
+                    vec![Id::FailBack, Id::FailClose]
+                } else {
+                    Vec::new()
+                }
+            }
+            Page::Finish => vec![Id::RunCheck, Id::Finish],
+        }
+    }
+
+    fn set_focus(&mut self, focus: Option<Id>) {
+        if self.focus == Some(Id::Field) && focus != Some(Id::Field) {
+            if let Some(himc) = self.input.himc.take() {
+                unsafe {
+                    let _ = ImmReleaseContext(self.hwnd, himc);
+                }
+            }
+            self.input.composing.clear();
+        }
+        self.focus = focus;
+        if focus == Some(Id::Field) {
+            self.caret_on = true;
+            unsafe {
+                let _ = SetFocus(Some(self.hwnd));
+            }
+        }
+        self.invalidate();
+    }
+
+    fn cycle_focus(&mut self, backward: bool) {
+        let order = self.focus_order();
+        if order.is_empty() {
+            return;
+        }
+        let current = self
+            .focus
+            .and_then(|focus| order.iter().position(|id| *id == focus));
+        let next = match current {
+            Some(index) if backward => (index + order.len() - 1) % order.len(),
+            Some(index) => (index + 1) % order.len(),
+            None if backward => order.len() - 1,
+            None => 0,
+        };
+        self.set_focus(Some(order[next]));
+    }
+
+    fn default_action(&self) -> Option<Id> {
+        match self.page {
+            Page::Welcome => Some(Id::StartInstall),
+            Page::Update => Some(Id::UpdateNow),
+            Page::Path => Some(Id::Install),
+            Page::Progress if self.failed => Some(Id::FailBack),
+            Page::Progress => None,
+            Page::Finish => Some(Id::Finish),
+        }
+    }
+
+    fn on_nav_key(&mut self, key: u16) {
+        let shift = (unsafe { GetKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
+        if key == VK_TAB.0 {
+            self.cycle_focus(shift);
+            return;
+        }
+        if key == VK_RETURN.0 {
+            let target = self
+                .focus
+                .filter(|id| id.is_button())
+                .or_else(|| self.default_action());
+            if let Some(id) = target {
+                self.activate(id);
+                self.invalidate();
+            }
+            return;
+        }
+        if key == VK_ESCAPE.0 {
+            match self.page {
+                Page::Welcome => {}
+                Page::Update | Page::Path => {
+                    self.activate(Id::Back);
+                    self.invalidate();
+                }
+                Page::Progress if !self.failed => {}
+                Page::Progress | Page::Finish => {
+                    self.activate(Id::Close);
+                    self.invalidate();
+                }
+            }
+            return;
+        }
+        if key == VK_SPACE.0 {
+            let target = self
+                .focus
+                .filter(|id| id.is_checkbox() || id.is_button());
+            if let Some(id) = target {
+                self.activate(id);
+                self.invalidate();
+            }
+        }
+    }
+
+    fn on_key(&mut self, wparam: WPARAM) -> bool {
         let shift = (unsafe { GetKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
         let ctrl = (unsafe { GetKeyState(VK_CONTROL.0 as i32) } as u16 & 0x8000) != 0;
         let key = wparam.0 as u16;
@@ -1011,7 +1209,10 @@ impl App {
             if let Some(units) = crate::ui::clipboard::get_text() {
                 self.input.insert(&units);
             }
+        } else {
+            return false;
         }
+        true
     }
 
     /// 把点击的 x 映射到最近的字符边界，考虑水平滚动偏移。
@@ -1045,7 +1246,27 @@ impl App {
     }
 }
 
-fn browse_folder(hwnd: HWND) -> Option<PathBuf> {
+pub fn browse_initial_dir(raw_path: &str) -> Option<PathBuf> {
+    let trimmed = raw_path.trim();
+    if !trimmed.is_empty() {
+        let mut probe = PathBuf::from(trimmed);
+        loop {
+            if probe.is_dir() {
+                return Some(std::path::absolute(&probe).unwrap_or(probe));
+            }
+            match probe.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => probe = parent.to_path_buf(),
+                _ => break,
+            }
+        }
+    }
+    let program_files = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    program_files.is_dir().then_some(program_files)
+}
+
+fn browse_folder(hwnd: HWND, current_path: &str) -> Option<PathBuf> {
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -1055,6 +1276,15 @@ fn browse_folder(hwnd: HWND) -> Option<PathBuf> {
             .ok()?;
         let title = to_wide("选择安装目录");
         let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
+        if let Some(dir) = browse_initial_dir(current_path) {
+            let wide = to_wide(&dir.to_string_lossy());
+            if let Ok(item) = SHCreateItemFromParsingName::<_, Option<&windows::Win32::System::Com::IBindCtx>, IShellItem>(
+                PCWSTR(wide.as_ptr()),
+                None,
+            ) {
+                let _ = dialog.SetFolder(&item);
+            }
+        }
         dialog.Show(Some(hwnd)).ok()?;
         let item = dialog.GetResult().ok()?;
         let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
@@ -1142,14 +1372,45 @@ mod tests {
 
     #[test]
     fn space_info_formats_required_and_available() {
+        let one_mb = 1024 * 1024;
         assert_eq!(
-            format_space_info(128000),
-            "所需空间：150 MB    可用空间：128000 MB"
+            format_space_info(Some(one_mb), Some(128 * one_mb)),
+            "所需空间：1.0 MB    可用空间：128.0 MB"
+        );
+        assert_eq!(
+            format_space_info(None, Some(one_mb)),
+            "所需空间：-- MB    可用空间：1.0 MB"
         );
         let temp = TempDir::new("space-info");
-        let text = space_info_for_path(&temp.path().to_string_lossy());
-        assert!(text.starts_with("所需空间：150 MB    可用空间："));
+        let text = space_info_for_path(&temp.path().to_string_lossy(), None);
+        assert!(text.starts_with("所需空间：-- MB    可用空间："));
         assert!(text.ends_with(" MB"));
+        let with_sizes = space_info_for_path(&temp.path().to_string_lossy(), Some(&[1024]));
+        assert!(!with_sizes.starts_with("所需空间：-- MB"), "{with_sizes}");
+        assert!(with_sizes.ends_with(" MB"));
+        assert_eq!(space_info_for_path("  ", Some(&[1024])), "所需空间：-- MB    可用空间：-- MB");
+    }
+
+    #[test]
+    fn browse_initial_dir_prefers_existing_dir_then_parent_then_program_files() {
+        let temp = TempDir::new("browse-initial");
+        let existing = temp.path().join("existing");
+        std::fs::create_dir_all(existing.join("nested")).unwrap();
+        let raw = existing.join("nested").to_string_lossy().into_owned();
+        assert_eq!(browse_initial_dir(&raw), Some(std::path::absolute(existing.join("nested")).unwrap()));
+
+        let missing = temp.path().join("missing").join("deep");
+        assert_eq!(
+            browse_initial_dir(&missing.to_string_lossy()),
+            Some(std::path::absolute(temp.path()).unwrap())
+        );
+
+        let fallback = browse_initial_dir("");
+        let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+        match program_files {
+            Some(path) if path.is_dir() => assert_eq!(fallback, Some(path)),
+            _ => assert_eq!(fallback, None),
+        }
     }
 
     #[test]
@@ -1229,16 +1490,27 @@ mod tests {
     }
 
     #[test]
-    fn path_validation_rejects_empty_and_system_dirs() {
+    fn path_validation_rejects_empty_and_system_dirs_with_reasons() {
         assert_eq!(
             normalize_and_validate_path("  "),
             Err("安装路径不能为空".to_string())
         );
         assert_eq!(
             normalize_and_validate_path(r"C:\Windows\app"),
-            Err("安装路径无效".to_string())
+            Err("不能安装到 Windows 或 System32 目录".to_string())
         );
-        assert!(normalize_and_validate_path(r"C:\foo\..\bar").is_err());
+        assert_eq!(
+            normalize_and_validate_path(r"C:\"),
+            Err("不能直接安装到磁盘根目录".to_string())
+        );
+        assert_eq!(
+            normalize_and_validate_path(r#"C:\bad"path"#),
+            Err("安装路径不能包含引号".to_string())
+        );
+        assert_eq!(
+            normalize_and_validate_path(r"C:\foo\..\bar"),
+            Err("安装路径不能包含 .、.. 或尾部点/空格的部件".to_string())
+        );
 
         let temp = TempDir::new("path-validate");
         let target = temp.path().join("取色卡");

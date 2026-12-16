@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::constants::{PAYLOAD_APP_PREFIX, PORTABLE_MARKER};
 
-const MISSING_PAYLOAD_ERROR: &str = "安装包载荷缺失";
+pub const MISSING_PAYLOAD_ERROR: &str = "安装包不完整，请重新下载安装程序";
 const EXTRACT_ERROR: &str = "程序文件解压失败";
 
 struct Member {
@@ -35,6 +35,18 @@ pub fn is_safe_member(name: &str) -> bool {
         has_component = true;
     }
     has_component
+}
+
+pub fn payload_file_sizes(payload: &[u8]) -> Option<Vec<u64>> {
+    if payload.is_empty() {
+        return None;
+    }
+    let mut archive = zip::ZipArchive::new(Cursor::new(payload)).ok()?;
+    let members = collect_members(&mut archive).ok()?;
+    if members.is_empty() {
+        return None;
+    }
+    Some(members.into_iter().map(|member| member.size).collect())
 }
 
 pub fn extract_payload(
@@ -251,7 +263,7 @@ mod tests {
 
         assert_eq!(
             extract_payload(b"", &dst, &record),
-            Err("安装包载荷缺失".to_string())
+            Err("安装包不完整，请重新下载安装程序".to_string())
         );
         assert_eq!(
             extract_payload(b"not a zip archive", &dst, &record),
@@ -266,6 +278,23 @@ mod tests {
             Err("程序文件解压失败".to_string())
         );
         assert!(!dst.exists());
+    }
+
+    #[test]
+    fn payload_file_sizes_cover_only_extractable_members() {
+        let mut sizes = payload_file_sizes(&fixture_bytes("payload_valid_lzma.zip")).unwrap();
+        sizes.sort_unstable();
+        assert_eq!(sizes, vec![0, 12, 1152]);
+        assert_eq!(
+            payload_file_sizes(&fixture_bytes("payload_invalid_members_lzma.zip")),
+            Some(vec![2])
+        );
+        assert_eq!(
+            payload_file_sizes(&fixture_bytes("payload_only_marker_lzma.zip")),
+            None
+        );
+        assert_eq!(payload_file_sizes(b""), None);
+        assert_eq!(payload_file_sizes(b"not a zip"), None);
     }
 
     fn fmt_path(base: &Path, name: &str) -> PathBuf {

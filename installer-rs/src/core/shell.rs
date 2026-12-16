@@ -10,7 +10,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{
     GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
 };
-use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDiskFreeSpaceW};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Shell::{
@@ -40,23 +40,30 @@ pub fn normalize_install_dir(raw: &str) -> Result<PathBuf, String> {
 }
 
 pub fn validate_install_dir(path: &Path) -> bool {
+    validate_install_dir_reason(path).is_ok()
+}
+
+pub fn validate_install_dir_reason(path: &Path) -> Result<(), String> {
     let Some(text) = path.to_str() else {
-        return false;
+        return Err("安装路径包含无效字符".to_string());
     };
-    if text.trim().is_empty() || text.contains('"') {
-        return false;
+    if text.trim().is_empty() {
+        return Err("安装路径不能为空".to_string());
+    }
+    if text.contains('"') {
+        return Err("安装路径不能包含引号".to_string());
     }
     if !path.is_absolute() {
-        return false;
+        return Err("安装路径必须是绝对路径".to_string());
     }
     if has_invalid_path_component(text) {
-        return false;
+        return Err("安装路径不能包含 .、.. 或尾部点/空格的部件".to_string());
     }
     if !path
         .components()
         .any(|component| matches!(component, Component::Normal(_)))
     {
-        return false;
+        return Err("不能直接安装到磁盘根目录".to_string());
     }
 
     let normalized = text.replace('/', "\\").to_lowercase();
@@ -68,10 +75,10 @@ pub fn validate_install_dir(path: &Path) -> bool {
     let system32 = format!("{system_root}\\system32");
     for critical in [system_root, system32] {
         if normalized == critical || normalized.starts_with(&format!("{critical}\\")) {
-            return false;
+            return Err("不能安装到 Windows 或 System32 目录".to_string());
         }
     }
-    true
+    Ok(())
 }
 
 pub fn requires_admin(path: &Path) -> bool {
@@ -86,18 +93,33 @@ pub fn requires_admin(path: &Path) -> bool {
     fs::remove_file(&probe_file).is_err()
 }
 
-pub fn free_space_mb(path: &Path) -> u64 {
+pub fn free_space_bytes(path: &Path) -> Option<u64> {
     let probe_dir = nearest_existing_dir(path);
     let wide = to_wide(probe_dir.as_os_str());
     let mut available = 0u64;
     let result = unsafe {
         GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut available), None, None)
     };
-    if result.is_ok() {
-        available / (1024 * 1024)
-    } else {
-        0
-    }
+    result.ok().map(|()| available)
+}
+
+pub fn cluster_size_bytes(path: &Path) -> Option<u64> {
+    let probe_dir = nearest_existing_dir(path);
+    let wide = to_wide(probe_dir.as_os_str());
+    let mut sectors_per_cluster = 0u32;
+    let mut bytes_per_sector = 0u32;
+    let result = unsafe {
+        GetDiskFreeSpaceW(
+            PCWSTR(wide.as_ptr()),
+            Some(&mut sectors_per_cluster),
+            Some(&mut bytes_per_sector),
+            None,
+            None,
+        )
+    };
+    result.ok()?;
+    let cluster = u64::from(sectors_per_cluster) * u64::from(bytes_per_sector);
+    (cluster > 0).then_some(cluster)
 }
 
 pub fn user_profile_dir() -> Result<PathBuf, String> {
@@ -267,11 +289,45 @@ mod tests {
     }
 
     #[test]
-    fn free_space_is_positive_for_existing_and_missing_paths() {
+    fn free_space_and_cluster_size_are_positive_for_existing_and_missing_paths() {
         let temp = TempDir::new("free-space");
-        assert!(free_space_mb(temp.path()) > 0);
-        assert!(free_space_mb(&temp.path().join("missing").join("install")) > 0);
-        assert!(free_space_mb(Path::new(r"C:\")) > 0);
+        assert!(free_space_bytes(temp.path()).unwrap() > 0);
+        assert!(free_space_bytes(&temp.path().join("missing").join("install")).unwrap() > 0);
+        assert!(free_space_bytes(Path::new(r"C:\")).unwrap() > 0);
+        let cluster = cluster_size_bytes(temp.path()).unwrap();
+        assert!(cluster >= 512, "cluster={cluster}");
+        assert_eq!(
+            cluster_size_bytes(&temp.path().join("missing").join("install")),
+            Some(cluster)
+        );
+    }
+
+    #[test]
+    fn validate_reason_reports_specific_messages() {
+        assert_eq!(
+            validate_install_dir_reason(Path::new("")),
+            Err("安装路径不能为空".to_string())
+        );
+        assert_eq!(
+            validate_install_dir_reason(Path::new(r"relative\path")),
+            Err("安装路径必须是绝对路径".to_string())
+        );
+        assert_eq!(
+            validate_install_dir_reason(Path::new(r#"C:\bad"name"#)),
+            Err("安装路径不能包含引号".to_string())
+        );
+        assert_eq!(
+            validate_install_dir_reason(Path::new(r"C:\")),
+            Err("不能直接安装到磁盘根目录".to_string())
+        );
+        assert_eq!(
+            validate_install_dir_reason(Path::new(r"C:\Windows\app")),
+            Err("不能安装到 Windows 或 System32 目录".to_string())
+        );
+        assert_eq!(
+            validate_install_dir_reason(Path::new(r"C:\foo\..\bar")),
+            Err("安装路径不能包含 .、.. 或尾部点/空格的部件".to_string())
+        );
     }
 
     #[test]

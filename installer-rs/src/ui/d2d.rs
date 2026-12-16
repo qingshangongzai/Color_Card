@@ -163,13 +163,14 @@ impl Gfx {
         }
     }
 
-    /// 返回 false 表示目标需要重建。
+    /// 返回 false 表示本次绘制失败或目标需要重建。
     pub fn end(&mut self) -> bool {
         let Some(t) = &self.target else { return false };
         if let Err(e) = unsafe { t.EndDraw(None, None) } {
             if e.code() == D2DERR_RECREATE_TARGET {
                 self.reset();
             }
+            return false;
         }
         true
     }

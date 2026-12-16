@@ -17,6 +17,8 @@ pub struct Progress {
     pub message: String,
     pub done: bool,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl Progress {
@@ -27,6 +29,7 @@ impl Progress {
             message: message.into(),
             done: false,
             error: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -37,6 +40,7 @@ impl Progress {
             message: message.into(),
             done: true,
             error: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -48,6 +52,7 @@ impl Progress {
             message: error.clone(),
             done: true,
             error: Some(error),
+            warnings: Vec::new(),
         }
     }
 }
@@ -135,12 +140,30 @@ mod tests {
         assert!(text.contains("\"percent\":42"));
         assert!(text.contains("\"done\":false"));
         assert!(text.contains("\"error\":null"));
+        assert!(!text.contains("warnings"));
         assert_eq!(read_progress(&path), Some(first));
 
         let failed = Progress::error(80, "注册表写入失败");
         write_progress(&path, &failed).unwrap();
         assert!(!tmp_path_for(&path).exists());
         assert_eq!(read_progress(&path), Some(failed));
+    }
+
+    #[test]
+    fn warnings_serialize_only_when_present_and_roundtrip() {
+        let temp = TempDir::new("progress-warnings");
+        let path = temp.path().join("progress.json");
+        let mut done = Progress::done("done", 100, "卸载完成！");
+        done.warnings = vec!["卸载完成，但用户配置未能删除，请手动删除 X".to_string()];
+        write_progress(&path, &done).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"warnings\":[\"卸载完成，但用户配置未能删除，请手动删除 X\"]"));
+        assert_eq!(read_progress(&path), Some(done));
+
+        let legacy = r#"{"step":"done","percent":100,"message":"卸载完成！","done":true,"error":null}"#;
+        fs::write(&path, legacy).unwrap();
+        let parsed = read_progress(&path).unwrap();
+        assert!(parsed.warnings.is_empty());
     }
 
     #[test]

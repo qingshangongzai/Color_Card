@@ -37,12 +37,44 @@ pub enum Id {
     RunCheck,
     Close,
     Field,
+    FailBack,
+    FailRetry,
     FailClose,
     Uninstall,
     Cancel,
     DeleteConfig,
     DialogOk,
     DialogCancel,
+}
+
+impl Id {
+    pub fn is_button(self) -> bool {
+        matches!(
+            self,
+            Id::StartInstall
+                | Id::Quit
+                | Id::Back
+                | Id::Install
+                | Id::UpdateNow
+                | Id::Finish
+                | Id::Browse
+                | Id::Close
+                | Id::FailBack
+                | Id::FailRetry
+                | Id::FailClose
+                | Id::Uninstall
+                | Id::Cancel
+                | Id::DialogOk
+                | Id::DialogCancel
+        )
+    }
+
+    pub fn is_checkbox(self) -> bool {
+        matches!(
+            self,
+            Id::DesktopCheck | Id::StartMenuCheck | Id::RunCheck | Id::DeleteConfig
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -65,6 +97,8 @@ pub struct UiSnap {
     pub title: String,
     pub updating: bool,
     pub installed_version: Option<String>,
+    pub close_disabled: bool,
+    pub warnings: Vec<String>,
 }
 
 pub struct Painter<'a> {
@@ -120,12 +154,21 @@ impl<'a> Painter<'a> {
         );
 
         let close = Rect::new(self.win_w - 46.0, 0.0, 46.0, TITLEBAR_H);
-        self.register(Id::Close, close);
-        let hovered = self.snap.hover == Some(Id::Close);
+        let close_disabled = self.snap.close_disabled;
+        if !close_disabled {
+            self.register(Id::Close, close);
+        }
+        let hovered = !close_disabled && self.snap.hover == Some(Id::Close);
         if hovered {
             self.g.fill_rect(close, pal.close_hover);
         }
-        let fg = if hovered { pal.close_fg } else { pal.fg };
+        let fg = if hovered {
+            pal.close_fg
+        } else if close_disabled {
+            pal.sub
+        } else {
+            pal.fg
+        };
         let cx = close.x + close.w / 2.0;
         let cy = close.y + close.h / 2.0;
         self.g.line(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5, fg, 1.0);
@@ -210,6 +253,15 @@ impl<'a> Painter<'a> {
             fg,
             Align::Center,
         );
+        if self.snap.focus == Some(id) && !disabled {
+            self.focus_ring(r, 5.0);
+        }
+    }
+
+    fn focus_ring(&mut self, r: Rect, radius: f32) {
+        let pal = self.pal;
+        let ring = Rect::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0);
+        self.g.stroke_round(ring, radius + 2.0, pal.accent, 1.5);
     }
 
     pub fn field(&mut self, id: Id, r: Rect) {
@@ -403,6 +455,9 @@ impl<'a> Painter<'a> {
             pal.control_fg,
             Align::Left,
         );
+        if self.snap.focus == Some(id) {
+            self.focus_ring(box_r, 4.5);
+        }
     }
 
     pub fn progress(&mut self, r: Rect, value: f32) {
@@ -508,4 +563,20 @@ fn button_colors(
         pal.btn_bg
     };
     (fill, Some(pal.btn_border), Some(pal.btn_edge), pal.control_fg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn id_roles_distinguish_buttons_checkboxes_and_field() {
+        assert!(Id::Browse.is_button());
+        assert!(!Id::Browse.is_checkbox());
+        assert!(Id::Cancel.is_button());
+        assert!(Id::DeleteConfig.is_checkbox());
+        assert!(!Id::DeleteConfig.is_button());
+        assert!(!Id::Field.is_button());
+        assert!(!Id::Field.is_checkbox());
+    }
 }

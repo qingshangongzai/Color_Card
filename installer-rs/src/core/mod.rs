@@ -6,6 +6,7 @@ pub mod registry;
 pub mod shell;
 pub mod shortcut;
 pub mod uninstall;
+pub mod version;
 
 #[cfg(test)]
 pub(crate) mod test_util;

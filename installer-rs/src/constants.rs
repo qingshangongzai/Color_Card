@@ -11,7 +11,6 @@ pub const UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 pub const PAYLOAD_APP_PREFIX: &str = "app/";
 pub const PORTABLE_MARKER: &str = ".portable";
-pub const REQUIRED_SPACE_MB: u64 = 150;
 pub const WINDOW_TITLE_INSTALLER: &str = "取色卡安装向导";
 pub const WINDOW_TITLE_UNINSTALL: &str = "卸载 取色卡";
 pub const WINDOW_CLASS_INSTALLER: &str = "ColorCardInstaller";
@@ -43,7 +42,6 @@ mod tests {
         );
         assert_eq!(PAYLOAD_APP_PREFIX, "app/");
         assert_eq!(PORTABLE_MARKER, ".portable");
-        assert_eq!(REQUIRED_SPACE_MB, 150);
         assert_eq!(WINDOW_TITLE_INSTALLER, "取色卡安装向导");
         assert_eq!(WINDOW_TITLE_UNINSTALL, "卸载 取色卡");
         assert_eq!(WINDOW_CLASS_INSTALLER, "ColorCardInstaller");

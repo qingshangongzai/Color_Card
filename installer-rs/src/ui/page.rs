@@ -1,6 +1,7 @@
 //! 四页布局：坐标为 1.5x 缩放 Qt 原版真实窗口的实测值。
 //! 150% DPI 下的字体度量与实测值存在 4-10px 差异，页面对齐以真实窗口测量值为准。
 
+use crate::core::version;
 use crate::ui::d2d::Rect;
 use crate::ui::text::Align;
 use crate::ui::widgets::{Id, Page, Painter, CONTENT_X, CONTENT_Y};
@@ -56,19 +57,17 @@ fn welcome(p: &mut Painter) {
 
 fn update(p: &mut Painter) {
     let pal = p.pal;
+    let current = env!("CC_DISPLAY_VERSION");
     p.text("检测到已有安装", tx(29.0), ty(70.5), 18.0, true, pal.fg, Align::Left);
     p.text_vcenter("安装位置：", tx(30.0), ty(108.0), 33.0, 12.0, false, pal.fg, Align::Left);
-    p.field_read_only(r(105.0, 108.0, 385.0, 33.0));
-    let version_line = match &p.snap.installed_version {
-        Some(old) => format!("当前版本 v{old} → 新版本 v{}", env!("CC_DISPLAY_VERSION")),
-        None => format!("新版本 v{}", env!("CC_DISPLAY_VERSION")),
-    };
+    p.field_read_only(r(100.0, 108.0, 390.0, 33.0));
+    let version_line = version_line(p.snap.installed_version.as_deref(), current);
     p.text(&version_line, tx(30.0), ty(155.0), 12.0, false, pal.sub, Align::Left);
     p.text("更新时将会：", tx(30.0), ty(186.0), 13.0, false, pal.fg, Align::Left);
     let hints = [
         "• 关闭正在运行的取色卡",
         "• 清空原安装目录后重新写入程序文件",
-        "• 保留已保存的配色与设置（位于用户目录）",
+        "• 保留已保存的配色与设置，不会删除您的数据",
     ];
     for (index, hint) in hints.iter().enumerate() {
         p.text(
@@ -81,8 +80,30 @@ fn update(p: &mut Painter) {
             Align::Left,
         );
     }
-    p.button(Id::Back, r(155.0, 323.0, 100.0, 32.0), "上一步", false, false);
-    p.button(Id::UpdateNow, r(265.0, 323.0, 100.0, 32.0), "立即更新", true, false);
+    if let Some(notice) = version_notice(p.snap.installed_version.as_deref(), current) {
+        p.text(&notice, tx(30.0), ty(286.0), 12.0, false, pal.warning, Align::Left);
+    }
+    p.button(Id::Back, r(155.0, 324.0, 100.0, 32.0), "上一步", false, false);
+    p.button(Id::UpdateNow, r(265.0, 324.0, 100.0, 32.0), "立即更新", true, false);
+}
+
+pub fn version_line(installed: Option<&str>, current: &str) -> String {
+    match installed {
+        Some(old) if version::parse_version(old).is_some() => {
+            format!("当前版本 v{old} → 新版本 v{current}")
+        }
+        Some(old) => format!("当前版本未知（{old}） → 新版本 v{current}"),
+        None => format!("新版本 v{current}"),
+    }
+}
+
+pub fn version_notice(installed: Option<&str>, current: &str) -> Option<String> {
+    let installed = installed?;
+    match version::compare_versions(installed, current) {
+        Some(0) => Some(format!("当前已安装相同版本，继续更新将重新安装 v{current}")),
+        Some(1) => Some(format!("当前版本高于安装包版本，继续更新将降级到 v{current}")),
+        _ => None,
+    }
 }
 
 fn path(p: &mut Painter) {
@@ -106,7 +127,7 @@ fn path(p: &mut Painter) {
         ty(187.0),
         12.0,
         false,
-        p.pal.sub,
+        p.pal.warning,
         Align::Left,
     );
     p.check(Id::DesktopCheck, tx(30.0), ty(236.5), "创建桌面快捷方式", p.snap.checks[0]);
@@ -117,6 +138,15 @@ fn path(p: &mut Painter) {
 
 fn progress(p: &mut Painter) {
     let pal = p.pal;
+    if p.snap.failed {
+        let title = if p.snap.updating { "更新失败" } else { "安装失败" };
+        p.text(title, tx(260.0), ty(138.0), 18.0, true, pal.fg, Align::Center);
+        let status = p.snap.status.clone();
+        p.text_wrapped_center(&status, tx(260.0), ty(188.0), 460.0, 12.0, pal.fg, 18.0);
+        p.button(Id::FailBack, r(155.0, 314.0, 100.0, 32.0), "返回", true, false);
+        p.button(Id::FailClose, r(265.0, 314.0, 100.0, 32.0), "关闭", false, false);
+        return;
+    }
     let v = p.snap.progress;
     let heading = if p.snap.updating { "正在更新..." } else { "正在安装..." };
     p.text(heading, tx(260.0), ty(138.0), 18.0, true, pal.fg, Align::Center);
@@ -131,12 +161,7 @@ fn progress(p: &mut Painter) {
         Align::Center,
     );
     let status = p.snap.status.clone();
-    if p.snap.failed {
-        p.text_wrapped_center(&status, tx(260.0), ty(238.0), 460.0, 12.0, pal.fg, 18.0);
-        p.button(Id::FailClose, r(210.0, 314.0, 100.0, 32.0), "关闭", true, false);
-    } else {
-        p.text(&status, tx(260.0), ty(245.0), 12.0, false, pal.fg, Align::Center);
-    }
+    p.text(&status, tx(260.0), ty(245.0), 12.0, false, pal.fg, Align::Center);
 }
 
 fn finish(p: &mut Painter) {
@@ -158,4 +183,35 @@ fn finish(p: &mut Painter) {
     p.text(&subtitle, tx(260.0), ty(197.5), 12.0, false, pal.sub, Align::Center);
     p.check(Id::RunCheck, tx(195.0), ty(252.5), "立即运行 取色卡", p.snap.checks[2]);
     p.button(Id::Finish, r(210.0, 314.0, 100.0, 32.0), "完成", true, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_line_marks_unknown_installed_version() {
+        assert_eq!(
+            version_line(Some("1.2.3"), "1.3.0"),
+            "当前版本 v1.2.3 → 新版本 v1.3.0"
+        );
+        assert_eq!(
+            version_line(Some("dev"), "1.3.0"),
+            "当前版本未知（dev） → 新版本 v1.3.0"
+        );
+        assert_eq!(version_line(None, "1.3.0"), "新版本 v1.3.0");
+    }
+
+    #[test]
+    fn version_notice_only_covers_same_and_downgrade() {
+        assert!(version_notice(Some("1.3.0"), "1.3.0")
+            .unwrap()
+            .contains("相同版本"));
+        assert!(version_notice(Some("1.4.0"), "1.3.0")
+            .unwrap()
+            .contains("降级"));
+        assert_eq!(version_notice(Some("1.2.0"), "1.3.0"), None);
+        assert_eq!(version_notice(Some("dev"), "1.3.0"), None);
+        assert_eq!(version_notice(None, "1.3.0"), None);
+    }
 }

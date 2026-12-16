@@ -2,9 +2,9 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use crate::cli::{parse_cli_path, split_option};
-use crate::constants::{APP_EXE_NAME, REQUIRED_SPACE_MB, UNINSTALL_EXE_NAME};
+use crate::constants::{APP_EXE_NAME, UNINSTALL_EXE_NAME};
 use crate::core::install_fs;
-use crate::core::payload;
+use crate::core::payload::{self, MISSING_PAYLOAD_ERROR};
 use crate::core::process;
 use crate::core::registry::RegistryTarget;
 use crate::core::shell;
@@ -12,23 +12,83 @@ use crate::core::shortcut;
 use crate::elevation::quote_path_arg;
 use crate::progress::{self, Progress};
 
-const SAFE_CLEAR_ERROR: &str = "目标目录包含非应用文件，请确认安装路径";
-const MISSING_PAYLOAD_ERROR: &str = "安装包载荷缺失";
-const REGISTRY_WRITE_ERROR: &str = "注册表写入失败";
-const SHORTCUT_CREATE_ERROR: &str = "快捷方式创建失败";
+const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
+pub(crate) const SAFE_CLEAR_ERROR: &str = "目标目录包含非应用文件，请确认安装路径或更换为空目录";
+const REGISTRY_WRITE_ERROR: &str = "注册表写入失败，请检查账户权限后重试";
+const SHORTCUT_CREATE_ERROR: &str = "快捷方式创建失败，请确认桌面和开始菜单目录可写后重试";
 
-pub fn ensure_space_available(install_path: &Path) -> Result<(), String> {
-    ensure_disk_space(shell::free_space_mb(install_path))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpaceReport {
+    pub required: Option<u64>,
+    pub available: Option<u64>,
 }
 
-fn ensure_disk_space(available_mb: u64) -> Result<(), String> {
-    if available_mb < REQUIRED_SPACE_MB {
-        return Err(format!(
-            "磁盘空间不足：需要 {} MB，可用 {} MB",
-            REQUIRED_SPACE_MB, available_mb
-        ));
+impl SpaceReport {
+    pub fn text(&self) -> String {
+        format!(
+            "所需空间：{}    可用空间：{}",
+            format_mb(self.required),
+            format_mb(self.available)
+        )
     }
-    Ok(())
+}
+
+pub fn format_mb(bytes: Option<u64>) -> String {
+    match bytes {
+        Some(bytes) => format!("{:.1} MB", bytes as f64 / BYTES_PER_MB),
+        None => "-- MB".to_string(),
+    }
+}
+
+/// 每个非空文件按目标磁盘簇大小向上取整占用空间；簇大小无效时返回 None。
+pub fn allocated_bytes(file_sizes: &[u64], cluster: u64) -> Option<u64> {
+    if cluster == 0 {
+        return None;
+    }
+    let mut total = 0u64;
+    for &size in file_sizes {
+        if size == 0 {
+            continue;
+        }
+        total = total.saturating_add(size.div_ceil(cluster).saturating_mul(cluster));
+    }
+    Some(total)
+}
+
+pub fn space_report(install_path: &Path, file_sizes: Option<&[u64]>) -> SpaceReport {
+    let available = shell::free_space_bytes(install_path);
+    let required = file_sizes.and_then(|sizes| {
+        shell::cluster_size_bytes(install_path).and_then(|cluster| allocated_bytes(sizes, cluster))
+    });
+    SpaceReport {
+        required,
+        available,
+    }
+}
+
+pub fn ensure_space_available(install_path: &Path, file_sizes: Option<&[u64]>) -> Result<(), String> {
+    let report = space_report(install_path, file_sizes);
+    ensure_space_bytes(report.required, report.available)
+}
+
+pub fn ensure_space_bytes(required: Option<u64>, available: Option<u64>) -> Result<(), String> {
+    match (required, available) {
+        (Some(required), Some(available)) if available < required => Err(format!(
+            "磁盘空间不足：需要 {}，可用 {}",
+            format_mb(Some(required)),
+            format_mb(Some(available))
+        )),
+        _ => Ok(()),
+    }
+}
+
+pub fn check_safe_to_clear(install_path: &Path, registry: &RegistryTarget) -> Result<(), String> {
+    let registry_path = registry.get_install_path();
+    if install_fs::ensure_safe_to_clear(install_path, registry_path.as_deref()) {
+        Ok(())
+    } else {
+        Err(SAFE_CLEAR_ERROR.to_string())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +135,8 @@ pub fn run_install(
 ) -> Result<(), String> {
     let install_path = &options.install_path;
     sink(Progress::new("close", 0, "正在准备..."));
-    if let Err(error) = ensure_space_available(install_path) {
+    let file_sizes = payload::payload_file_sizes(context.payload);
+    if let Err(error) = ensure_space_available(install_path, file_sizes.as_deref()) {
         return fail(sink, 0, &error);
     }
 
@@ -182,9 +243,7 @@ pub fn parse_elevated_install_args(args: &[String]) -> Result<ElevatedInstallArg
                 match key {
                     "install-path" => {
                         let path = parse_cli_path(value, "安装路径")?;
-                        if !shell::validate_install_dir(&path) {
-                            return Err("安装路径无效".to_string());
-                        }
+                        shell::validate_install_dir_reason(&path)?;
                         install_path = Some(path);
                     }
                     "progress-file" => {
@@ -318,18 +377,57 @@ mod tests {
     }
 
     #[test]
-    fn disk_space_threshold_reports_required_and_available() {
-        assert_eq!(ensure_disk_space(REQUIRED_SPACE_MB), Ok(()));
+    fn space_allocation_matches_cluster_rounding() {
+        assert_eq!(allocated_bytes(&[0, 1, 4095, 4096, 4097], 4096), Some(20480));
+        assert_eq!(allocated_bytes(&[0], 4096), Some(0));
+        assert_eq!(allocated_bytes(&[1], 0), None);
+        let empty: [u64; 0] = [];
+        assert_eq!(allocated_bytes(&empty, 4096), Some(0));
+    }
+
+    #[test]
+    fn space_report_formats_decimal_mb_and_unknown_values() {
+        let one_mb = 1024 * 1024;
+        assert_eq!(format_mb(Some(one_mb)), "1.0 MB");
+        assert_eq!(format_mb(None), "-- MB");
         assert_eq!(
-            ensure_disk_space(REQUIRED_SPACE_MB - 1),
-            Err(format!(
-                "磁盘空间不足：需要 {} MB，可用 {} MB",
-                REQUIRED_SPACE_MB,
-                REQUIRED_SPACE_MB - 1
-            ))
+            SpaceReport {
+                required: Some(one_mb),
+                available: Some(2 * one_mb),
+            }
+            .text(),
+            "所需空间：1.0 MB    可用空间：2.0 MB"
         );
+        assert_eq!(
+            SpaceReport {
+                required: None,
+                available: Some(one_mb),
+            }
+            .text(),
+            "所需空间：-- MB    可用空间：1.0 MB"
+        );
+    }
+
+    #[test]
+    fn space_check_compares_bytes_and_skips_when_unknown() {
+        let one_mb = 1024 * 1024;
+        assert_eq!(
+            ensure_space_bytes(Some(one_mb), Some(one_mb)),
+            Ok(())
+        );
+        assert_eq!(
+            ensure_space_bytes(Some(2 * one_mb), Some(one_mb)),
+            Err("磁盘空间不足：需要 2.0 MB，可用 1.0 MB".to_string())
+        );
+        assert_eq!(ensure_space_bytes(None, Some(0)), Ok(()));
+        assert_eq!(ensure_space_bytes(Some(one_mb), None), Ok(()));
+
         let temp = TempDir::new("flow-space-ok");
-        assert_eq!(ensure_space_available(temp.path()), Ok(()));
+        assert_eq!(ensure_space_available(temp.path(), None), Ok(()));
+        assert_eq!(
+            ensure_space_available(temp.path(), Some(&[1024 * 1024])),
+            Ok(())
+        );
     }
 
     #[test]
