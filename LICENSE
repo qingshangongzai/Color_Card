@@ -14,6 +14,7 @@
    5.4 requests - Apache 2.0
    5.5 numpy - BSD-3-Clause
    5.6 PySideSix-Frameless-Window - LGPLv3
+   5.7 Rust 依赖（安装器与卸载器）
 6. 内置色彩方案
    6.1 Open Color - MIT
    6.2 Nice Color Palettes - MIT
@@ -37,6 +38,7 @@
    7.6 内置色彩方案展示
 8. 开发工具链许可证
    8.1 Nuitka - AGPLv3 + Runtime Library Exception
+   8.2 Rust 工具链 - MIT / Apache-2.0
 9. 使用说明
 
 ================================================================================
@@ -65,7 +67,7 @@
 2. 第三方运行时库许可证：包含 LGPLv3、MIT、Apache 2.0、BSD-3-Clause 等 — 见第5节
 3. 内置色彩方案许可证：主要为 MIT，部分为 Apache 2.0 — 见第6节
 4. 网站使用资源许可证：MIT、Apache 2.0、SIL OFL 1.1 等 — 见第7节
-5. 开发工具许可证：Nuitka (AGPLv3 + Runtime Library Exception) — 见第8节
+5. 开发工具许可证：Nuitka (AGPLv3 + Runtime Library Exception)、Rust 工具链 (MIT / Apache-2.0) — 见第8节
 
 详细的许可证信息请查阅对应章节或应用程序的“关于”窗口。
 
@@ -1017,6 +1019,137 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 PySideSix-Frameless-Window 使用 LGPLv3 许可证。完整的 LGPLv3 许可证文本请参阅
 第5.1节 “PySide6”中的 GNU Lesser General Public License Version 3。
 
+5.7 Rust 依赖（安装器与卸载器）
+--------------------------------------------------------------------------------
+安装器 installer.exe 与卸载器 uninstall.exe 由 Rust 编写，静态链接以下 crate
+（含直接依赖、构建依赖与传递依赖，按名称排序）。直接声明的依赖为 windows、
+windows-numerics、zip（lzma 特性依赖 lzma-rust2）、serde、serde_json、winreg
+与构建依赖 embed-resource。所有依赖均使用与 GPLv3 兼容的许可证（MIT、
+Apache-2.0、Unlicense、CC0-1.0、MIT-0、Unicode-3.0 或 LGPL-2.1-or-later）。
+对以 OR 列出的多许可证依赖，本项目选择 MIT 或 Apache-2.0 条款使用，其完整
+许可证文本分别参见第6.1节与第5.4节；unicode-ident 还同时适用 Unicode-3.0，
+其许可证全文见第5.7.1节。
+
+依赖清单：
+- bitflags 2.13.2 - MIT OR Apache-2.0 - https://github.com/bitflags/bitflags
+- block-buffer 0.12.2 - MIT OR Apache-2.0 - https://github.com/RustCrypto/utils
+- bumpalo 3.20.4 - MIT OR Apache-2.0 - https://github.com/fitzgen/bumpalo
+- cc 1.14.0 - MIT OR Apache-2.0 - https://github.com/rust-lang/cc-rs
+- cfg-if 1.0.5 - MIT OR Apache-2.0 - https://github.com/rust-lang/cfg-if
+- cfg_aliases 0.2.2 - MIT - https://github.com/katharostech/cfg_aliases
+- const-oid 0.10.3 - Apache-2.0 OR MIT - https://github.com/RustCrypto/formats
+- constant_time_eq 0.6.2 - CC0-1.0 OR MIT-0 OR Apache-2.0 - https://codeberg.org/cesarb/constant_time_eq
+- cpufeatures 0.3.2 - MIT OR Apache-2.0 - https://github.com/RustCrypto/utils
+- crc32fast 1.5.6 - MIT OR Apache-2.0 - https://github.com/srijs/rust-crc32fast
+- crypto-common 0.2.2 - MIT OR Apache-2.0 - https://github.com/RustCrypto/traits
+- digest 0.11.3 - MIT OR Apache-2.0 - https://github.com/RustCrypto/traits
+- embed-resource 3.0.12 - MIT - https://github.com/nabijaczleweli/rust-embed-resource
+- equivalent 1.0.3 - Apache-2.0 OR MIT - https://github.com/indexmap-rs/equivalent
+- find-msvc-tools 0.1.18 - MIT OR Apache-2.0 - https://github.com/rust-lang/cc-rs
+- getrandom 0.4.4 - MIT OR Apache-2.0 - https://github.com/rust-random/getrandom
+- hashbrown 0.17.2 - MIT OR Apache-2.0 - https://github.com/rust-lang/hashbrown
+- hybrid-array 0.4.16 - MIT OR Apache-2.0 - https://github.com/RustCrypto/hybrid-array
+- indexmap 2.15.0 - Apache-2.0 OR MIT - https://github.com/indexmap-rs/indexmap
+- itoa 1.0.19 - MIT OR Apache-2.0 - https://github.com/dtolnay/itoa
+- js-sys 0.3.107 - MIT OR Apache-2.0 - https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
+- libc 0.2.191 - MIT OR Apache-2.0 - https://github.com/rust-lang/libc
+- lzma-rust2 0.25.0 - Apache-2.0 - https://github.com/hasenbanck/lzma-rust2/
+- memchr 2.8.4 - Unlicense OR MIT - https://github.com/BurntSushi/memchr
+- nix 0.32.0 - MIT - https://github.com/nix-rust/nix
+- proc-macro2 1.0.107 - MIT OR Apache-2.0 - https://github.com/dtolnay/proc-macro2
+- quote 1.0.47 - MIT OR Apache-2.0 - https://github.com/dtolnay/quote
+- r-efi 7.2.0 - MIT OR Apache-2.0 OR LGPL-2.1-or-later - https://github.com/r-efi/r-efi
+- rustc_version 0.4.1 - MIT OR Apache-2.0 - https://github.com/djc/rustc-version-rs
+- rustversion 1.0.23 - MIT OR Apache-2.0 - https://github.com/dtolnay/rustversion
+- semver 1.0.28 - MIT OR Apache-2.0 - https://github.com/dtolnay/semver
+- serde 1.0.230 - MIT OR Apache-2.0 - https://github.com/serde-rs/serde
+- serde_core 1.0.230 - MIT OR Apache-2.0 - https://github.com/serde-rs/serde
+- serde_derive 1.0.230 - MIT OR Apache-2.0 - https://github.com/serde-rs/serde
+- serde_json 1.0.157 - MIT OR Apache-2.0 - https://github.com/serde-rs/json
+- serde_spanned 1.1.3 - MIT OR Apache-2.0 - https://github.com/toml-rs/toml
+- sha2 0.11.3 - MIT OR Apache-2.0 - https://github.com/RustCrypto/hashes
+- shlex 2.0.1 - MIT OR Apache-2.0 - https://github.com/comex/rust-shlex
+- syn 2.0.119 - MIT OR Apache-2.0 - https://github.com/dtolnay/syn
+- syn 3.0.10 - MIT OR Apache-2.0 - https://github.com/dtolnay/syn
+- toml 1.2.3+spec-1.1.0 - MIT OR Apache-2.0 - https://github.com/toml-rs/toml
+- toml_datetime 1.1.3+spec-1.1.0 - MIT OR Apache-2.0 - https://github.com/toml-rs/toml
+- toml_parser 1.1.7+spec-1.1.0 - MIT OR Apache-2.0 - https://github.com/toml-rs/toml
+- toml_writer 1.2.0+spec-1.1.0 - MIT OR Apache-2.0 - https://github.com/toml-rs/toml
+- typed-path 0.13.0 - MIT OR Apache-2.0 - https://github.com/chipsenkbeil/typed-path
+- typenum 1.20.1 - MIT OR Apache-2.0 - https://github.com/paholg/typenum
+- unicode-ident 1.0.27 - (MIT OR Apache-2.0) AND Unicode-3.0 - https://github.com/dtolnay/unicode-ident
+- vswhom 0.1.0 - MIT - https://github.com/nabijaczleweli/vswhom.rs
+- vswhom-sys 0.1.3 - MIT - https://github.com/nabijaczleweli/vswhom-sys.rs
+- wasm-bindgen 0.2.130 - MIT OR Apache-2.0 - https://github.com/wasm-bindgen/wasm-bindgen
+- wasm-bindgen-macro 0.2.130 - MIT OR Apache-2.0 - https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
+- wasm-bindgen-macro-support 0.2.130 - MIT OR Apache-2.0 - https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
+- wasm-bindgen-shared 0.2.130 - MIT OR Apache-2.0 - https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
+- windows 0.61.3 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-collections 0.2.0 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-core 0.61.2 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-future 0.2.1 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-implement 0.60.2 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-interface 0.59.3 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-link 0.1.3 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-link 0.2.1 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-numerics 0.2.0 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-result 0.3.4 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-strings 0.4.2 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-sys 0.61.2 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- windows-threading 0.1.0 - MIT OR Apache-2.0 - https://github.com/microsoft/windows-rs
+- winnow 1.0.5 - MIT - https://github.com/winnow-rs/winnow
+- winreg 0.56.0 - MIT - https://github.com/gentoo90/winreg-rs
+- zeroize 1.9.2 - Apache-2.0 OR MIT - https://github.com/RustCrypto/utils
+- zeroize_derive 1.5.0 - Apache-2.0 OR MIT - https://github.com/RustCrypto/utils
+- zip 9.9.0 - MIT - https://github.com/zip-rs/zip2
+- zmij 1.0.23 - MIT - https://github.com/dtolnay/zmij
+
+5.7.1 unicode-ident - Unicode-3.0
+--------------------------------------------------------------------------------
+版权所有：Unicode, Inc.
+项目地址：https://github.com/dtolnay/unicode-ident
+许可证：Unicode License v3 (SPDX: Unicode-3.0)
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2023 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
 ================================================================================
 6. 内置色彩方案
 ================================================================================
@@ -1563,6 +1696,18 @@ Runtime Library.
 This exception is intended to allow the creation of closed-source Python
 applications that use Nuitka, but it does prevent the creation of closed-source
 Nuitka itself except by the source code owner.
+
+8.2 Rust 工具链
+--------------------------------------------------------------------------------
+版权所有：The Rust Project Developers
+项目地址：https://github.com/rust-lang/rust
+官网：https://www.rust-lang.org/
+许可证：MIT License 或 Apache License 2.0（双许可）
+用途：编译 Windows 安装器与卸载器（仅作为开发工具使用）
+
+说明：
+Rust 工具链使用 MIT 与 Apache-2.0 双许可。完整的 MIT 与 Apache-2.0 许可证文本
+分别参见第6.1节与第5.4节。
 
 ================================================================================
 9. 使用说明

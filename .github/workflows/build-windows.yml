@@ -202,59 +202,28 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
-      with:
-        # 完整历史，保证 git rev-list --count 构建号准确
-        fetch-depth: 0
 
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
         python-version: '3.14'
 
-    - name: Set up uv
-      uses: astral-sh/setup-uv@v6
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
       with:
-        enable-cache: true
-        cache-dependency-glob: uv.lock
+        toolchain: '1.100.0'
+        targets: x86_64-pc-windows-msvc
 
-    - name: Restore Nuitka ccache
-      id: cache-nuitka-installer
+    - name: Cache cargo
       uses: actions/cache@v4
       with:
-        path: ${{ github.workspace }}/_nuitka_cache
-        key: ${{ runner.os }}-nuitka-ccache-v1-${{ hashFiles('uv.lock') }}
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          installer-rs/target
+        key: ${{ runner.os }}-cargo-installer-${{ hashFiles('installer-rs/Cargo.lock') }}
         restore-keys: |
-          ${{ runner.os }}-nuitka-ccache-v1-
-
-    - name: Install ccache
-      shell: pwsh
-      run: |
-        choco install ccache --no-progress -y
-        $ccachePath = (Get-Command ccache -ErrorAction SilentlyContinue).Source
-        if ($ccachePath) {
-          Write-Host "ccache 已安装: $ccachePath"
-          "NUITKA_CCACHE_BINARY=$ccachePath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        } else {
-          Write-Host "::warning::ccache 安装失败，编译将回退到无缓存模式"
-        }
-
-    - name: Configure Nuitka cache directories
-      shell: pwsh
-      run: |
-        $cacheBase = "${{ github.workspace }}/_nuitka_cache"
-        "NUITKA_CACHE_DIR=$cacheBase" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        "NUITKA_CACHE_DIR_CCACHE=$cacheBase/ccache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        "CCACHE_DIR=$cacheBase/ccache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-        New-Item -ItemType Directory -Force -Path "$cacheBase/ccache" | Out-Null
-        Write-Host "缓存基础目录: $cacheBase"
-        Write-Host "缓存命中状态: ${{ steps.cache-nuitka-installer.outputs.cache-hit }}"
-
-    - name: Install dependencies
-      run: uv sync --frozen --no-dev --group build
-
-    - name: Add virtualenv to PATH
-      shell: pwsh
-      run: echo "${{ github.workspace }}\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          ${{ runner.os }}-cargo-installer-
 
     - name: Read version
       id: version
@@ -277,14 +246,13 @@ jobs:
         Add-Content -Path $env:GITHUB_OUTPUT -Value "copyright=$COPYRIGHT"
         Add-Content -Path $env:GITHUB_OUTPUT -Value "app_name=$APP_NAME"
 
-    - name: Generate build info
-      shell: pwsh
-      run: |
-        $buildNumber = git rev-list --count HEAD
-        $commitSha = git rev-parse --short=8 HEAD
-        Write-Host "Build number: $buildNumber, commit: $commitSha"
-        Set-Content -Path build_info.py -Value "BUILD_NUMBER = `"$buildNumber`""
-        Add-Content -Path build_info.py -Value "COMMIT_SHA = `"$commitSha`""
+    - name: Run Rust tests
+      working-directory: installer-rs
+      run: cargo test --release --locked
+
+    - name: Build uninstaller
+      working-directory: installer-rs
+      run: cargo build --release --locked --bin uninstall
 
     - name: Download portable payload
       uses: actions/download-artifact@v4
@@ -294,77 +262,103 @@ jobs:
     - name: Prepare installer payload
       shell: pwsh
       run: |
-        # 便携产物 zip 文件名含版本号与空格，通配定位；目标名须与 installer/core/install_service.py 的 PAYLOAD_ZIP_NAME 一致
+        # 便携产物 zip 文件名含版本号与空格，通配定位
         $payloadSource = Get-ChildItem -Filter "Color_Card_*_win_x64.zip" | Select-Object -First 1
         if (-not $payloadSource) {
           throw "未找到便携载荷 zip（预期匹配 Color_Card_*_win_x64.zip）"
         }
-        # 载荷重压为 LZMA：实测较 deflate-9 省 ~15 MB。Windows Explorer 不支持 LZMA，便携 zip 保持 deflate，仅安装器内嵌载荷重压（内容零加工，条目集合不变）
-        $rezipScript = Join-Path $env:RUNNER_TEMP "rezip_payload.py"
+        $uninstallExe = "installer-rs\target\release\uninstall.exe"
+        if (-not (Test-Path $uninstallExe)) {
+          throw "未找到纯壳产物 $uninstallExe"
+        }
+        # 载荷重压为 LZMA 并注入 app/uninstall.exe：实测较 deflate-9 省 ~15 MB。Windows Explorer 不支持 LZMA，便携 zip 保持 deflate，仅安装器内嵌载荷重压
+        $rezipScript = Join-Path $env:RUNNER_TEMP "prepare_payload.py"
         @'
         import shutil
         import sys
         import zipfile
 
-        src, dst = sys.argv[1], sys.argv[2]
+        src, dst, uninstall_exe = sys.argv[1:4]
+        with open(uninstall_exe, "rb") as f:
+            uninstall_bytes = f.read()
+        if not uninstall_bytes:
+            raise SystemExit("uninstall.exe 为空")
+
         with zipfile.ZipFile(src) as archive_in, zipfile.ZipFile(dst, "w", zipfile.ZIP_LZMA) as archive_out:
             for info in archive_in.infolist():
                 if info.is_dir():
                     continue
-                with archive_in.open(info) as member_in, archive_out.open(info.filename, "w") as member_out:
+                name = info.filename.replace("\\", "/")
+                if name == "app/uninstall.exe":
+                    continue
+                with archive_in.open(info) as member_in, archive_out.open(name, "w") as member_out:
                     shutil.copyfileobj(member_in, member_out)
-        '@ | Set-Content -Path $rezipScript -Encoding utf8
-        python $rezipScript $payloadSource.FullName "Color Card Payload.zip"
-        if ($LASTEXITCODE -ne 0) {
-          throw "载荷重压失败（python 退出码 $LASTEXITCODE）"
-        }
-        Write-Host "载荷已就位(重压 LZMA): $($payloadSource.Name) -> Color Card Payload.zip"
+            archive_out.writestr("app/uninstall.exe", uninstall_bytes)
 
-    - name: Build Installer EXE with Nuitka
+        with zipfile.ZipFile(dst) as archive:
+            infos = {info.filename: info for info in archive.infolist()}
+            for required in ("app/Color Card.exe", "app/uninstall.exe"):
+                if required not in infos:
+                    raise SystemExit(f"载荷缺少 {required}")
+            for info in archive.infolist():
+                if info.compress_type != zipfile.ZIP_LZMA:
+                    raise SystemExit(f"{info.filename} 不是 ZIP_LZMA")
+            if infos["app/uninstall.exe"].file_size != len(uninstall_bytes):
+                raise SystemExit("app/uninstall.exe 体积与纯壳不一致")
+        '@ | Set-Content -Path $rezipScript -Encoding utf8
+        python $rezipScript $payloadSource.FullName "Color Card Payload.zip" $uninstallExe
+        if ($LASTEXITCODE -ne 0) {
+          throw "载荷准备失败（python 退出码 $LASTEXITCODE）"
+        }
+        $shellSize = (Get-Item $uninstallExe).Length
+        "UNINSTALL_SHELL_SIZE=$shellSize" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "载荷已就位(重压 LZMA + app/uninstall.exe): $($payloadSource.Name) -> Color Card Payload.zip"
+
+    - name: Build installer
       shell: pwsh
       run: |
-        # 数据目录由载荷 zip 自带（安装时解压铺开），向导自身仅需 logo ico 与载荷文件；
-        # installer 已脱耦 qfluentwidgets/dialogs/core，nofollow 三项防误 import 静默回流（运行期 ImportError 报警）；
-        # ui 为历史护栏，PIL 两条为历史残留参数；onefile 无法在打包后清理文件，仅用实测对 Qt 插件生效的 noinclude 参数（tls 插件、qt6pdf.dll）
-        python -m nuitka `
-          --standalone `
-          --onefile `
-          --assume-yes-for-downloads `
-          --windows-console-mode=disable `
-          --windows-icon-from-ico="logo/Color Card_logo.ico" `
-          --company-name="${{ steps.version.outputs.company_name }}" `
-          --product-name="${{ steps.version.outputs.app_name }}" `
-          --file-version="${{ steps.version.outputs.file_version }}" `
-          --product-version="${{ steps.version.outputs.product_version }}" `
-          --file-description="取色卡 - Color Card (Installer)" `
-          --copyright="${{ steps.version.outputs.copyright }}" `
-          --include-data-files=version.py=version.py `
-          --include-data-files="logo/Color Card_logo.ico=logo/Color Card_logo.ico" `
-          --include-data-files="Color Card Payload.zip=Color Card Payload.zip" `
-          --nofollow-import-to=qfluentwidgets `
-          --nofollow-import-to=dialogs `
-          --nofollow-import-to=core `
-          --nofollow-import-to=ui `
-          --nofollow-import-to=PIL.AvifImagePlugin `
-          --nofollow-import-to=PIL.WebPImagePlugin `
-          --noinclude-qt-plugins=tls `
-          --noinclude-dlls=qt6pdf.dll `
-          --python-flag=no_docstrings `
-          --enable-plugin=pyside6 `
-          --jobs=4 `
-          --output-filename="ColorCard" `
-          installer_main.py
+        $env:COLOR_CARD_PAYLOAD = (Resolve-Path "Color Card Payload.zip").Path
+        Push-Location installer-rs
+        try {
+          cargo build --release --locked --bin installer
+          if ($LASTEXITCODE -ne 0) {
+            throw "installer 构建失败（cargo 退出码 $LASTEXITCODE）"
+          }
+        } finally {
+          Pop-Location
+        }
+
+    - name: Assert installer size and payload contract
+      shell: pwsh
+      run: |
+        $payloadSize = (Get-Item "Color Card Payload.zip").Length
+        $uninstallSize = [int64]$env:UNINSTALL_SHELL_SIZE
+        $setupSize = (Get-Item "installer-rs\target\release\installer.exe").Length
+        Write-Host "uninstall.exe=$uninstallSize B, payload=$payloadSize B, installer.exe=$setupSize B"
+
+        if ($setupSize -le $payloadSize) {
+          throw "installer.exe ($setupSize B) 应大于载荷 zip ($payloadSize B)"
+        }
+        if ($setupSize -le $uninstallSize) {
+          throw "installer.exe ($setupSize B) 应大于 uninstall.exe ($uninstallSize B)"
+        }
+        if ($uninstallSize -ge 2MB) {
+          throw "uninstall.exe ($uninstallSize B) 应小于 2 MiB"
+        }
+        if ($setupSize -le 30MB -or $setupSize -ge 50MB) {
+          throw "installer.exe ($setupSize B) 应在 30 MB ~ 50 MB 之间"
+        }
 
     - name: Create distribution folder
       shell: pwsh
       run: |
         $distDir = "dist"
-        New-Item -ItemType Directory -Force -Path $distDir
+        New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 
         $version = "${{ steps.version.outputs.version }}"
         $installerName = "Color_Card_${version}_win_x64_Setup.exe"
 
-        Copy-Item "ColorCard.exe" -Destination "$distDir\$installerName"
+        Copy-Item "installer-rs\target\release\installer.exe" -Destination "$distDir\$installerName"
 
         Write-Host "Installer distribution contents:"
         Get-ChildItem -Path $distDir

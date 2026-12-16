@@ -485,6 +485,7 @@
                         <li><a href="#sec5-4">5.4 requests — Apache 2.0</a></li>
                         <li><a href="#sec5-5">5.5 numpy — BSD-3-Clause</a></li>
                         <li><a href="#sec5-6">5.6 PySideSix-Frameless-Window — LGPLv3</a></li>
+                        <li><a href="#sec5-7">5.7 Rust 依赖（安装器与卸载器）</a></li>
                     </ul>
                 </li>
                 <li>
@@ -520,6 +521,7 @@
                     <a href="#sec8">8. 开发工具链许可证</a>
                     <ul class="toc-l2">
                         <li><a href="#sec8-1">8.1 Nuitka — AGPLv3 + Runtime Library Exception</a></li>
+                        <li><a href="#sec8-2">8.2 Rust 工具链 — MIT / Apache-2.0</a></li>
                     </ul>
                 </li>
                 <li><a href="#sec9">9. 使用说明</a></li>
@@ -556,7 +558,7 @@
             <li>第三方运行时库许可证：包含 LGPLv3、MIT、Apache 2.0、BSD-3-Clause 等 — 见<a href="#sec5">第5节</a></li>
             <li>内置色彩方案许可证：主要为 MIT，部分为 Apache 2.0 — 见<a href="#sec6">第6节</a></li>
             <li>网站使用资源许可证：MIT、Apache 2.0、SIL OFL 1.1 等 — 见<a href="#sec7">第7节</a></li>
-            <li>开发工具许可证：Nuitka (AGPLv3 + Runtime Library Exception) — 见<a href="#sec8">第8节</a></li>
+            <li>开发工具许可证：Nuitka (AGPLv3 + Runtime Library Exception)、Rust 工具链 (MIT / Apache-2.0) — 见<a href="#sec8">第8节</a></li>
         </ol>
         <p>详细的许可证信息请查阅对应章节或应用程序的"关于"窗口。</p>
     </section>
@@ -1435,6 +1437,110 @@
                         href="#sec5-1">第5.1节「PySide6」</a>中的 GNU Lesser General Public License Version 3。</p>
             </blockquote>
         </article>
+
+        <!-- 5.7 Rust 依赖（安装器与卸载器） -->
+        <article id="sec5-7" class="license-section">
+            <h3>5.7 Rust 依赖（安装器与卸载器）</h3>
+            <div class="project-info">
+                <p>安装器 <code>installer.exe</code> 与卸载器 <code>uninstall.exe</code> 由 Rust 编写，静态链接以下
+                    crate（含直接依赖、构建依赖与传递依赖，按名称排序）。直接声明的依赖为 <code>windows</code>、<code>windows-numerics</code>、<code>zip</code>（lzma
+                    特性依赖 <code>lzma-rust2</code>）、<code>serde</code>、<code>serde_json</code>、<code>winreg</code> 与构建依赖
+                    <code>embed-resource</code>。所有依赖均使用与 GPLv3 兼容的许可证（MIT、Apache-2.0、Unlicense、CC0-1.0、MIT-0、Unicode-3.0
+                    或 LGPL-2.1-or-later）。对以 OR 列出的多许可证依赖，本项目选择 MIT 或 Apache-2.0 条款使用，其完整许可证文本分别参见本文件<a href="#sec6-1">第6.1节</a>与<a href="#sec5-4">第5.4节</a>；<code>unicode-ident</code> 还同时适用 Unicode-3.0，其许可证全文见<a href="#sec5-7-unicode">第5.7.1节</a>。</p>
+            </div>
+            <h4>依赖清单</h4>
+            <ul>
+            <li><code>bitflags 2.13.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/bitflags/bitflags" target="_blank">https://github.com/bitflags/bitflags</a></li>
+            <li><code>block-buffer 0.12.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/RustCrypto/utils" target="_blank">https://github.com/RustCrypto/utils</a></li>
+            <li><code>bumpalo 3.20.4</code> — MIT OR Apache-2.0 — <a href="https://github.com/fitzgen/bumpalo" target="_blank">https://github.com/fitzgen/bumpalo</a></li>
+            <li><code>cc 1.14.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/rust-lang/cc-rs" target="_blank">https://github.com/rust-lang/cc-rs</a></li>
+            <li><code>cfg-if 1.0.5</code> — MIT OR Apache-2.0 — <a href="https://github.com/rust-lang/cfg-if" target="_blank">https://github.com/rust-lang/cfg-if</a></li>
+            <li><code>cfg_aliases 0.2.2</code> — MIT — <a href="https://github.com/katharostech/cfg_aliases" target="_blank">https://github.com/katharostech/cfg_aliases</a></li>
+            <li><code>const-oid 0.10.3</code> — Apache-2.0 OR MIT — <a href="https://github.com/RustCrypto/formats" target="_blank">https://github.com/RustCrypto/formats</a></li>
+            <li><code>constant_time_eq 0.6.2</code> — CC0-1.0 OR MIT-0 OR Apache-2.0 — <a href="https://codeberg.org/cesarb/constant_time_eq" target="_blank">https://codeberg.org/cesarb/constant_time_eq</a></li>
+            <li><code>cpufeatures 0.3.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/RustCrypto/utils" target="_blank">https://github.com/RustCrypto/utils</a></li>
+            <li><code>crc32fast 1.5.6</code> — MIT OR Apache-2.0 — <a href="https://github.com/srijs/rust-crc32fast" target="_blank">https://github.com/srijs/rust-crc32fast</a></li>
+            <li><code>crypto-common 0.2.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/RustCrypto/traits" target="_blank">https://github.com/RustCrypto/traits</a></li>
+            <li><code>digest 0.11.3</code> — MIT OR Apache-2.0 — <a href="https://github.com/RustCrypto/traits" target="_blank">https://github.com/RustCrypto/traits</a></li>
+            <li><code>embed-resource 3.0.12</code> — MIT — <a href="https://github.com/nabijaczleweli/rust-embed-resource" target="_blank">https://github.com/nabijaczleweli/rust-embed-resource</a></li>
+            <li><code>equivalent 1.0.3</code> — Apache-2.0 OR MIT — <a href="https://github.com/indexmap-rs/equivalent" target="_blank">https://github.com/indexmap-rs/equivalent</a></li>
+            <li><code>find-msvc-tools 0.1.18</code> — MIT OR Apache-2.0 — <a href="https://github.com/rust-lang/cc-rs" target="_blank">https://github.com/rust-lang/cc-rs</a></li>
+            <li><code>getrandom 0.4.4</code> — MIT OR Apache-2.0 — <a href="https://github.com/rust-random/getrandom" target="_blank">https://github.com/rust-random/getrandom</a></li>
+            <li><code>hashbrown 0.17.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/rust-lang/hashbrown" target="_blank">https://github.com/rust-lang/hashbrown</a></li>
+            <li><code>hybrid-array 0.4.16</code> — MIT OR Apache-2.0 — <a href="https://github.com/RustCrypto/hybrid-array" target="_blank">https://github.com/RustCrypto/hybrid-array</a></li>
+            <li><code>indexmap 2.15.0</code> — Apache-2.0 OR MIT — <a href="https://github.com/indexmap-rs/indexmap" target="_blank">https://github.com/indexmap-rs/indexmap</a></li>
+            <li><code>itoa 1.0.19</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/itoa" target="_blank">https://github.com/dtolnay/itoa</a></li>
+            <li><code>js-sys 0.3.107</code> — MIT OR Apache-2.0 — <a href="https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys" target="_blank">https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys</a></li>
+            <li><code>libc 0.2.191</code> — MIT OR Apache-2.0 — <a href="https://github.com/rust-lang/libc" target="_blank">https://github.com/rust-lang/libc</a></li>
+            <li><code>lzma-rust2 0.25.0</code> — Apache-2.0 — <a href="https://github.com/hasenbanck/lzma-rust2/" target="_blank">https://github.com/hasenbanck/lzma-rust2/</a></li>
+            <li><code>memchr 2.8.4</code> — Unlicense OR MIT — <a href="https://github.com/BurntSushi/memchr" target="_blank">https://github.com/BurntSushi/memchr</a></li>
+            <li><code>nix 0.32.0</code> — MIT — <a href="https://github.com/nix-rust/nix" target="_blank">https://github.com/nix-rust/nix</a></li>
+            <li><code>proc-macro2 1.0.107</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/proc-macro2" target="_blank">https://github.com/dtolnay/proc-macro2</a></li>
+            <li><code>quote 1.0.47</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/quote" target="_blank">https://github.com/dtolnay/quote</a></li>
+            <li><code>r-efi 7.2.0</code> — MIT OR Apache-2.0 OR LGPL-2.1-or-later — <a href="https://github.com/r-efi/r-efi" target="_blank">https://github.com/r-efi/r-efi</a></li>
+            <li><code>rustc_version 0.4.1</code> — MIT OR Apache-2.0 — <a href="https://github.com/djc/rustc-version-rs" target="_blank">https://github.com/djc/rustc-version-rs</a></li>
+            <li><code>rustversion 1.0.23</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/rustversion" target="_blank">https://github.com/dtolnay/rustversion</a></li>
+            <li><code>semver 1.0.28</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/semver" target="_blank">https://github.com/dtolnay/semver</a></li>
+            <li><code>serde 1.0.230</code> — MIT OR Apache-2.0 — <a href="https://github.com/serde-rs/serde" target="_blank">https://github.com/serde-rs/serde</a></li>
+            <li><code>serde_core 1.0.230</code> — MIT OR Apache-2.0 — <a href="https://github.com/serde-rs/serde" target="_blank">https://github.com/serde-rs/serde</a></li>
+            <li><code>serde_derive 1.0.230</code> — MIT OR Apache-2.0 — <a href="https://github.com/serde-rs/serde" target="_blank">https://github.com/serde-rs/serde</a></li>
+            <li><code>serde_json 1.0.157</code> — MIT OR Apache-2.0 — <a href="https://github.com/serde-rs/json" target="_blank">https://github.com/serde-rs/json</a></li>
+            <li><code>serde_spanned 1.1.3</code> — MIT OR Apache-2.0 — <a href="https://github.com/toml-rs/toml" target="_blank">https://github.com/toml-rs/toml</a></li>
+            <li><code>sha2 0.11.3</code> — MIT OR Apache-2.0 — <a href="https://github.com/RustCrypto/hashes" target="_blank">https://github.com/RustCrypto/hashes</a></li>
+            <li><code>shlex 2.0.1</code> — MIT OR Apache-2.0 — <a href="https://github.com/comex/rust-shlex" target="_blank">https://github.com/comex/rust-shlex</a></li>
+            <li><code>syn 2.0.119</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/syn" target="_blank">https://github.com/dtolnay/syn</a></li>
+            <li><code>syn 3.0.10</code> — MIT OR Apache-2.0 — <a href="https://github.com/dtolnay/syn" target="_blank">https://github.com/dtolnay/syn</a></li>
+            <li><code>toml 1.2.3+spec-1.1.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/toml-rs/toml" target="_blank">https://github.com/toml-rs/toml</a></li>
+            <li><code>toml_datetime 1.1.3+spec-1.1.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/toml-rs/toml" target="_blank">https://github.com/toml-rs/toml</a></li>
+            <li><code>toml_parser 1.1.7+spec-1.1.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/toml-rs/toml" target="_blank">https://github.com/toml-rs/toml</a></li>
+            <li><code>toml_writer 1.2.0+spec-1.1.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/toml-rs/toml" target="_blank">https://github.com/toml-rs/toml</a></li>
+            <li><code>typed-path 0.13.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/chipsenkbeil/typed-path" target="_blank">https://github.com/chipsenkbeil/typed-path</a></li>
+            <li><code>typenum 1.20.1</code> — MIT OR Apache-2.0 — <a href="https://github.com/paholg/typenum" target="_blank">https://github.com/paholg/typenum</a></li>
+            <li><code>unicode-ident 1.0.27</code> — (MIT OR Apache-2.0) AND Unicode-3.0 — <a href="https://github.com/dtolnay/unicode-ident" target="_blank">https://github.com/dtolnay/unicode-ident</a></li>
+            <li><code>vswhom 0.1.0</code> — MIT — <a href="https://github.com/nabijaczleweli/vswhom.rs" target="_blank">https://github.com/nabijaczleweli/vswhom.rs</a></li>
+            <li><code>vswhom-sys 0.1.3</code> — MIT — <a href="https://github.com/nabijaczleweli/vswhom-sys.rs" target="_blank">https://github.com/nabijaczleweli/vswhom-sys.rs</a></li>
+            <li><code>wasm-bindgen 0.2.130</code> — MIT OR Apache-2.0 — <a href="https://github.com/wasm-bindgen/wasm-bindgen" target="_blank">https://github.com/wasm-bindgen/wasm-bindgen</a></li>
+            <li><code>wasm-bindgen-macro 0.2.130</code> — MIT OR Apache-2.0 — <a href="https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro" target="_blank">https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro</a></li>
+            <li><code>wasm-bindgen-macro-support 0.2.130</code> — MIT OR Apache-2.0 — <a href="https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support" target="_blank">https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support</a></li>
+            <li><code>wasm-bindgen-shared 0.2.130</code> — MIT OR Apache-2.0 — <a href="https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared" target="_blank">https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared</a></li>
+            <li><code>windows 0.61.3</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-collections 0.2.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-core 0.61.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-future 0.2.1</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-implement 0.60.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-interface 0.59.3</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-link 0.1.3</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-link 0.2.1</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-numerics 0.2.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-result 0.3.4</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-strings 0.4.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-sys 0.61.2</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>windows-threading 0.1.0</code> — MIT OR Apache-2.0 — <a href="https://github.com/microsoft/windows-rs" target="_blank">https://github.com/microsoft/windows-rs</a></li>
+            <li><code>winnow 1.0.5</code> — MIT — <a href="https://github.com/winnow-rs/winnow" target="_blank">https://github.com/winnow-rs/winnow</a></li>
+            <li><code>winreg 0.56.0</code> — MIT — <a href="https://github.com/gentoo90/winreg-rs" target="_blank">https://github.com/gentoo90/winreg-rs</a></li>
+            <li><code>zeroize 1.9.2</code> — Apache-2.0 OR MIT — <a href="https://github.com/RustCrypto/utils" target="_blank">https://github.com/RustCrypto/utils</a></li>
+            <li><code>zeroize_derive 1.5.0</code> — Apache-2.0 OR MIT — <a href="https://github.com/RustCrypto/utils" target="_blank">https://github.com/RustCrypto/utils</a></li>
+            <li><code>zip 9.9.0</code> — MIT — <a href="https://github.com/zip-rs/zip2" target="_blank">https://github.com/zip-rs/zip2</a></li>
+            <li><code>zmij 1.0.23</code> — MIT — <a href="https://github.com/dtolnay/zmij" target="_blank">https://github.com/dtolnay/zmij</a></li>
+            </ul>
+
+            <h4 id="sec5-7-unicode">5.7.1 unicode-ident - Unicode-3.0</h4>
+            <div class="project-info">
+                <p><strong>版权所有：</strong>Unicode, Inc.</p>
+                <p><strong>项目地址：</strong><a href="https://github.com/dtolnay/unicode-ident" target="_blank">https://github.com/dtolnay/unicode-ident</a></p>
+                <p><strong>许可证：</strong>Unicode License v3 (SPDX: Unicode-3.0)</p>
+            </div>
+            <div class="license-header">
+                <h2>UNICODE LICENSE V3</h2>
+                <h3>COPYRIGHT AND PERMISSION NOTICE</h3>
+            </div>
+            <p class="copyright-note">Copyright © 1991-2023 Unicode, Inc.</p>
+            <p>NOTICE TO USER: Carefully read the following legal agreement. BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.</p>
+            <p>Permission is hereby granted, free of charge, to any person obtaining a copy of data files and any associated documentation (the "Data Files") or software and any associated documentation (the "Software") to deal in the Data Files or Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, and/or sell copies of the Data Files or Software, and to permit persons to whom the Data Files or Software are furnished to do so, provided that either (a) this copyright and permission notice appear with all copies of the Data Files or Software, or (b) this copyright and permission notice appear in associated Documentation.</p>
+            <p>THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS.</p>
+            <p>IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA FILES OR SOFTWARE.</p>
+            <p>Except as contained in this notice, the name of a copyright holder shall not be used in advertising or otherwise to promote the sale, use or other dealings in these Data Files or Software without prior written authorization of the copyright holder.</p>
+        </article>
     </section>
 
     <!-- ==================== 6. 内置色彩方案 ==================== -->
@@ -1970,6 +2076,23 @@
                 it does prevent the creation of closed-source Nuitka itself except by the source code owner.</p>
         </article>
     </section>
+
+        <!-- 8.2 Rust 工具链 -->
+        <article id="sec8-2" class="license-section">
+            <h3>8.2 Rust 工具链</h3>
+            <div class="project-info">
+                <p><strong>版权所有：</strong>The Rust Project Developers</p>
+                <p><strong>项目地址：</strong><a href="https://github.com/rust-lang/rust" target="_blank">https://github.com/rust-lang/rust</a>
+                </p>
+                <p><strong>官网：</strong><a href="https://www.rust-lang.org/" target="_blank">https://www.rust-lang.org/</a></p>
+                <p><strong>许可证：</strong>MIT License 或 Apache License 2.0（双许可）</p>
+                <p><strong>用途：</strong>编译 Windows 安装器与卸载器（仅作为开发工具使用）</p>
+            </div>
+
+            <div class="note-box">
+                <p><strong>说明：</strong>Rust 工具链使用 MIT 与 Apache-2.0 双许可。完整的 MIT 与 Apache-2.0 许可证文本分别参见本文件<a href="#sec6-1">第6.1节</a>与<a href="#sec5-4">第5.4节</a>。</p>
+            </div>
+        </article>
 
     <!-- ==================== 9. 使用说明 ==================== -->
     <section id="sec9" class="license-section">

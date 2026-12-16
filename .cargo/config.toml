@@ -1,0 +1,4 @@
+# 本机若配置 rsproxy 镜像，提交前确认 installer-rs/Cargo.lock 仍保持官方 crates.io 源；CI 使用默认源
+# Windows 安装器/卸载器静态 CRT，避免依赖 VCRUNTIME140.dll 与 api-ms-win-crt-*
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
