@@ -1,11 +1,11 @@
 # 取色卡 (Color Card) — AI 协作入口
 
-图片颜色分析桌面应用：Python 3.11+ / PySide6 / PySide6-Fluent-Widgets，依赖管理使用 uv（`pyproject.toml` + `uv.lock`），支持 Nuitka / PyInstaller 打包。
+图片颜色分析桌面应用：Python 3.11+ / PySide6 / PySide6-Fluent-Widgets 主程序，Windows 安装器/卸载器使用 Rust（`installer-rs/`，Cargo）。Python 依赖管理使用 uv（`pyproject.toml` + `uv.lock`），支持 Nuitka / PyInstaller 打包。
 
 ## 规则入口（动手前先读）
 
 - **编码规则**：`文档/开发规范.md` 是唯一真源，开始编码 / 审查 / 提交任务前先读；与任何 skill 冲突时以它为准。领域细则为其分册，见下方文档路由表。
-- **依赖管理**：uv 是唯一的依赖管理工具，细则见《开发规范》§5.3、§8.3。
+- **依赖管理**：Python 主程序依赖用 uv（`pyproject.toml` + `uv.lock`），Rust 安装器/卸载器依赖用 Cargo（`installer-rs/Cargo.toml` + `Cargo.lock`，工具链版本见 `rust-toolchain.toml`），细则见《开发规范》§5.3、§8.3。
 
 ## 文档路由（按任务类型选读）
 
