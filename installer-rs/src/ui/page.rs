@@ -66,9 +66,9 @@ fn update(p: &mut Painter) {
     p.text(&version_line, tx(30.0), ty(155.0), 12.0, false, pal.sub, Align::Left);
     p.text("更新时将会：", tx(30.0), ty(186.0), 13.0, false, pal.fg, Align::Left);
     let hints = [
-        "· 关闭正在运行的取色卡",
-        "· 清空原安装目录后重新写入程序文件",
-        "· 保留已保存的配色与设置（位于用户目录）",
+        "• 关闭正在运行的取色卡",
+        "• 清空原安装目录后重新写入程序文件",
+        "• 保留已保存的配色与设置（位于用户目录）",
     ];
     for (index, hint) in hints.iter().enumerate() {
         p.text(

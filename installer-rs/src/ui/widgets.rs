@@ -394,7 +394,7 @@ impl<'a> Painter<'a> {
         self.text_vcenter(
             label,
             x + size + 8.0,
-            y + 2.5,
+            y,
             size,
             14.0,
             false,
