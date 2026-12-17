@@ -5,7 +5,7 @@ from datetime import datetime
 
 # 第三方库导入
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSplitter, QVBoxLayout, QWidget
 )
@@ -89,6 +89,7 @@ class GradientPreviewWidget(QWidget):
         self.setMinimumHeight(150)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.setMouseTracking(True)
         qconfig.themeChangedFinished.connect(self.update)
 
     def set_colors(self, colors: list[tuple[int, int, int]], mid_position: float | None = None):
@@ -119,20 +120,15 @@ class GradientPreviewWidget(QWidget):
         height = self.height()
         color_count = len(self._colors)
 
-        if color_count == 0:
-            return
-
-        bar_width = width / color_count
-
+        gradient = QLinearGradient(0, 0, width, 0)
         for i, (r, g, b) in enumerate(self._colors):
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(r, g, b))
-            x = i * bar_width
-            w = bar_width if i < color_count - 1 else width - x
-            painter.drawRect(int(x), 0, int(w) + 1, height)
+            gradient.setColorAt(i / (color_count - 1), QColor(r, g, b))
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.fillRect(0, 0, width, height, QBrush(gradient))
 
         if self._mid_position is not None:
-            self._draw_mid_indicator(painter, width, height)
+            self._draw_mid_indicator(painter)
 
     def _get_mid_block_index(self) -> int:
         """获取中间控制色在色卡序列中的索引
@@ -145,7 +141,12 @@ class GradientPreviewWidget(QWidget):
         block_index = round(self._mid_position * (color_count - 1))
         return max(1, min(color_count - 2, block_index))
 
-    def _draw_mid_indicator(self, painter: QPainter, width: int, height: int):
+    def _get_indicator_x(self) -> int:
+        """获取中间色指示器的X坐标，与色标位置一致"""
+        block_index = self._get_mid_block_index()
+        return round(self.width() * block_index / (len(self._colors) - 1))
+
+    def _draw_mid_indicator(self, painter: QPainter):
         """绘制中间色位置指示器"""
         from PySide6.QtGui import QPolygonF
         from PySide6.QtCore import QPointF
@@ -158,9 +159,7 @@ class GradientPreviewWidget(QWidget):
         if color_count < 2:
             return
 
-        block_index = self._get_mid_block_index()
-        bar_width = width / color_count
-        x = int(bar_width * block_index + bar_width / 2)
+        x = self._get_indicator_x()
         triangle_size = 8
 
         triangle = QPolygonF([
@@ -171,10 +170,9 @@ class GradientPreviewWidget(QWidget):
         painter.drawPolygon(triangle)
 
     def _get_block_index_from_x(self, x: int) -> int:
-        """根据鼠标X坐标计算色块索引（限制在起始和结束颜色之间）"""
+        """根据鼠标X坐标吸附到最近的色标索引（限制在起始和结束颜色之间）"""
         color_count = len(self._colors)
-        bar_width = self.width() / color_count
-        block_index = int(x / bar_width)
+        block_index = round(x * (color_count - 1) / self.width())
         return max(1, min(color_count - 2, block_index))
 
     def _get_position_from_block_index(self, block_index: int) -> float:
@@ -190,9 +188,7 @@ class GradientPreviewWidget(QWidget):
         if color_count < 2:
             return False
 
-        block_index = self._get_mid_block_index()
-        bar_width = self.width() / color_count
-        indicator_x = int(bar_width * block_index + bar_width / 2)
+        indicator_x = self._get_indicator_x()
 
         return abs(pos.x() - indicator_x) <= 15
 
