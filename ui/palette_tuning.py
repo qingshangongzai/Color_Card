@@ -833,6 +833,7 @@ class PaletteTuningInterface(QWidget):
             'base_rgb': self._config_manager.get(
                 'settings.palette_tuning_base_rgb', [63.75, 127.5, 127.5]
             ),
+            'edited': self._config_manager.get('settings.palette_tuning_edited', None),
             'count': self._config_manager.get('settings.palette_tuning_count', 6),
             'items': self._config_manager.get('settings.palette_tuning_items', []),
         }
@@ -854,6 +855,7 @@ class PaletteTuningInterface(QWidget):
         data = to_palette_tuning_storage(self._engine)
         self._config_manager.set('settings.palette_tuning_mode', data['mode'])
         self._config_manager.set('settings.palette_tuning_base_rgb', data['base_rgb'])
+        self._config_manager.set('settings.palette_tuning_edited', data['edited'])
         self._config_manager.set('settings.palette_tuning_count', len(self._engine.items))
         self._config_manager.set('settings.palette_tuning_items', data['items'])
         self._config_manager.save()

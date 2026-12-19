@@ -836,18 +836,25 @@ def _is_finite_number(v: object) -> bool:
 def to_storage(engine: PaletteTuningEngine) -> dict:
     """将引擎状态导出为可 JSON 序列化的存储结构
 
-    不含 edited（重启后从 base_rgb 反算可接受，仅影响显示细节）。
+    含 edited：用户编辑中的基色通道（模式 + 通道值），重建后原样恢复；
+    联动配色相对这组通道计算，缺失时基色越 sRGB 色域会因反算而改变卡片最终色。
 
     Args:
         engine: 调色板引擎
 
     Returns:
         dict: {'mode': str, 'base_rgb': [r, g, b],
+               'edited': {'mode': str, 'channels': {…}} | None,
                'items': [{'locked': bool, 'offset': {…}, 'absolute': {…} | None}]}
     """
+    edited: dict | None = None
+    if engine._edited is not None:
+        edited_mode, channels = engine._edited
+        edited = {'mode': edited_mode, 'channels': dict(channels)}
     return {
         'mode': engine.mode,
         'base_rgb': list(engine.base_rgb),
+        'edited': edited,
         'items': [
             {
                 'locked': item.is_locked,
@@ -879,6 +886,42 @@ def _parse_storage_base_rgb(raw_rgb: object) -> tuple[float, float, float] | Non
         _clamp(float(raw_rgb[1]), 0.0, 255.0),
         _clamp(float(raw_rgb[2]), 0.0, 255.0),
     )
+
+
+def _parse_storage_edited(raw_edited: object) -> tuple[str, dict[str, float]] | None:
+    """解析并校验存储的编辑基色通道
+
+    Args:
+        raw_edited: 存储中的 edited 字段（缺失或 None 表示未编辑）
+
+    Returns:
+        tuple[str, dict[str, float]] | None: 模式键与通道值；未编辑返回 None
+
+    Raises:
+        TypeError: 字段类型非法
+        ValueError: 模式 / 通道键 / 数值非法
+    """
+    if raw_edited is None:
+        return None
+    if not isinstance(raw_edited, dict):
+        raise TypeError("编辑通道字段类型非法")
+    mode_key = raw_edited.get('mode')
+    channels = raw_edited.get('channels')
+    if not isinstance(mode_key, str) or mode_key not in MODES:
+        raise ValueError(f"编辑通道模式非法: {mode_key!r}")
+    if not isinstance(channels, dict):
+        raise TypeError("编辑通道值类型非法")
+    mode = MODES[mode_key]
+    channel_keys = {c.key for c in mode.channels}
+    if set(channels.keys()) != channel_keys:
+        raise ValueError(
+            f"编辑通道键与模式 {mode_key} 不符: {sorted(map(str, channels.keys()))}"
+        )
+    if not all(_is_finite_number(channels[k]) for k in channel_keys):
+        raise ValueError("编辑通道数值类型非法")
+    return mode_key, {
+        c.key: _clamp(float(channels[c.key]), c.min, c.max) for c in mode.channels
+    }
 
 
 def _parse_storage_items(
@@ -937,7 +980,8 @@ def from_storage(data: dict) -> PaletteTuningEngine:
 
     Args:
         data: to_storage 产出的存储结构；items 为空时可选 'count' 键生效
-              （对应默认配置「全联动偏移 0」的持久化形态）
+              （对应默认配置「全联动偏移 0」的持久化形态）；'edited' 可缺省，
+              缺失或为 None 时由 base_rgb 反算基色通道
 
     Returns:
         PaletteTuningEngine: 重建后的引擎
@@ -959,6 +1003,11 @@ def from_storage(data: dict) -> PaletteTuningEngine:
     if base_rgb is None:
         return fallback(f"基色 RGB 非法: {raw_rgb!r}")
 
+    try:
+        edited = _parse_storage_edited(data.get('edited'))
+    except (TypeError, ValueError) as e:
+        return fallback(f"编辑通道校验失败: {e}")
+
     raw_items = data.get('items')
     if raw_items is None:
         raw_items = []
@@ -974,6 +1023,7 @@ def from_storage(data: dict) -> PaletteTuningEngine:
     engine = PaletteTuningEngine()
     engine._mode = mode_key
     engine._base_rgb = base_rgb
+    engine._edited = edited
     if parsed:
         engine._items = [
             TuningItem(

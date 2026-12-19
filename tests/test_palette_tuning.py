@@ -6,6 +6,7 @@ edited 机制、序列化往返、core.color 浮点重构行为保持。
 """
 
 # 标准库导入
+import json
 import sys
 from pathlib import Path
 
@@ -870,9 +871,10 @@ class TestStorage:
         engine = PaletteTuningEngine()
         engine.lock_item(1)
         data = to_storage(engine)
-        assert set(data) == {'mode', 'base_rgb', 'items'}
+        assert set(data) == {'mode', 'base_rgb', 'edited', 'items'}
         assert data['mode'] == 'hsb'
         assert len(data['base_rgb']) == 3
+        assert data['edited'] is None
         assert len(data['items']) == 6
         assert set(data['items'][0]) == {'locked', 'offset', 'absolute'}
         assert data['items'][0]['locked'] is True
@@ -925,6 +927,28 @@ class TestStorage:
             assert dst.absolute == src.absolute
             assert max(abs(a - b) for a, b in zip(dst.final_rgb, src.final_rgb)) < 2.0
 
+    def test_storage_round_trip_keeps_edited_base(self):
+        """LAB 基色越 sRGB 色域时，编辑中的通道随存储恢复，卡片最终色不变"""
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#424242')
+        engine.switch_mode('lab')
+        engine.set_base_channel('a', 100.0)
+        engine.set_param(1, 'a', 20.0)
+        restored = from_storage(json.loads(json.dumps(to_storage(engine))))
+        assert restored.base_channels() == engine.base_channels()
+        assert restored.items[0].offset == engine.items[0].offset
+        assert restored.items[0].final_rgb == engine.items[0].final_rgb
+
+    def test_storage_round_trip_keeps_edited_of_other_mode(self):
+        """编辑通道独立于当前模式保存，切回原模式后仍返回用户所设值"""
+        engine = PaletteTuningEngine()
+        engine.set_base_channel('h', 360.0)
+        engine.switch_mode('rgb')
+        restored = from_storage(to_storage(engine))
+        assert restored._edited == engine._edited
+        restored.switch_mode('hsb')
+        assert restored.base_channels()['h'] == 360.0
+
     def test_from_storage_count_key_when_items_empty(self):
         """items 为空 = 全联动偏移 0 形态，count 键此时生效"""
         data = {'mode': 'hsb', 'base_rgb': [64.0, 128.0, 128.0], 'items': [], 'count': 9}
@@ -975,6 +999,16 @@ class TestStorage:
 
     def test_from_storage_nan_falls_back(self):
         data = {'mode': 'hsb', 'base_rgb': [float('nan'), 2.0, 3.0], 'items': []}
+        engine = from_storage(data)
+        assert hex_now(engine.base_rgb) == '#408080'
+
+    def test_from_storage_invalid_edited_falls_back(self):
+        data = {
+            'mode': 'hsb',
+            'base_rgb': [1.0, 2.0, 3.0],
+            'edited': {'mode': 'lab', 'channels': {'l': 1.0}},
+            'items': [],
+        }
         engine = from_storage(data)
         assert hex_now(engine.base_rgb) == '#408080'
 
