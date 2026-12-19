@@ -363,8 +363,8 @@ MODES: dict[str, ModeSpec] = {
         label='LAB',
         channels=(
             _channel('l', 0, 100, 100, False, 0),
-            _channel('a', -128, 127, 128, False, 1),
-            _channel('b', -128, 127, 128, False, 1),
+            _channel('a', -128, 127, 128, False, 0),
+            _channel('b', -128, 127, 128, False, 0),
         ),
         from_rgb=rgb_to_lab,
         to_rgb=_lab_to_rgb_float,

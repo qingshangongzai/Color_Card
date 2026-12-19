@@ -61,8 +61,8 @@ class TestRoundPrec:
     def test_half_away_from_zero(self, value, expected):
         assert _round_prec(value, 0) == expected
 
-    def test_lab_dec1(self):
-        """LAB a/b 保留 1 位小数，且不触发银行家舍入"""
+    def test_one_decimal_rounding(self):
+        """1 位小数舍入同样不触发银行家舍入"""
         assert _round_prec(1.25, 1) == 1.3    # round(1.25, 1) = 1.2
         assert _round_prec(-1.25, 1) == -1.2
         assert _round_prec(12.34, 1) == 12.3
@@ -324,8 +324,8 @@ class TestEffectiveBounds:
         engine.switch_mode('lab')
         lo, hi = engine.offset_bounds(engine.items[0], 'b')
         assert hi == pytest.approx(128.0)
-        assert lo == pytest.approx(round(lo, 1))
-        assert hi == pytest.approx(round(hi, 1))
+        assert lo == pytest.approx(round(lo))
+        assert hi == pytest.approx(round(hi))
 
     def test_bounds_locked_is_channel_range(self):
         engine = PaletteTuningEngine()
@@ -344,21 +344,21 @@ class TestLabFlatBounds:
         engine.switch_mode('lab')
         item = engine.items[0]
         assert engine.offset_bounds(item, 'l') == pytest.approx((-93.0, 8.0))
-        assert engine.offset_bounds(item, 'a') == pytest.approx((-90.3, 128.0))
-        assert engine.offset_bounds(item, 'b') == pytest.approx((-19.4, 128.0))
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-91.0, 128.0))
+        assert engine.offset_bounds(item, 'b') == pytest.approx((-20.0, 128.0))
         engine.set_param(1, 'b', -80.0)
-        assert item.offset['b'] == pytest.approx(-19.4)
+        assert item.offset['b'] == pytest.approx(-20.0)
         assert hex_now(item.final_rgb) == '#00FFFF'
         engine.step_param(1, 'b', -1)
-        assert item.offset['b'] == pytest.approx(-19.4)
+        assert item.offset['b'] == pytest.approx(-20.0)
 
     def test_default_base_unchanged(self):
         engine = PaletteTuningEngine()
         engine.switch_mode('lab')
         item = engine.items[0]
         assert engine.offset_bounds(item, 'l') == pytest.approx((-50.0, 51.0))
-        assert engine.offset_bounds(item, 'a') == pytest.approx((-107.7, 128.0))
-        assert engine.offset_bounds(item, 'b') == pytest.approx((-121.7, 128.0))
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-108.0, 128.0))
+        assert engine.offset_bounds(item, 'b') == pytest.approx((-122.0, 128.0))
 
     def test_middle_flat_run_passable(self):
         engine = PaletteTuningEngine()
@@ -376,12 +376,12 @@ class TestLabFlatBounds:
         engine.switch_mode('lab')
         item = engine.items[0]
         engine.set_param(1, 'b', -15.0)
-        assert engine.offset_bounds(item, 'a') == pytest.approx((-3.1, 128.0))
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-4.0, 128.0))
         engine.set_param(1, 'a', -90.0)
-        assert item.offset['a'] == pytest.approx(-3.1)
-        assert engine.offset_bounds(item, 'b') == pytest.approx((-14.9, 128.0))
+        assert item.offset['a'] == pytest.approx(-4.0)
+        assert engine.offset_bounds(item, 'b') == pytest.approx((-14.0, 128.0))
         assert item.offset['b'] == pytest.approx(-15.0)
-        assert engine.effective_offset(item, 'b') == pytest.approx(-14.9)
+        assert engine.effective_offset(item, 'b') == pytest.approx(-14.0)
         engine.set_param(1, 'a', 0.0)
         assert engine.effective_offset(item, 'b') == pytest.approx(-15.0)
         assert hex_now(item.final_rgb) == '#39FFFF'
@@ -392,7 +392,7 @@ class TestLabFlatBounds:
         engine.switch_mode('lab')
         item = engine.items[0]
         assert engine.offset_bounds(item, 'a') == pytest.approx((-128.0, 47.0))
-        assert engine.offset_bounds(item, 'b')[1] == pytest.approx(0.1)
+        assert engine.offset_bounds(item, 'b')[1] == pytest.approx(1.0)
 
     def test_locked_lab_is_channel_range(self):
         engine = PaletteTuningEngine()
