@@ -14,31 +14,61 @@ from datetime import datetime
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QSlider, QSplitter, QStyle, QStyleOptionSlider,
-    QVBoxLayout, QWidget
+    QApplication,
+    QDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSlider,
+    QSplitter,
+    QStyle,
+    QStyleOptionSlider,
+    QVBoxLayout,
+    QWidget,
 )
 from qfluentwidgets import (
-    FluentIcon, InfoBar, InfoBarPosition, PushButton, ScrollArea,
-    ScrollBarHandleDisplayMode, SegmentedWidget, Slider, ToolButton,
-    TransparentToolButton, isDarkTheme, qconfig
+    FluentIcon,
+    InfoBar,
+    InfoBarPosition,
+    PushButton,
+    ScrollArea,
+    ScrollBarHandleDisplayMode,
+    SegmentedWidget,
+    Slider,
+    ToolButton,
+    TransparentToolButton,
+    isDarkTheme,
+    qconfig,
 )
 
 # 项目模块导入
 from core import (
-    MODES, PaletteTuningEngine, TuningItem, get_color_info, get_config_manager,
-    hex_now, hex_to_rgb, parse_hex_input, from_palette_tuning_storage,
-    to_palette_tuning_storage
+    MODES,
+    PaletteTuningEngine,
+    TuningItem,
+    from_palette_tuning_storage,
+    get_color_info,
+    get_config_manager,
+    hex_now,
+    hex_to_rgb,
+    parse_hex_input,
+    to_palette_tuning_storage,
 )
-from core.palette_tuning import MAX_COUNT, MIN_COUNT
 from core.logger import get_logger, log_user_action
+from core.palette_tuning import BOUNDARY_EPSILON, MAX_COUNT, MIN_COUNT
 from ui.cards import BaseCard
-from utils import tr, get_locale_manager
+from utils import get_locale_manager, tr
 from utils.theme_colors import (
-    get_accent_color, get_border_color, get_invalid_input_border_color,
-    get_locked_card_background_color, get_locked_tag_color,
-    get_picker_fill_color, get_placeholder_color, get_secondary_text_color,
-    get_text_color
+    get_accent_color,
+    get_border_color,
+    get_invalid_input_border_color,
+    get_locked_card_background_color,
+    get_locked_tag_color,
+    get_picker_fill_color,
+    get_placeholder_color,
+    get_secondary_text_color,
+    get_text_color,
 )
 
 logger = get_logger("palette_tuning_ui")
@@ -57,7 +87,7 @@ HEX_INVALID_FLASH_MS = 700      # 非法 HEX 红框停留时长
 INFOBAR_DURATION_MS = 2000      # InfoBar 显示时长
 REPEAT_DELAY_MS = 400           # 步进按钮长按连发延迟
 REPEAT_INTERVAL_MS = 90         # 步进按钮连发间隔
-BOUNDARY_EPSILON = 1e-9         # 步进边界判定容差
+DISABLED_OPACITY = 0.4          # 禁用态滑块与轨道的绘制不透明度
 
 _NUM_RE = re.compile(r'^-?\d+(\.\d+)?$')
 
@@ -81,8 +111,7 @@ def _parse_num_loose(text: str | None) -> float | None:
     if text is None:
         return None
     cleaned = re.sub(r'[()\s]', '', str(text))
-    if cleaned.startswith('+'):
-        cleaned = cleaned[1:]
+    cleaned = cleaned.removeprefix('+')
     if not _NUM_RE.match(cleaned):
         return None
     return float(cleaned)
@@ -104,6 +133,9 @@ def _input_style_sheet(invalid: bool = False) -> str:
         QLineEdit:focus {{
             border: 2px solid {get_accent_color().name()};
         }}
+        QLineEdit:disabled {{
+            color: {get_text_color(secondary=True).name()};
+        }}
     """
 
 
@@ -120,28 +152,41 @@ def _track_colors(spec, ch_vec: dict[str, float], mode) -> list[str]:
     return stops
 
 
-def _linked_track_colors(
-    spec,
-    item: TuningItem,
-    mode,
-    base_ch: dict[str, float],
-) -> list[str]:
-    """联动模式轨道渐变：当前通道偏移从下限到上限时对应的真实颜色"""
+def _even_stops(colors: list[str]) -> list[tuple[float, str]]:
+    """等距停点：三段真实颜色渐变与 H 彩虹沿用等距排布"""
+    last = len(colors) - 1
+    return [(index / last if last else 0.0, color) for index, color in enumerate(colors)]
+
+
+def _current_channels(mode, item: TuningItem, base_ch: dict[str, float]) -> dict[str, float]:
+    """卡片当前最终通道值（其余通道保持当前显示值，供合成轨道颜色）"""
     current: dict[str, float] = {}
     for channel in mode.channels:
         value = base_ch[channel.key] + item.offset[channel.key]
         current[channel.key] = value % 360 if channel.circular else max(
             channel.min, min(channel.max, value)
         )
+    return current
 
-    stops: list[str] = []
-    for offset in (-spec.off_max, 0.0, spec.off_max):
+
+def _linked_track_stops(spec, mode, base_ch, current, lo, hi) -> list[tuple[float, str]]:
+    """联动模式轨道停点：位置 = 偏移量在 ±off_max 上的占比，可调范围之外为纯色"""
+    def color_at(offset: float) -> str:
         ch = dict(current)
-        value = base_ch[spec.key] + offset
-        ch[spec.key] = max(spec.min, min(spec.max, value))
-        rgb = mode.to_rgb(*(ch[c.key] for c in mode.channels))
-        stops.append(hex_now(rgb))
-    return stops
+        ch[spec.key] = max(spec.min, min(spec.max, base_ch[spec.key] + offset))
+        return hex_now(mode.to_rgb(*(ch[c.key] for c in mode.channels)))
+
+    def position(offset: float) -> float:
+        return (offset + spec.off_max) / (2 * spec.off_max)
+
+    stops = [
+        (0.0, color_at(lo)), (position(lo), color_at(lo)), (0.5, color_at(0.0)),
+        (position(hi), color_at(hi)), (1.0, color_at(hi)),
+    ]
+    return [
+        stop for index, stop in enumerate(stops)
+        if index == 0 or stop[0] > stops[index - 1][0] + BOUNDARY_EPSILON
+    ]
 
 
 def _copy_hex(hex_value: str, source: QWidget):
@@ -274,19 +319,21 @@ class ChannelSlider(QSlider):
 
     def __init__(self, parent=None):
         super().__init__(Qt.Orientation.Horizontal, parent)
-        self._stops: list[str] = []
+        self._stops: list[tuple[float, str]] = []
         self.setFixedHeight(22)
         self.setMinimumWidth(24)
 
-    def set_track_colors(self, colors: list[str]):
-        """设置轨道渐变色"""
-        self._stops = list(colors)
+    def set_track_stops(self, stops: list[tuple[float, str]]):
+        """设置轨道渐变停点（位置 0~1 与颜色）"""
+        self._stops = list(stops)
         self.update()
 
     def paintEvent(self, event):
         """绘制渐变轨道 + 圆形手柄"""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(DISABLED_OPACITY)
 
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
@@ -302,9 +349,8 @@ class ChannelSlider(QSlider):
 
         gradient = QLinearGradient(track.left(), 0, track.right(), 0)
         if self._stops:
-            last = len(self._stops) - 1
-            for index, color in enumerate(self._stops):
-                gradient.setColorAt(index / last if last else 0.0, QColor(color))
+            for position, color in self._stops:
+                gradient.setColorAt(position, QColor(color))
         else:
             gradient.setColorAt(0.0, get_border_color())
 
@@ -365,9 +411,10 @@ class RepeatToolButton(TransparentToolButton):
 class TuneChannelRow(QWidget):
     """配色卡片的单个通道行：滑块 + 步进按钮 + 数值框"""
 
-    def __init__(self, spec, card, parent=None):
+    def __init__(self, spec, engine: PaletteTuningEngine, card, parent=None):
         super().__init__(parent)
         self._spec = spec
+        self._engine = engine
         self._card = card
         self._updating = False
 
@@ -407,36 +454,40 @@ class TuneChannelRow(QWidget):
             f"color: {get_secondary_text_color().name()}; font-size: 11px;"
         )
 
-    def refresh(self, item: TuningItem, mode, base_ch: dict[str, float]):
-        """按条目当前状态刷新滑块 / 数值框 / 轨道"""
+    def refresh(self, item: TuningItem, mode, base_ch: dict[str, float], dead: frozenset[str]):
+        """按条目当前状态刷新滑块 / 数值框 / 步进按钮 / 轨道
+
+        联动行显示与步进起点的值取 effective_offset；滑块量程保持 ±off_max（轨道刻度完整），
+        可调范围由引擎在写入时钳制；失效行整行禁用，数字不因置灰而改写。
+        """
         spec = self._spec
-        locked = item.is_locked
-        if locked:
-            assert item.absolute is not None, "锁定项必须已有绝对值"
-            value = item.absolute[spec.key]
-        else:
-            value = item.offset[spec.key]
-        lo, hi = (spec.min, spec.max) if locked else (-spec.off_max, spec.off_max)
+        value = self._engine.effective_offset(item, spec.key)
+        lo, hi = self._engine.offset_bounds(item, spec.key)
+        is_dead = spec.key in dead
 
         self._updating = True
-        self._slider.setRange(int(lo), int(hi))
+        span = (spec.min, spec.max) if item.is_locked else (-spec.off_max, spec.off_max)
+        self._slider.setRange(int(span[0]), int(span[1]))
         self._slider.setValue(int(_round_prec(value, 0)))
         self._updating = False
 
         if not self._num.hasFocus():
             self._num.setText(_fmt_val(value, spec.dec))
 
-        self._dec_btn.setEnabled(not (value <= lo + BOUNDARY_EPSILON))
-        self._inc_btn.setEnabled(not (value >= hi - BOUNDARY_EPSILON))
+        self._slider.setEnabled(not is_dead)
+        self._num.setEnabled(not is_dead)
+        self._dec_btn.setEnabled(not is_dead and not (value <= lo + BOUNDARY_EPSILON))
+        self._inc_btn.setEnabled(not is_dead and not (value >= hi - BOUNDARY_EPSILON))
 
         if spec.circular:
-            colors = list(RAINBOW_STOPS)
-        elif locked:
+            stops = _even_stops(list(RAINBOW_STOPS))
+        elif item.is_locked:
             assert item.absolute is not None, "锁定项必须已有绝对值"
-            colors = _track_colors(spec, item.absolute, mode)
+            stops = _even_stops(_track_colors(spec, item.absolute, mode))
         else:
-            colors = _linked_track_colors(spec, item, mode, base_ch)
-        self._slider.set_track_colors(colors)
+            current = _current_channels(mode, item, base_ch)
+            stops = _linked_track_stops(spec, mode, base_ch, current, lo, hi)
+        self._slider.set_track_stops(stops)
 
     def _on_slider_changed(self, value: int):
         if self._updating:
@@ -548,7 +599,7 @@ class TuneCard(BaseCard):
         self._rows = []
         mode = MODES[self._engine.mode]
         for spec in mode.channels:
-            row = TuneChannelRow(spec, self, self._rows_container)
+            row = TuneChannelRow(spec, self._engine, self, self._rows_container)
             self._rows.append(row)
             self._rows_layout.addWidget(row)
 
@@ -598,8 +649,9 @@ class TuneCard(BaseCard):
         self._apply_card_style()
 
         base_ch = self._engine.base_channels()
+        dead = self._engine.dead_channels(self._item)
         for row in self._rows:
-            row.refresh(self._item, mode, base_ch)
+            row.refresh(self._item, mode, base_ch, dead)
 
     def set_param(self, key: str, value: float):
         """写入联动偏移 / 独立绝对值"""
@@ -719,7 +771,7 @@ class BaseChannelRow(QWidget):
         self._updating = False
         if not self._num.hasFocus():
             self._num.setText(_fmt_val(value, self._spec.dec))
-        self._slider.set_track_colors(track_colors)
+        self._slider.set_track_stops(_even_stops(track_colors))
 
     def _on_slider_changed(self, value: int):
         if self._updating:
