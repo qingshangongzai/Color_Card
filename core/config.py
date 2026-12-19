@@ -92,6 +92,7 @@ class ConfigManager(QObject):
                 "gradient_mode": "gradient",
                 "palette_tuning_mode": "hsb",
                 "palette_tuning_base_rgb": [63.75, 127.5, 127.5],
+                "palette_tuning_edited": None,
                 "palette_tuning_count": 6,
                 "palette_tuning_items": [],
                 "dominant_color_algorithm": "mmcq",

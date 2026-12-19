@@ -11,14 +11,14 @@
 # 标准库导入
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 # 项目模块导入
 from .color import (
     _cmyk_to_rgb_float,
-    _hsl_to_rgb_float,
     _hsb_to_rgb_float,
+    _hsl_to_rgb_float,
     _lab_to_rgb_float,
     hex_to_rgb,
     rgb_to_cmyk,
@@ -37,6 +37,8 @@ MIN_COUNT = 3       # 配色数量下限
 MAX_COUNT = 12      # 配色数量上限
 DEFAULT_COUNT = 6   # 默认配色数量
 STEP = 1.0          # 步进幅度（原型 STEP=1）
+BOUNDARY_EPSILON = 1e-9  # 边界判定容差：步进边界、失效判定、可调范围取整共用
+PERCENT_MAX = 100.0      # HSB / HSL / CMYK 百分比通道的上限
 
 # 卡片名称中文数字（与原型 NAME_LIST 一致；UI 层显示时用多语言键 palette_tuning.item_name 覆盖）
 _NAME_LIST = ('一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二')
@@ -89,8 +91,9 @@ class ModeSpec:
 class TuningItem:
     """单个配色条目
 
-    联动模式存 offset（相对基色的逐通道偏移量），锁定模式存 absolute
-    （绝对通道值）；final_rgb 为最终颜色的浮点 RGB，是显示层唯一事实来源。
+    联动模式存 offset（相对基色的逐通道偏移量，可能含因基色移动或成分消失
+    而暂未生效的部分），锁定模式存 absolute（绝对通道值）；final_rgb 为最终
+    颜色的浮点 RGB，是显示层唯一事实来源。
     """
 
     id: int
@@ -145,6 +148,50 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
+def _floor_step(v: float, dec: int) -> float:
+    """向下取整到显示精度步长（可调范围的下界）"""
+    step = 10 ** -dec
+    return _round_prec(math.floor(v / step + BOUNDARY_EPSILON) * step, dec)
+
+
+def _ceil_step(v: float, dec: int) -> float:
+    """向上取整到显示精度步长（可调范围的上界）"""
+    step = 10 ** -dec
+    return _round_prec(math.ceil(v / step - BOUNDARY_EPSILON) * step, dec)
+
+
+def _flat_run_start(
+    rgb_at: Callable[[float], tuple[float, float, float]], end: float
+) -> float:
+    """从一侧范围的尽头按整数步向内，找最后一段「颜色完全不变」的起点的偏移量
+
+    偏移量按整数写入，整数步就是最小可写入步长。逐点合成颜色并与尽头颜色比较，
+    不依赖颜色沿偏移单调。整侧都不变时返回 0.0。
+
+    Args:
+        rgb_at: 按指定偏移量合成颜色的函数
+        end: 该侧边界的偏移量（非 0 的整数）
+
+    Returns:
+        float: 最后一段不变区的起点偏移量（与 end 同号，绝对值不大于 end）
+    """
+    side = 1.0 if end > 0 else -1.0
+    end_rgb = rgb_at(end)
+
+    def same(offset: float) -> bool:
+        return max(abs(x - y) for x, y in zip(rgb_at(offset), end_rgb)) < BOUNDARY_EPSILON
+
+    pos = abs(end)
+    while pos > 0:
+        inner = max(0.0, pos - 1.0)
+        if not same(side * inner):
+            break
+        pos = inner
+    if pos == 0.0:
+        return 0.0
+    return side * pos
+
+
 def hex_now(rgb: tuple[float, float, float]) -> str:
     """浮点 RGB 转 HEX（显示层取整：单通道 round + cl255，大写补零）
 
@@ -179,13 +226,62 @@ def parse_hex_input(text: str | None) -> str | None:
     if text is None:
         return None
     s = str(text).strip()
-    if s.startswith('#'):
-        s = s[1:]
+    s = s.removeprefix('#')
     if _HEX3_RE.match(s):
         s = ''.join(ch * 2 for ch in s)
     if not _HEX6_RE.match(s):
         return None
     return '#' + s.upper()
+
+
+# ==================== 失效判定 ====================
+
+def _dead_hsb(ch: dict[str, float]) -> frozenset[str]:
+    """HSB：无饱和度或纯黑时色相对颜色无影响；纯黑时饱和度无影响"""
+    dead = {'h'} if ch['s'] <= BOUNDARY_EPSILON or ch['v'] <= BOUNDARY_EPSILON else set()
+    if ch['v'] <= BOUNDARY_EPSILON:
+        dead.add('s')
+    return frozenset(dead)
+
+
+def _dead_hsl(ch: dict[str, float]) -> frozenset[str]:
+    """HSL：无饱和度或纯黑纯白时色相对颜色无影响；纯黑纯白时饱和度无影响"""
+    extreme = ch['l'] <= BOUNDARY_EPSILON or ch['l'] >= PERCENT_MAX - BOUNDARY_EPSILON
+    dead = {'h'} if ch['s'] <= BOUNDARY_EPSILON or extreme else set()
+    if extreme:
+        dead.add('s')
+    return frozenset(dead)
+
+
+def _dead_cmyk(ch: dict[str, float]) -> frozenset[str]:
+    """CMYK：K=100 时 C/M/Y 无影响；C/M/Y 均为 100 时 K 无影响"""
+    full = PERCENT_MAX - BOUNDARY_EPSILON
+    dead = {'c', 'm', 'y'} if ch['k'] >= full else set()
+    if all(ch[k] >= full for k in 'cmy'):
+        dead.add('k')
+    return frozenset(dead)
+
+
+_DEAD_RULES: dict[str, Callable[[dict[str, float]], frozenset[str]]] = {
+    'hsb': _dead_hsb, 'hsl': _dead_hsl, 'cmyk': _dead_cmyk,
+}
+
+
+def dead_channel_keys(mode_key: str, final_ch: dict[str, float]) -> frozenset[str]:
+    """判定一组通道值下哪些通道对颜色无影响（整条失效）
+
+    LAB 不登记规则：LAB 没有「一行两侧都失效」的状态，不变区都是单侧的，
+    由可调边界收窄处理（见 PaletteTuningEngine.offset_bounds）。
+
+    Args:
+        mode_key: 色彩模式键
+        final_ch: 被判定对象自身的通道值（引擎方法用卡片通道值，解锁 / 切换模式用反算值）
+
+    Returns:
+        frozenset[str]: 失效通道键集合
+    """
+    rule = _DEAD_RULES.get(mode_key)
+    return rule(final_ch) if rule else frozenset()
 
 
 # ==================== 模式注册表 ====================
@@ -260,8 +356,8 @@ MODES: dict[str, ModeSpec] = {
         label='LAB',
         channels=(
             _channel('l', 0, 100, 100, False, 0),
-            _channel('a', -128, 127, 128, False, 1),
-            _channel('b', -128, 127, 128, False, 1),
+            _channel('a', -128, 127, 128, False, 0),
+            _channel('b', -128, 127, 128, False, 0),
         ),
         from_rgb=rgb_to_lab,
         to_rgb=_lab_to_rgb_float,
@@ -286,10 +382,13 @@ MODES: dict[str, ModeSpec] = {
 class PaletteTuningEngine:
     """动态色彩微调调色板引擎（状态 + 全部写入口）
 
-    写入口语义与原型 JS 一一对应：
+    写入口语义：
     - set_base_channel / set_base_hex / set_param / step_param 写后重算 final_rgb；
     - switch_mode / lock_item / unlock_item 不重算 final_rgb
-      （零跳变由构造保证：只重算 offset / absolute）。
+      （零跳变由构造保证：只重算 offset / absolute）；
+    - 联动项写入与显示均按当前可写入范围钳制（见 offset_bounds / effective_offset）；
+    - 解锁时保留整条失效通道的偏移（颜色里没有信息，反算无意义）；
+    - 切换模式时整条失效的联动通道偏移归零。
     """
 
     def __init__(self) -> None:
@@ -321,14 +420,77 @@ class PaletteTuningEngine:
         """配色条目列表（按显示顺序；结构由引擎维护，外部不得增删）"""
         return self._items
 
+    def offset_bounds(self, item: TuningItem, key: str) -> tuple[float, float]:
+        """通道当前可写入的范围
+
+        锁定项为通道范围；联动项环形通道为 ±off_max；联动项非环形通道按基色剩余空间收窄，
+        取「首个触及通道上下限的那一步」为界（下界向下、上界向上取整到显示精度步长），
+        保证顶格颜色调得到、其外一步都进不来。LAB 在此基础上再把每一侧收到
+        「最后一段不变区」的起点（见 _lab_flat_bounds）。
+
+        Args:
+            item: 配色条目
+            key: 通道键（当前模式的通道）
+
+        Returns:
+            tuple[float, float]: (下界, 上界)
+        """
+        spec = MODES[self._mode].channel_of(key)
+        if item.is_locked:
+            return spec.min, spec.max
+        if spec.circular:
+            return -spec.off_max, spec.off_max
+        base = self.base_channels()
+        lo = max(-spec.off_max, _floor_step(spec.min - base[key], spec.dec))
+        hi = min(spec.off_max, _ceil_step(spec.max - base[key], spec.dec))
+        if self._mode == 'lab':
+            lo, hi = self._lab_flat_bounds(item, key, lo, hi)
+        return lo, hi
+
+    def effective_offset(self, item: TuningItem, key: str) -> float:
+        """当前生效的偏移值：界面显示与步进起点的唯一取用入口
+
+        锁定项为绝对值；联动项为存储偏移压到当前可写入范围，越界部分留在存储中、不显示。
+
+        Args:
+            item: 配色条目
+            key: 通道键（当前模式的通道）
+
+        Returns:
+            float: 生效偏移值
+        """
+        if item.is_locked:
+            assert item.absolute is not None, "锁定项必须已有绝对值（lock_item 保证）"
+            return item.absolute[key]
+        lo, hi = self.offset_bounds(item, key)
+        return _clamp(item.offset[key], lo, hi)
+
+    def dead_channels(self, item: TuningItem) -> frozenset[str]:
+        """联动项当前对颜色无影响的通道（整条失效）；锁定项恒为空
+
+        按卡片自身的通道值判定，不能用颜色反算值：CMYK 通道有冗余，反算值与用户所设
+        通道值可以不一致，按反算判定会漏判 K、误判 C/M/Y。
+
+        Args:
+            item: 配色条目
+
+        Returns:
+            frozenset[str]: 失效通道键集合
+        """
+        if item.is_locked:
+            return frozenset()
+        return dead_channel_keys(
+            self._mode, self._composed_channels(item, self.base_channels())
+        )
+
     # ---- 基色读 ----
 
     def base_channels(self, mode_key: str | None = None) -> dict[str, float]:
         """基色通道向量（唯一取用入口）
 
-        同模式优先返回用户亲手编辑的那组通道值（edited 机制，避免两类
-        可感知 bug：CMYK 反算强制 min(C,M,Y)=0、H=360 反算必然归 0），
-        否则由基色 RGB 按指定模式反算。
+        同模式优先返回用户亲手编辑的那组通道值（edited 机制：避免 CMYK 反算
+        强制 min(C,M,Y)=0、H=360 反算必然归 0、LAB 超出 sRGB 色域时其它通道
+        被截断后的反算值带走），否则由基色 RGB 按指定模式反算。
 
         Args:
             mode_key: 目标模式键，None 表示当前模式
@@ -346,6 +508,9 @@ class PaletteTuningEngine:
     def set_base_channel(self, key: str, value: float) -> None:
         """编辑基色单通道（滑块 / 数值框入口），写后重算全部联动配色
 
+        同模式其它通道保持用户所设值，不因基色 RGB 超 sRGB 色域被截断后的
+        反算而改写；基色 RGB 始终是截断后的实际颜色。
+
         Args:
             key: 通道键（当前模式的通道）
             value: 新通道值（超界按通道范围钳制）
@@ -355,8 +520,8 @@ class PaletteTuningEngine:
         ch = self.base_channels()
         ch[key] = _clamp(float(value), spec.min, spec.max)
         self._base_rgb = self._channels_to_rgb(mode, ch)
-        # 记住这组编辑值；LAB 例外——a/b 可能超 sRGB 色域，显示截断后的真实值
-        self._edited = None if mode.key == 'lab' else (mode.key, ch)
+        # 记住用户所设通道值，同模式读取时优先返回，避免反算把其它滑块归一化
+        self._edited = (mode.key, ch)
         self._recompose_unlocked()
 
     def step_base_channel(self, key: str, direction: int) -> None:
@@ -400,6 +565,8 @@ class PaletteTuningEngine:
     def set_param(self, item_id: int, key: str, value: float) -> None:
         """统一写入口：设置偏移量（联动）或绝对值（独立），写后重算该卡片
 
+        联动项按当前可写入范围钳制（见 offset_bounds），直接输入只能落下当前生效的值。
+
         Args:
             item_id: 配色条目 id
             key: 通道键（当前模式的通道）
@@ -411,13 +578,15 @@ class PaletteTuningEngine:
         spec = MODES[self._mode].channel_of(key)
         v = _round_prec(float(value), spec.dec)
         if item.is_locked:
-            item.absolute[key] = _clamp(v, spec.min, spec.max)
+            store = item.absolute
+            assert store is not None, "锁定项必须已有绝对值（lock_item 保证）"
         else:
-            item.offset[key] = _clamp(v, -spec.off_max, spec.off_max)
+            store = item.offset
+        store[key] = _clamp(v, *self.offset_bounds(item, key))
         self._compose_final(item)
 
     def step_param(self, item_id: int, key: str, direction: int) -> None:
-        """步进 ±1：联动改偏移量（±off_max），独立改绝对值，到边界无操作
+        """步进 ±1：从当前生效值出发，到可写入范围边界无操作
 
         Args:
             item_id: 配色条目 id
@@ -428,17 +597,18 @@ class PaletteTuningEngine:
         if item is None:
             return
         spec = MODES[self._mode].channel_of(key)
+        current = self.effective_offset(item, key)
+        nxt = _clamp(
+            _round_prec(current + direction * STEP, spec.dec),
+            *self.offset_bounds(item, key),
+        )
+        if abs(nxt - current) < BOUNDARY_EPSILON:
+            return
         if item.is_locked:
             store = item.absolute
             assert store is not None, "锁定项必须已有绝对值（lock_item 保证）"
-            lo, hi = spec.min, spec.max
         else:
             store = item.offset
-            lo, hi = -spec.off_max, spec.off_max
-        current = store[key]
-        nxt = _clamp(_round_prec(current + direction * STEP, spec.dec), lo, hi)
-        if abs(nxt - current) < 1e-9:
-            return
         store[key] = nxt
         self._compose_final(item)
 
@@ -453,13 +623,25 @@ class PaletteTuningEngine:
         item.is_locked = True
 
     def unlock_item(self, item_id: int) -> None:
-        """解锁：按当前最终颜色反算偏移量（final_rgb 不动，颜色零跳变）"""
+        """解锁：按当前最终颜色反算偏移量（final_rgb 不动，颜色零跳变）
+
+        反算后整条失效的通道在颜色里没有信息，反算结果无意义（会得到 0 或 ±180 这类数），
+        这些通道保留锁定前的偏移，避免成分恢复时卡片跳到没设过的颜色。
+
+        Args:
+            item_id: 配色条目 id
+        """
         item = self._item_by_id(item_id)
         if item is None or not item.is_locked:
             return
         mode = MODES[self._mode]
         final_ch = self._channels_from_rgb(mode, item.final_rgb)
-        item.offset = self._offset_from(final_ch, mode)
+        derived = self._offset_from(final_ch, mode)
+        dead = dead_channel_keys(mode.key, final_ch)
+        item.offset = {
+            c.key: item.offset[c.key] if c.key in dead else derived[c.key]
+            for c in mode.channels
+        }
         item.is_locked = False
         item.absolute = None
 
@@ -487,6 +669,8 @@ class PaletteTuningEngine:
     def switch_mode(self, mode_key: str) -> None:
         """切换色彩模式：所有 HEX 不变，联动偏移 / 锁定绝对值按新模式重算
 
+        新模式下整条失效的联动通道在颜色里没有信息，反算无意义，归零。
+
         「先对焦点输入做失焦提交 / 回退」属 UI 职责，须在调用本方法前完成。
 
         Args:
@@ -504,6 +688,8 @@ class PaletteTuningEngine:
                 item.offset = {c.key: 0.0 for c in mode.channels}
             else:
                 item.offset = self._offset_from(final_ch, mode, base_ch)
+                for key in dead_channel_keys(mode_key, final_ch):
+                    item.offset[key] = 0.0
         self._mode = mode_key
 
     def set_count(self, count: int) -> None:
@@ -577,6 +763,40 @@ class PaletteTuningEngine:
             offset[c.key] = _clamp(_round_prec(d, c.dec), -c.off_max, c.off_max)
         return offset
 
+    def _composed_channels(
+        self, item: TuningItem, base_ch: dict[str, float]
+    ) -> dict[str, float]:
+        """联动项的最终通道向量：基色 + 偏移（H 环形，其余截断）"""
+        composed: dict[str, float] = {}
+        for c in MODES[self._mode].channels:
+            v = base_ch[c.key] + item.offset[c.key]
+            composed[c.key] = _mod360(v) if c.circular else _clamp(v, c.min, c.max)
+        return composed
+
+    def _lab_flat_bounds(
+        self, item: TuningItem, key: str, lo: float, hi: float
+    ) -> tuple[float, float]:
+        """LAB 联动项把每一侧收到「最后一段不变区」的起点
+
+        LAB 的不变区来自超出色域后的裁切，没有通道公式可判，只能逐点合成比较：
+        颜色是先变缓、再完全不变，只有「拖到头都不变」的一侧才拦，中间的不变段照常可以穿过。
+        一行的边界取决于同卡其余通道的当前偏移，所以拖一个通道时另一行的边界会跟着变。
+        """
+        mode = MODES[self._mode]
+        spec = mode.channel_of(key)
+        base = self.base_channels()
+
+        def rgb_at(offset: float) -> tuple[float, float, float]:
+            channels = self._composed_channels(item, base)
+            channels[key] = _clamp(base[key] + offset, spec.min, spec.max)
+            return self._channels_to_rgb(mode, channels)
+
+        if lo < 0:
+            lo = _flat_run_start(rgb_at, lo)
+        if hi > 0:
+            hi = _flat_run_start(rgb_at, hi)
+        return lo, hi
+
     def _compose_final(self, item: TuningItem, base_ch: dict[str, float] | None = None) -> None:
         """合成最终颜色写入 item.final_rgb（内部保浮点，HEX 生成时才取整）
 
@@ -589,11 +809,7 @@ class PaletteTuningEngine:
             return
         if base_ch is None:
             base_ch = self.base_channels()
-        ch: dict[str, float] = {}
-        for c in mode.channels:
-            v = base_ch[c.key] + item.offset[c.key]
-            ch[c.key] = _mod360(v) if c.circular else _clamp(v, c.min, c.max)
-        item.final_rgb = self._channels_to_rgb(mode, ch)
+        item.final_rgb = self._channels_to_rgb(mode, self._composed_channels(item, base_ch))
 
     def _recompose_unlocked(self) -> None:
         """基色变化后重算全部联动配色（锁定项不受影响）"""
@@ -613,18 +829,25 @@ def _is_finite_number(v: object) -> bool:
 def to_storage(engine: PaletteTuningEngine) -> dict:
     """将引擎状态导出为可 JSON 序列化的存储结构
 
-    不含 edited（重启后从 base_rgb 反算可接受，仅影响显示细节）。
+    含 edited：用户编辑中的基色通道（模式 + 通道值），重建后原样恢复；
+    联动配色相对这组通道计算，缺失时基色越 sRGB 色域会因反算而改变卡片最终色。
 
     Args:
         engine: 调色板引擎
 
     Returns:
         dict: {'mode': str, 'base_rgb': [r, g, b],
+               'edited': {'mode': str, 'channels': {…}} | None,
                'items': [{'locked': bool, 'offset': {…}, 'absolute': {…} | None}]}
     """
+    edited: dict | None = None
+    if engine._edited is not None:
+        edited_mode, channels = engine._edited
+        edited = {'mode': edited_mode, 'channels': dict(channels)}
     return {
         'mode': engine.mode,
         'base_rgb': list(engine.base_rgb),
+        'edited': edited,
         'items': [
             {
                 'locked': item.is_locked,
@@ -658,6 +881,42 @@ def _parse_storage_base_rgb(raw_rgb: object) -> tuple[float, float, float] | Non
     )
 
 
+def _parse_storage_edited(raw_edited: object) -> tuple[str, dict[str, float]] | None:
+    """解析并校验存储的编辑基色通道
+
+    Args:
+        raw_edited: 存储中的 edited 字段（缺失或 None 表示未编辑）
+
+    Returns:
+        tuple[str, dict[str, float]] | None: 模式键与通道值；未编辑返回 None
+
+    Raises:
+        TypeError: 字段类型非法
+        ValueError: 模式 / 通道键 / 数值非法
+    """
+    if raw_edited is None:
+        return None
+    if not isinstance(raw_edited, dict):
+        raise TypeError("编辑通道字段类型非法")
+    mode_key = raw_edited.get('mode')
+    channels = raw_edited.get('channels')
+    if not isinstance(mode_key, str) or mode_key not in MODES:
+        raise ValueError(f"编辑通道模式非法: {mode_key!r}")
+    if not isinstance(channels, dict):
+        raise TypeError("编辑通道值类型非法")
+    mode = MODES[mode_key]
+    channel_keys = {c.key for c in mode.channels}
+    if set(channels.keys()) != channel_keys:
+        raise ValueError(
+            f"编辑通道键与模式 {mode_key} 不符: {sorted(map(str, channels.keys()))}"
+        )
+    if not all(_is_finite_number(channels[k]) for k in channel_keys):
+        raise ValueError("编辑通道数值类型非法")
+    return mode_key, {
+        c.key: _clamp(float(channels[c.key]), c.min, c.max) for c in mode.channels
+    }
+
+
 def _parse_storage_items(
     raw_items: list,
     mode: ModeSpec,
@@ -672,17 +931,18 @@ def _parse_storage_items(
         list: [(locked, offset, absolute), ...]，offset / absolute 值已钳制到合法范围
 
     Raises:
-        ValueError: 配色项结构、通道键或数值类型非法（由调用方统一回退默认态）
+        TypeError: 配色项或字段类型非法
+        ValueError: 通道键或数值非法（异常由调用方统一回退默认态）
     """
     channel_keys = {c.key for c in mode.channels}
     parsed: list[tuple[bool, dict[str, float], dict[str, float] | None]] = []
     for raw in raw_items:
         if not isinstance(raw, dict):
-            raise ValueError("配色项类型非法")
+            raise TypeError("配色项类型非法")
         locked = raw.get('locked')
         offset = raw.get('offset')
         if not isinstance(locked, bool) or not isinstance(offset, dict):
-            raise ValueError("配色项字段类型非法")
+            raise TypeError("配色项字段类型非法")
         if set(offset.keys()) != channel_keys:
             raise ValueError(f"偏移通道键与模式 {mode.key} 不符: {sorted(map(str, offset.keys()))}")
         if not all(_is_finite_number(offset[k]) for k in channel_keys):
@@ -713,7 +973,8 @@ def from_storage(data: dict) -> PaletteTuningEngine:
 
     Args:
         data: to_storage 产出的存储结构；items 为空时可选 'count' 键生效
-              （对应默认配置「全联动偏移 0」的持久化形态）
+              （对应默认配置「全联动偏移 0」的持久化形态）；'edited' 可缺省，
+              缺失或为 None 时由 base_rgb 反算基色通道
 
     Returns:
         PaletteTuningEngine: 重建后的引擎
@@ -735,6 +996,11 @@ def from_storage(data: dict) -> PaletteTuningEngine:
     if base_rgb is None:
         return fallback(f"基色 RGB 非法: {raw_rgb!r}")
 
+    try:
+        edited = _parse_storage_edited(data.get('edited'))
+    except (TypeError, ValueError) as e:
+        return fallback(f"编辑通道校验失败: {e}")
+
     raw_items = data.get('items')
     if raw_items is None:
         raw_items = []
@@ -742,7 +1008,7 @@ def from_storage(data: dict) -> PaletteTuningEngine:
         return fallback("items 类型非法")
     try:
         parsed = _parse_storage_items(raw_items, MODES[mode_key])
-    except ValueError as e:
+    except (TypeError, ValueError) as e:
         return fallback(f"配色项校验失败: {e}")
     if parsed and not (MIN_COUNT <= len(parsed) <= MAX_COUNT):
         return fallback(f"配色数量越界: {len(parsed)}")
@@ -750,6 +1016,7 @@ def from_storage(data: dict) -> PaletteTuningEngine:
     engine = PaletteTuningEngine()
     engine._mode = mode_key
     engine._base_rgb = base_rgb
+    engine._edited = edited
     if parsed:
         engine._items = [
             TuningItem(
