@@ -17,7 +17,7 @@ sys.path.insert(0, str(project_root))
 import pytest
 
 # 项目模块导入
-from core.color import (  # noqa: E402
+from core.color import (
     _cmyk_to_rgb_float,
     _hsb_to_rgb_float,
     _hsl_to_rgb_float,
@@ -28,7 +28,7 @@ from core.color import (  # noqa: E402
     rgb_to_hsb,
     rgb_to_lab,
 )
-from core.palette_tuning import (  # noqa: E402
+from core.palette_tuning import (
     MODES,
     PaletteTuningEngine,
     _mod360,
@@ -253,25 +253,28 @@ class TestEngineHueRing:
 # ==================== 截断钳制 ====================
 
 class TestClampCompose:
-    """截断通道合成钳制：−5→0、105→100、300→255、LAB b:200→127"""
+    """截断通道合成钳制：基色移动使存储偏移越界（−45→0、130→100、300→255）、LAB b:200→127"""
 
     def test_negative_clamps_to_min(self):
         engine = PaletteTuningEngine()
-        engine.set_base_channel('s', 0.0)
-        engine.set_param(1, 's', -5.0)
+        engine.set_param(1, 's', -50.0)
+        engine.set_base_channel('s', 5.0)
+        assert engine.items[0].offset['s'] == -50.0
         assert rgb_to_hsb(*engine.items[0].final_rgb)[1] == pytest.approx(0.0)
 
     def test_above_max_clamps(self):
         engine = PaletteTuningEngine()
-        engine.set_base_channel('s', 100.0)
-        engine.set_param(1, 's', 5.0)
+        engine.set_param(1, 's', 50.0)
+        engine.set_base_channel('s', 80.0)
+        assert engine.items[0].offset['s'] == 50.0
         assert rgb_to_hsb(*engine.items[0].final_rgb)[1] == pytest.approx(100.0)
 
     def test_rgb_clamps_to_255(self):
         engine = PaletteTuningEngine()
         engine.switch_mode('rgb')
-        engine.set_base_channel('r', 255.0)
         engine.set_param(1, 'r', 45.0)
+        engine.set_base_channel('r', 255.0)
+        assert engine.items[0].offset['r'] == 45.0
         assert engine.items[0].final_rgb[0] == pytest.approx(255.0)
 
     def test_lab_absolute_clamps_to_127(self):
@@ -288,10 +291,179 @@ class TestClampCompose:
         engine.set_param(1, 'b', 200.0)
         assert engine.items[0].offset['b'] == 128.0
 
-    def test_offset_clamped_to_off_max(self):
+    def test_offset_clamped_to_effective_bound(self):
         engine = PaletteTuningEngine()
         engine.set_param(1, 's', 150.0)
-        assert engine.items[0].offset['s'] == 100.0
+        assert engine.items[0].offset['s'] == 50.0
+
+
+# ==================== 可调范围与生效偏移 ====================
+
+class TestEffectiveBounds:
+    """联动项可写范围收窄到当前能生效的区间"""
+
+    def test_bounds_hsb_cyan_base(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#73FFFF')
+        item = engine.items[0]
+        assert engine.offset_bounds(item, 'h') == (-360.0, 360.0)
+        assert engine.offset_bounds(item, 's') == (-55.0, 46.0)
+        assert engine.offset_bounds(item, 'v') == (-100.0, 0.0)
+
+    def test_bounds_rgb(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#73FFFF')
+        engine.switch_mode('rgb')
+        item = engine.items[0]
+        assert engine.offset_bounds(item, 'r') == (-115.0, 140.0)
+        assert engine.offset_bounds(item, 'g') == (-255.0, 0.0)
+
+    def test_bounds_lab_off_max_wins(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#73FFFF')
+        engine.switch_mode('lab')
+        lo, hi = engine.offset_bounds(engine.items[0], 'b')
+        assert hi == pytest.approx(128.0)
+        assert lo == pytest.approx(round(lo, 1))
+        assert hi == pytest.approx(round(hi, 1))
+
+    def test_bounds_locked_is_channel_range(self):
+        engine = PaletteTuningEngine()
+        engine.lock_item(1)
+        item = engine.items[0]
+        for spec in MODES['hsb'].channels:
+            assert engine.offset_bounds(item, spec.key) == (spec.min, spec.max)
+
+
+class TestLabFlatBounds:
+    """LAB 联动边界按最后一段不变区的起点收窄，中间不变段可穿过"""
+
+    def test_cyan_base_b_tail(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#73FFFF')
+        engine.switch_mode('lab')
+        item = engine.items[0]
+        assert engine.offset_bounds(item, 'l') == pytest.approx((-93.0, 8.0))
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-90.3, 128.0))
+        assert engine.offset_bounds(item, 'b') == pytest.approx((-19.4, 128.0))
+        engine.set_param(1, 'b', -80.0)
+        assert item.offset['b'] == pytest.approx(-19.4)
+        assert hex_now(item.final_rgb) == '#00FFFF'
+        engine.step_param(1, 'b', -1)
+        assert item.offset['b'] == pytest.approx(-19.4)
+
+    def test_default_base_unchanged(self):
+        engine = PaletteTuningEngine()
+        engine.switch_mode('lab')
+        item = engine.items[0]
+        assert engine.offset_bounds(item, 'l') == pytest.approx((-50.0, 51.0))
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-107.7, 128.0))
+        assert engine.offset_bounds(item, 'b') == pytest.approx((-121.7, 128.0))
+
+    def test_middle_flat_run_passable(self):
+        engine = PaletteTuningEngine()
+        engine.switch_mode('lab')
+        engine.set_param(1, 'a', 200.0)
+        engine.set_param(1, 'b', 200.0)
+        item = engine.items[0]
+        assert item.offset['a'] == pytest.approx(128.0)
+        assert item.offset['b'] == pytest.approx(76.0)
+        assert engine.offset_bounds(item, 'l') == pytest.approx((-50.0, 51.0))
+
+    def test_sibling_offset_moves_bound(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#73FFFF')
+        engine.switch_mode('lab')
+        item = engine.items[0]
+        engine.set_param(1, 'b', -15.0)
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-3.1, 128.0))
+        engine.set_param(1, 'a', -90.0)
+        assert item.offset['a'] == pytest.approx(-3.1)
+        assert engine.offset_bounds(item, 'b') == pytest.approx((-14.9, 128.0))
+        assert item.offset['b'] == pytest.approx(-15.0)
+        assert engine.effective_offset(item, 'b') == pytest.approx(-14.9)
+        engine.set_param(1, 'a', 0.0)
+        assert engine.effective_offset(item, 'b') == pytest.approx(-15.0)
+        assert hex_now(item.final_rgb) == '#39FFFF'
+
+    def test_pure_primary(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#FF0000')
+        engine.switch_mode('lab')
+        item = engine.items[0]
+        assert engine.offset_bounds(item, 'a') == pytest.approx((-128.0, 47.0))
+        assert engine.offset_bounds(item, 'b')[1] == pytest.approx(0.1)
+
+    def test_locked_lab_is_channel_range(self):
+        engine = PaletteTuningEngine()
+        engine.switch_mode('lab')
+        engine.lock_item(1)
+        item = engine.items[0]
+        for spec in MODES['lab'].channels:
+            assert engine.offset_bounds(item, spec.key) == (spec.min, spec.max)
+
+
+class TestEffectiveOffset:
+    """生效偏移：显示 / 步进起点取 effective_offset，越界存储值保留"""
+
+    def test_screenshot_case(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#73FFFF')
+        engine.set_param(1, 'v', 56.0)
+        item = engine.items[0]
+        assert item.offset['v'] == 0.0
+        assert hex_now(item.final_rgb) == '#73FFFF'
+        engine.step_param(1, 'v', 1)
+        assert item.offset['v'] == 0.0
+        engine.step_param(1, 'v', -1)
+        assert item.offset['v'] == -1.0
+
+    def test_retained_when_base_moves(self):
+        engine = PaletteTuningEngine()
+        engine.set_param(1, 'v', 50.0)
+        engine.set_base_channel('v', 80.0)
+        item = engine.items[0]
+        assert item.offset['v'] == 50.0
+        assert engine.effective_offset(item, 'v') == pytest.approx(20.0)
+        assert hex_now(item.final_rgb) == '#80FFFF'
+        engine.set_base_channel('v', 50.0)
+        assert engine.effective_offset(item, 'v') == pytest.approx(50.0)
+
+    def test_direct_input_stores_effective_value(self):
+        engine = PaletteTuningEngine()
+        engine.set_param(1, 'v', 50.0)
+        engine.set_base_channel('v', 80.0)
+        engine.set_param(1, 'v', 90.0)
+        assert engine.items[0].offset['v'] == pytest.approx(20.0)
+
+    def test_step_starts_from_effective_value(self):
+        engine = PaletteTuningEngine()
+        engine.set_param(1, 'v', 50.0)
+        engine.set_base_channel('v', 80.0)
+        engine.step_param(1, 'v', -1)
+        assert engine.items[0].offset['v'] == pytest.approx(19.0)
+
+    def test_capped_in_dead_row(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#3273B2')
+        engine.set_param(1, 's', -80.0)
+        engine.set_param(1, 'v', -70.0)
+        item = engine.items[0]
+        assert engine.effective_offset(item, 's') == pytest.approx(-72.0)
+        assert engine.dead_channels(item) == frozenset({'h', 's'})
+
+    def test_storage_keeps_out_of_bounds_value(self):
+        items = [
+            {'locked': False, 'offset': {'h': 0.0, 's': 0.0, 'v': 56.0}, 'absolute': None},
+            {'locked': False, 'offset': {'h': 0.0, 's': 0.0, 'v': 0.0}, 'absolute': None},
+            {'locked': False, 'offset': {'h': 0.0, 's': 0.0, 'v': 0.0}, 'absolute': None},
+        ]
+        engine = from_storage(
+            {'mode': 'hsb', 'base_rgb': [115.0, 255.0, 255.0], 'items': items}
+        )
+        item = engine.items[0]
+        assert item.offset['v'] == 56.0
+        assert engine.effective_offset(item, 'v') == 0.0
 
 
 # ==================== 数量管理 ====================
@@ -436,7 +608,7 @@ class TestStepParam:
         engine = PaletteTuningEngine()
         engine.set_param(1, 's', 100.0)
         engine.step_param(1, 's', 1)
-        assert engine.items[0].offset['s'] == 100.0
+        assert engine.items[0].offset['s'] == 50.0
 
     def test_step_absolute_boundary(self):
         engine = PaletteTuningEngine()
@@ -602,6 +774,89 @@ class TestModeSwitch:
         assert set(engine.items[0].offset) == {'c', 'm', 'y', 'k'}
         engine.switch_mode('hsb')
         assert set(engine.items[0].offset) == {'h', 's', 'v'}
+
+
+# ==================== 整条失效 ====================
+
+class TestDeadChannels:
+    """整条失效判定：按卡片自身通道值，锁定项恒为空"""
+
+    @pytest.mark.parametrize('mode_key,hex_str,expected', [
+        ('hsb', '#000000', {'h', 's'}),
+        ('hsb', '#FFFFFF', {'h'}),
+        ('hsb', '#808080', {'h'}),
+        ('hsl', '#000000', {'h', 's'}),
+        ('hsl', '#FFFFFF', {'h', 's'}),
+        ('cmyk', '#000000', {'c', 'm', 'y'}),
+        ('rgb', '#000000', set()),
+        ('rgb', '#73FFFF', set()),
+        ('lab', '#000000', set()),
+        ('lab', '#73FFFF', set()),
+    ])
+    def test_table(self, mode_key, hex_str, expected):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex(hex_str)
+        engine.switch_mode(mode_key)
+        assert engine.dead_channels(engine.items[0]) == frozenset(expected)
+
+    def test_cmyk_k_dead_only_when_all_cmy_full(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#FF0000')
+        engine.switch_mode('cmyk')
+        engine.set_param(1, 'c', 100.0)
+        item = engine.items[0]
+        assert engine.dead_channels(item) == frozenset({'k'})
+        before = hex_now(item.final_rgb)
+        engine.step_param(1, 'k', 1)
+        assert hex_now(item.final_rgb) == before
+        engine.step_param(1, 'c', -1)
+        assert hex_now(item.final_rgb) != before
+
+    def test_locked_never_dead(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#000000')
+        engine.lock_item(1)
+        assert engine.dead_channels(engine.items[0]) == frozenset()
+
+
+class TestDeadChannelLifecycle:
+    """失效通道在解锁 / 模式切换时的保留与归零"""
+
+    @staticmethod
+    def _gray_with_hue_90(use_hex: bool) -> PaletteTuningEngine:
+        engine = PaletteTuningEngine()
+        if use_hex:
+            engine.set_base_hex('#808080')
+        else:
+            engine.set_base_channel('s', 0.0)
+        engine.set_param(1, 'h', 90.0)
+        return engine
+
+    @pytest.mark.parametrize('use_hex', [True, False])
+    def test_unlock_keeps_dead_channel_offset(self, use_hex):
+        engine = self._gray_with_hue_90(use_hex)
+        engine.lock_item(1)
+        engine.unlock_item(1)
+        assert engine.items[0].offset['h'] == 90.0
+
+    @pytest.mark.parametrize('use_hex', [True, False])
+    def test_switch_mode_zeroes_dead_channel(self, use_hex):
+        engine = self._gray_with_hue_90(use_hex)
+        before = hex_now(engine.items[0].final_rgb)
+        engine.switch_mode('hsl')
+        engine.switch_mode('hsb')
+        assert engine.items[0].offset['h'] == 0.0
+        assert hex_now(engine.items[0].final_rgb) == before
+
+    def test_unlock_after_mode_switch_is_zero(self):
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#808080')
+        engine.set_param(1, 'h', 90.0)
+        engine.lock_item(1)
+        engine.switch_mode('hsl')
+        engine.switch_mode('hsb')
+        engine.unlock_item(1)
+        assert engine.items[0].offset['h'] == 0.0
 
 
 # ==================== 序列化 ====================
