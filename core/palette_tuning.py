@@ -495,9 +495,9 @@ class PaletteTuningEngine:
     def base_channels(self, mode_key: str | None = None) -> dict[str, float]:
         """基色通道向量（唯一取用入口）
 
-        同模式优先返回用户亲手编辑的那组通道值（edited 机制，避免两类
-        可感知 bug：CMYK 反算强制 min(C,M,Y)=0、H=360 反算必然归 0），
-        否则由基色 RGB 按指定模式反算。
+        同模式优先返回用户亲手编辑的那组通道值（edited 机制：避免 CMYK 反算
+        强制 min(C,M,Y)=0、H=360 反算必然归 0、LAB 超出 sRGB 色域时其它通道
+        被截断后的反算值带走），否则由基色 RGB 按指定模式反算。
 
         Args:
             mode_key: 目标模式键，None 表示当前模式
@@ -515,6 +515,9 @@ class PaletteTuningEngine:
     def set_base_channel(self, key: str, value: float) -> None:
         """编辑基色单通道（滑块 / 数值框入口），写后重算全部联动配色
 
+        同模式其它通道保持用户所设值，不因基色 RGB 超 sRGB 色域被截断后的
+        反算而改写；基色 RGB 始终是截断后的实际颜色。
+
         Args:
             key: 通道键（当前模式的通道）
             value: 新通道值（超界按通道范围钳制）
@@ -524,8 +527,8 @@ class PaletteTuningEngine:
         ch = self.base_channels()
         ch[key] = _clamp(float(value), spec.min, spec.max)
         self._base_rgb = self._channels_to_rgb(mode, ch)
-        # 记住这组编辑值；LAB 例外——a/b 可能超 sRGB 色域，显示截断后的真实值
-        self._edited = None if mode.key == 'lab' else (mode.key, ch)
+        # 记住用户所设通道值，同模式读取时优先返回，避免反算把其它滑块归一化
+        self._edited = (mode.key, ch)
         self._recompose_unlocked()
 
     def step_base_channel(self, key: str, direction: int) -> None:

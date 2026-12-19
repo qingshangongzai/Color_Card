@@ -1195,7 +1195,8 @@ class PaletteTuningInterface(QWidget):
         assert self._hex_snapshot is not None, "HEX 输入框获得焦点时已建立快照"
         hex_value, mode_key, channels = self._hex_snapshot
         self._engine.set_base_hex(hex_value)
-        if mode_key == self._engine.mode and mode_key != 'lab':
+        if mode_key == self._engine.mode:
+            # LAB 也需恢复通道显示：编辑值不应因基色 RGB 超色域截断而被反算改写
             for spec in MODES[mode_key].channels:
                 self._engine.set_base_channel(spec.key, channels[spec.key])
         self._refresh_all()

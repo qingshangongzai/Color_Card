@@ -207,13 +207,17 @@ class TestEditedMechanism:
         engine.switch_mode('hsb')
         assert engine.base_channels()['h'] != 360.0
 
-    def test_lab_edit_not_recorded(self):
-        """LAB 例外：a/b 可能超色域，不记录 edited，显示截断后的真实值"""
+    def test_lab_edit_recorded(self):
+        """LAB 同样记录 edited：改 a 只改 a，其它基色通道保持用户所设"""
         engine = PaletteTuningEngine()
         engine.switch_mode('lab')
+        before = engine.base_channels()
         engine.set_base_channel('a', 127.0)
-        assert engine._edited is None
-        assert engine.base_channels()['a'] != 127.0
+        after = engine.base_channels()
+        assert engine._edited is not None
+        assert after['a'] == pytest.approx(127.0)
+        assert after['l'] == pytest.approx(before['l'])
+        assert after['b'] == pytest.approx(before['b'])
 
 
 # ==================== H 环形合成 ====================
