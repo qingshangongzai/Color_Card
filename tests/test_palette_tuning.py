@@ -323,15 +323,6 @@ class TestEffectiveBounds:
         assert engine.offset_bounds(item, 'r') == (-115.0, 140.0)
         assert engine.offset_bounds(item, 'g') == (-255.0, 0.0)
 
-    def test_bounds_lab_off_max_wins(self):
-        engine = PaletteTuningEngine()
-        engine.set_base_hex('#73FFFF')
-        engine.switch_mode('lab')
-        lo, hi = engine.offset_bounds(engine.items[0], 'b')
-        assert hi == pytest.approx(128.0)
-        assert lo == pytest.approx(round(lo))
-        assert hi == pytest.approx(round(hi))
-
     def test_bounds_locked_is_channel_range(self):
         engine = PaletteTuningEngine()
         engine.lock_item(1)
@@ -374,6 +365,20 @@ class TestLabFlatBounds:
         assert item.offset['a'] == pytest.approx(128.0)
         assert item.offset['b'] == pytest.approx(76.0)
         assert engine.offset_bounds(item, 'l') == pytest.approx((-50.0, 51.0))
+
+    def test_whole_side_flat_collapses_to_zero(self):
+        """整侧拖到头颜色都不变时该侧收窄到 0：越界写入落在 0，步进无操作"""
+        engine = PaletteTuningEngine()
+        engine.set_base_hex('#51DCC9')
+        engine.switch_mode('lab')
+        engine.set_param(1, 'l', 20.0)
+        engine.set_param(1, 'a', -27.0)
+        item = engine.items[0]
+        assert engine.offset_bounds(item, 'b') == pytest.approx((0.0, 128.0))
+        engine.set_param(1, 'b', -50.0)
+        assert item.offset['b'] == 0.0
+        engine.step_param(1, 'b', -1)
+        assert item.offset['b'] == 0.0
 
     def test_sibling_offset_moves_bound(self):
         engine = PaletteTuningEngine()
@@ -917,7 +922,7 @@ class TestStorage:
         engine.set_param(2, 'v', -20.0)
         engine.lock_item(3)
         engine.switch_mode('lab')
-        engine.set_param(4, 'a', 12.5)
+        engine.set_param(4, 'a', 12.0)
         restored = from_storage(to_storage(engine))
         assert restored.mode == engine.mode
         assert restored.base_rgb == engine.base_rgb

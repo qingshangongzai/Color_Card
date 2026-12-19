@@ -161,17 +161,16 @@ def _ceil_step(v: float, dec: int) -> float:
 
 
 def _flat_run_start(
-    rgb_at: Callable[[float], tuple[float, float, float]], end: float, dec: int
+    rgb_at: Callable[[float], tuple[float, float, float]], end: float
 ) -> float:
-    """从一侧范围的尽头往回，找最后一段「颜色完全不变」的起点的偏移量
+    """从一侧范围的尽头按整数步向内，找最后一段「颜色完全不变」的起点的偏移量
 
-    先按 1 的整数步向内粗扫，再在最后一格内按显示步细扫；逐点合成颜色并与尽头颜色比较，
+    偏移量按整数写入，整数步就是最小可写入步长。逐点合成颜色并与尽头颜色比较，
     不依赖颜色沿偏移单调。整侧都不变时返回 0.0。
 
     Args:
         rgb_at: 按指定偏移量合成颜色的函数
-        end: 该侧边界的偏移量（非 0）
-        dec: 显示精度（小数位）
+        end: 该侧边界的偏移量（非 0 的整数）
 
     Returns:
         float: 最后一段不变区的起点偏移量（与 end 同号，绝对值不大于 end）
@@ -190,13 +189,7 @@ def _flat_run_start(
         pos = inner
     if pos == 0.0:
         return 0.0
-    probe = max(0.0, pos - 1.0)
-    while True:
-        probe = _round_prec(probe + 10 ** -dec, dec)
-        if probe >= pos:
-            return side * pos
-        if same(side * probe):
-            return side * probe
+    return side * pos
 
 
 def hex_now(rgb: tuple[float, float, float]) -> str:
@@ -799,9 +792,9 @@ class PaletteTuningEngine:
             return self._channels_to_rgb(mode, channels)
 
         if lo < 0:
-            lo = _flat_run_start(rgb_at, lo, spec.dec)
+            lo = _flat_run_start(rgb_at, lo)
         if hi > 0:
-            hi = _flat_run_start(rgb_at, hi, spec.dec)
+            hi = _flat_run_start(rgb_at, hi)
         return lo, hi
 
     def _compose_final(self, item: TuningItem, base_ch: dict[str, float] | None = None) -> None:
