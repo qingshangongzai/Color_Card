@@ -1,0 +1,714 @@
+"""渐变生成面板状态与模式切换测试
+
+覆盖：配置默认值与非法值回落、按模式记忆数量、RGB 暂挂/恢复/手动选择优先、
+模式菜单与设置页同步、一次生成与动作日志、启动归一化与连接后同步、重启恢复
+与防抖保存、预览条与顶部容器高度稳定。
+"""
+
+# 标准库导入
+import json
+from unittest.mock import MagicMock
+
+# 第三方库导入
+import pytest
+from PySide6.QtCore import QPoint
+
+# 项目模块导入
+import ui.gradient_generation as gradient_module
+import ui.settings as settings_module
+from core.config import ConfigManager
+from ui.gradient_generation import (
+    DEFAULT_END_COLOR,
+    DEFAULT_MID_COLOR,
+    DEFAULT_MID_POSITION,
+    DEFAULT_MODE_STEPS,
+    DEFAULT_START_COLOR,
+    MODE_STEPS_RANGES,
+    GradientGenerationInterface,
+    GradientPreviewWidget,
+    normalize_mid_position,
+    normalize_mode_steps,
+    parse_color_setting,
+)
+from ui.main_window import MainWindow
+from ui.settings import SettingsInterface
+from utils import get_locale_manager, tr
+
+MODE_TEXT_KEYS = (
+    'settings.gradient_mode_gradient',
+    'settings.gradient_mode_three_color',
+    'settings.gradient_mode_shade',
+)
+
+
+# ==================== 夹具 ====================
+
+@pytest.fixture
+def config(tmp_path):
+    """独立配置管理器，保存路径指向临时目录"""
+    manager = ConfigManager()
+    manager._config_path = tmp_path / "config.json"
+    return manager
+
+
+@pytest.fixture
+def actions(monkeypatch):
+    """记录用户动作日志，隔离设置页与面板两个模块"""
+    records = []
+
+    def record(name, data=None):
+        records.append((name, data))
+
+    monkeypatch.setattr(settings_module, 'log_user_action', record)
+    monkeypatch.setattr(gradient_module, 'log_user_action', record)
+    return records
+
+
+@pytest.fixture
+def make_panel(qtbot, monkeypatch, config):
+    """构造渐变生成面板，共享临时配置管理器"""
+    monkeypatch.setattr(gradient_module, 'get_config_manager', lambda: config)
+
+    def make():
+        panel = GradientGenerationInterface()
+        qtbot.addWidget(panel)
+        return panel
+
+    return make
+
+
+@pytest.fixture
+def make_settings(qtbot, monkeypatch, config):
+    """构建设置页，共享临时配置管理器"""
+    monkeypatch.setattr(settings_module, 'get_config_manager', lambda: config)
+
+    def make():
+        settings = SettingsInterface()
+        qtbot.addWidget(settings)
+        return settings
+
+    return make
+
+
+@pytest.fixture
+def make_harness(qtbot, monkeypatch, config, actions):
+    """按主窗口接线方式连接设置页与渐变面板"""
+    monkeypatch.setattr(gradient_module, 'get_config_manager', lambda: config)
+    monkeypatch.setattr(settings_module, 'get_config_manager', lambda: config)
+
+    def make():
+        settings = SettingsInterface()
+        panel = GradientGenerationInterface()
+        qtbot.addWidget(settings)
+        qtbot.addWidget(panel)
+        panel.gradient_mode_requested.connect(settings.set_gradient_mode)
+        settings.gradient_mode_changed.connect(panel.set_gradient_mode)
+        settings.gradient_color_space_changed.connect(panel.set_color_space)
+        return settings, panel
+
+    return make
+
+
+def _saved_settings(config) -> dict:
+    data = json.loads(config._config_path.read_text(encoding='utf-8'))
+    return data['settings']
+
+
+def _menu_checked(panel) -> list[bool]:
+    return [action.isChecked() for action in panel._create_mode_menu().actions()]
+
+
+# ==================== 纯函数与默认配置 ====================
+
+class TestGradientStateParsing:
+    """配置读取的校验与回落纯函数"""
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize('raw,expected', [
+        ('#ff5733', '#FF5733'),
+        ('33FF57', '#33FF57'),
+        ('#abc', '#AABBCC'),
+        ('  #C8B943  ', '#C8B943'),
+    ])
+    def test_parse_color_setting_valid(self, raw, expected):
+        assert parse_color_setting(raw, DEFAULT_START_COLOR) == expected
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize('raw', [None, 123, '', '#12', 'ZZZZZZ', ['#FF0000']])
+    def test_parse_color_setting_falls_back(self, raw):
+        assert parse_color_setting(raw, DEFAULT_START_COLOR) == DEFAULT_START_COLOR
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize('raw,expected', [
+        (0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (1.7, 1.0), (-0.2, 0.0), (1, 1.0),
+        (None, DEFAULT_MID_POSITION), ('0.5', DEFAULT_MID_POSITION),
+        (True, DEFAULT_MID_POSITION), (float('nan'), DEFAULT_MID_POSITION),
+    ])
+    def test_normalize_mid_position(self, raw, expected):
+        assert normalize_mid_position(raw) == expected
+
+    @pytest.mark.unit
+    def test_normalize_mode_steps_defaults_and_clamps(self):
+        assert normalize_mode_steps(None) == DEFAULT_MODE_STEPS
+        assert normalize_mode_steps([1, 2, 3]) == DEFAULT_MODE_STEPS
+        assert normalize_mode_steps({
+            'gradient': 0, 'three_color': 99, 'shade': 'bad', 'extra': 4,
+        }) == {'gradient': 1, 'three_color': 10, 'shade': 5}
+        assert normalize_mode_steps({
+            'gradient': True, 'three_color': 3.5,
+        }) == {'gradient': 2, 'three_color': 2, 'shade': 5}
+
+    @pytest.mark.unit
+    def test_mode_steps_ranges(self):
+        assert MODE_STEPS_RANGES == {
+            'gradient': (1, 10), 'three_color': (1, 10), 'shade': (3, 12),
+        }
+
+
+@pytest.mark.unit
+def test_config_defaults_registered(qapp):
+    """配置默认值补齐且 gradient_mode 不变"""
+    manager = ConfigManager()
+    assert manager.get('settings.gradient_mode') == 'gradient'
+    assert manager.get('settings.gradient_start_color') == DEFAULT_START_COLOR
+    assert manager.get('settings.gradient_mid_color') == DEFAULT_MID_COLOR
+    assert manager.get('settings.gradient_end_color') == DEFAULT_END_COLOR
+    assert manager.get('settings.gradient_mid_position') == DEFAULT_MID_POSITION
+    assert manager.get('settings.gradient_mode_steps') == DEFAULT_MODE_STEPS
+    assert manager.get('settings.gradient_color_space') == 'lab'
+    assert manager.get('settings.gradient_color_space_rgb_suspended') is False
+
+
+# ==================== 面板状态加载 ====================
+
+class TestPanelStateLoading:
+    """面板从配置加载颜色、位置与各模式数量"""
+
+    @pytest.mark.ui
+    def test_first_run_defaults(self, make_panel):
+        panel = make_panel()
+        assert panel._start_color == DEFAULT_START_COLOR
+        assert panel._mid_color == DEFAULT_MID_COLOR
+        assert panel._end_color == DEFAULT_END_COLOR
+        assert panel._mid_position == DEFAULT_MID_POSITION
+        assert panel._mode_steps == DEFAULT_MODE_STEPS
+        assert panel._steps == 2
+        assert panel.steps_slider.minimum() == 1
+        assert panel.steps_slider.maximum() == 10
+        assert panel.steps_slider.value() == 2
+        assert panel.gradient_preview.minimumHeight() == 150
+
+    @pytest.mark.ui
+    def test_invalid_config_falls_back_and_clamps(self, make_panel, config):
+        config.set('settings.gradient_mode', 'three_color')
+        config.set('settings.gradient_start_color', 'not-a-color')
+        config.set('settings.gradient_mid_color', 123)
+        config.set('settings.gradient_end_color', '#abc')
+        config.set('settings.gradient_mid_position', 1.7)
+        config.set('settings.gradient_mode_steps', {
+            'gradient': 0, 'three_color': 99, 'shade': 'bad',
+        })
+        panel = make_panel()
+        assert panel._start_color == DEFAULT_START_COLOR
+        assert panel._mid_color == DEFAULT_MID_COLOR
+        assert panel._end_color == '#AABBCC'
+        assert panel._mid_position == 1.0
+        assert panel._mode_steps == {'gradient': 1, 'three_color': 10, 'shade': 5}
+        assert panel._gradient_mode == 'three_color'
+        assert panel._steps == 10
+        assert panel.steps_slider.minimum() == 1
+        assert panel.steps_slider.maximum() == 10
+        assert panel.steps_slider.value() == 10
+
+
+# ==================== 面板模式行为 ====================
+
+class TestPanelModeBehavior:
+    """按模式记忆数量、切换生成次数与菜单"""
+
+    @pytest.mark.ui
+    def test_steps_memory_per_mode(self, make_panel, actions):
+        panel = make_panel()
+        panel.steps_slider.setValue(4)
+        assert panel._mode_steps['gradient'] == 4
+
+        actions.clear()
+        panel.set_gradient_mode('shade')
+        assert panel.steps_slider.minimum() == 3
+        assert panel.steps_slider.maximum() == 12
+        assert panel.steps_slider.value() == 5
+        assert panel._steps == 5
+        assert actions == []
+
+        panel.steps_slider.setValue(12)
+        assert panel._mode_steps['shade'] == 12
+        actions.clear()
+        panel.set_gradient_mode('gradient')
+        assert panel.steps_slider.minimum() == 1
+        assert panel.steps_slider.maximum() == 10
+        assert panel.steps_slider.value() == 4
+        assert panel._mode_steps['gradient'] == 4
+        assert actions == []
+
+        panel.set_gradient_mode('three_color')
+        assert panel.steps_slider.value() == 2
+        panel.steps_slider.setValue(9)
+        panel.set_gradient_mode('gradient')
+        assert panel.steps_slider.value() == 4
+        panel.set_gradient_mode('three_color')
+        assert panel.steps_slider.value() == 9
+
+    @pytest.mark.ui
+    def test_mode_switch_generates_once_without_panel_logs(self, make_panel, actions):
+        panel = make_panel()
+        calls = []
+        original = panel._generate_gradient
+
+        def spy():
+            calls.append(1)
+            original()
+
+        panel._generate_gradient = spy
+        actions.clear()
+        panel.set_gradient_mode('three_color')
+        assert len(calls) == 1
+        assert actions == []
+        panel.set_color_space('hsl')
+        assert len(calls) == 2
+        assert actions == []
+        assert panel._color_space == 'hsl'
+
+    @pytest.mark.ui
+    def test_set_same_color_space_skips_regeneration(self, make_panel):
+        panel = make_panel()
+        calls = []
+        original = panel._generate_gradient
+
+        def spy():
+            calls.append(1)
+            original()
+
+        panel._generate_gradient = spy
+        panel.set_color_space(panel._color_space)
+        assert calls == []
+
+    @pytest.mark.ui
+    def test_mode_menu_items_and_current_marker(self, make_panel):
+        panel = make_panel()
+        menu_actions = panel._create_mode_menu().actions()
+        assert [action.text() for action in menu_actions] == [
+            tr(key) for key in MODE_TEXT_KEYS
+        ]
+        assert all(action.isCheckable() for action in menu_actions)
+        assert [action.isChecked() for action in menu_actions] == [True, False, False]
+        panel.set_gradient_mode('shade')
+        assert _menu_checked(panel) == [False, False, True]
+
+    @pytest.mark.ui
+    def test_mode_menu_text_follows_language(self, make_panel):
+        panel = make_panel()
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language('EN_US') is True
+            english = [action.text() for action in panel._create_mode_menu().actions()]
+            assert english == [tr(key) for key in MODE_TEXT_KEYS]
+            assert manager.set_language('RU_RU') is True
+            russian = [action.text() for action in panel._create_mode_menu().actions()]
+            assert russian == [tr(key) for key in MODE_TEXT_KEYS]
+            assert russian != english
+        finally:
+            manager.set_language(original)
+
+
+# ==================== 布局高度 ====================
+
+class TestPanelLayout:
+    """预览条与顶部容器高度稳定"""
+
+    @pytest.mark.ui
+    def test_preview_min_height_stays_150(self, qtbot):
+        preview = GradientPreviewWidget()
+        qtbot.addWidget(preview)
+        preview.set_colors([(255, 0, 0), (0, 255, 0), (0, 0, 255)], mid_position=0.5)
+        assert preview.minimumHeight() == 150
+        preview.set_colors([(255, 0, 0), (0, 0, 255)])
+        assert preview.minimumHeight() == 150
+
+    @pytest.mark.ui
+    def test_top_area_height_and_geometry_stable(self, make_panel, qtbot):
+        panel = make_panel()
+        panel.resize(900, 600)
+        panel.show()
+        qtbot.wait(30)
+        assert panel.mode_button.isVisible()
+        assert panel.mode_button.x() > panel.favorite_button.x()
+        top_height = panel._top_widget.height()
+        assert top_height >= 150
+        assert panel.gradient_preview.height() == top_height
+        assert panel.gradient_preview.minimumHeight() == 150
+        button_y = panel.random_button.mapTo(panel, QPoint(0, 0)).y()
+        card_y = panel.card_panel.mapTo(panel, QPoint(0, 0)).y()
+        for mode in ('three_color', 'shade', 'gradient'):
+            panel.set_gradient_mode(mode)
+            qtbot.wait(20)
+            assert panel._top_widget.height() == top_height
+            assert panel.gradient_preview.height() == top_height
+            assert panel.gradient_preview.minimumHeight() == 150
+            assert panel.random_button.mapTo(panel, QPoint(0, 0)).y() == button_y
+            assert panel.card_panel.mapTo(panel, QPoint(0, 0)).y() == card_y
+
+    @pytest.mark.ui
+    def test_top_area_stable_in_long_language(self, make_panel, qtbot):
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language('RU_RU') is True
+            panel = make_panel()
+            panel.resize(900, 600)
+            panel.show()
+            qtbot.wait(30)
+            top_height = panel._top_widget.height()
+            button_y = panel.random_button.mapTo(panel, QPoint(0, 0)).y()
+            panel.set_gradient_mode('three_color')
+            qtbot.wait(20)
+            assert panel._top_widget.height() == top_height
+            assert panel.random_button.mapTo(panel, QPoint(0, 0)).y() == button_y
+        finally:
+            manager.set_language(original)
+
+
+# ==================== 状态持久化 ====================
+
+class TestPanelPersistence:
+    """防抖保存、关闭落盘与跨重启恢复"""
+
+    @pytest.mark.ui
+    def test_debounced_save_and_flush(self, make_panel, config, qtbot):
+        panel = make_panel()
+        panel.steps_slider.setValue(5)
+        assert panel._save_timer.isActive()
+        assert panel._save_timer.interval() == 800
+        assert not config._config_path.exists()
+
+        def saved_steps():
+            if not config._config_path.exists():
+                return None
+            return _saved_settings(config).get('gradient_mode_steps')
+
+        qtbot.waitUntil(
+            lambda: saved_steps() == {'gradient': 5, 'three_color': 2, 'shade': 5},
+            timeout=2000,
+        )
+        assert not panel._save_timer.isActive()
+
+        panel.steps_slider.setValue(7)
+        assert panel._save_timer.isActive()
+        panel.flush_save()
+        assert not panel._save_timer.isActive()
+        assert _saved_settings(config)['gradient_mode_steps']['gradient'] == 7
+
+    @pytest.mark.ui
+    def test_state_persists_across_restart(self, make_panel, config, qtbot, monkeypatch):
+        panel = make_panel()
+        panel.start_color_input.setText('#112233')
+        panel._on_start_color_editing_finished()
+        panel.mid_color_input.setText('#445566')
+        panel._on_mid_color_editing_finished()
+        panel.end_color_input.setText('#778899')
+        panel._on_end_color_editing_finished()
+        panel._on_preview_mid_position_changed(0.75)
+        panel.steps_slider.setValue(6)
+        panel.set_gradient_mode('three_color')
+        panel.steps_slider.setValue(8)
+        panel.set_gradient_mode('shade')
+        panel.steps_slider.setValue(9)
+        panel.flush_save()
+
+        saved = _saved_settings(config)
+        assert saved['gradient_start_color'] == '#112233'
+        assert saved['gradient_mid_color'] == '#445566'
+        assert saved['gradient_end_color'] == '#778899'
+        assert saved['gradient_mid_position'] == 0.75
+        assert saved['gradient_mode_steps'] == {
+            'gradient': 6, 'three_color': 8, 'shade': 9,
+        }
+
+        restart_config = ConfigManager()
+        restart_config._config_path = config._config_path
+        restart_config.load()
+        monkeypatch.setattr(gradient_module, 'get_config_manager', lambda: restart_config)
+        restored = GradientGenerationInterface()
+        qtbot.addWidget(restored)
+        assert restored._start_color == '#112233'
+        assert restored._mid_color == '#445566'
+        assert restored._end_color == '#778899'
+        assert restored._mid_position == 0.75
+        assert restored._mode_steps == {'gradient': 6, 'three_color': 8, 'shade': 9}
+        assert restored._gradient_mode == 'gradient'
+        assert restored._steps == 6
+        assert restored.steps_slider.value() == 6
+        assert restored.start_color_input.text() == '#112233'
+
+
+# ==================== 设置页 RGB 暂挂 ====================
+
+class TestSettingsRgbSuspension:
+    """模式切换时 RGB 的暂挂、恢复与手动选择优先"""
+
+    @pytest.mark.ui
+    def test_switching_to_shade_suspends_rgb_and_restores(self, make_settings, config, actions):
+        config.set('settings.gradient_mode', 'gradient')
+        config.set('settings.gradient_color_space', 'rgb')
+        config.set('settings.gradient_color_space_rgb_suspended', False)
+        settings = make_settings()
+        space_signals = []
+        mode_signals = []
+        settings.gradient_color_space_changed.connect(space_signals.append)
+        settings.gradient_mode_changed.connect(mode_signals.append)
+        actions.clear()
+
+        settings.set_gradient_mode('shade')
+        assert settings._gradient_mode == 'shade'
+        assert settings._gradient_color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is True
+        assert config.get('settings.gradient_color_space') == 'hsb'
+        assert config.get('settings.gradient_color_space_rgb_suspended') is True
+        combo = settings.gradient_color_space_card.combo_box
+        assert [combo.itemData(i) for i in range(combo.count())] == ['hsb', 'hsl', 'lab']
+        assert combo.currentData() == 'hsb'
+        assert space_signals == []
+        assert mode_signals == ['shade']
+        assert actions == [('change_gradient_mode', {'mode': 'shade'})]
+
+        actions.clear()
+        settings.set_gradient_mode('gradient')
+        assert settings._gradient_color_space == 'rgb'
+        assert settings._gradient_color_space_rgb_suspended is False
+        assert combo.currentData() == 'rgb'
+        assert 'rgb' in [combo.itemData(i) for i in range(combo.count())]
+        assert space_signals == []
+        assert mode_signals == ['shade', 'gradient']
+        assert actions == [('change_gradient_mode', {'mode': 'gradient'})]
+
+    @pytest.mark.ui
+    def test_manual_color_space_selection_clears_suspension(self, make_settings, config, actions):
+        config.set('settings.gradient_mode', 'gradient')
+        config.set('settings.gradient_color_space', 'rgb')
+        config.set('settings.gradient_color_space_rgb_suspended', False)
+        settings = make_settings()
+        space_signals = []
+        settings.gradient_color_space_changed.connect(space_signals.append)
+        settings.set_gradient_mode('shade')
+        assert settings._gradient_color_space_rgb_suspended is True
+        actions.clear()
+
+        combo = settings.gradient_color_space_card.combo_box
+        index = combo.findData('hsl')
+        assert index >= 0
+        combo.setCurrentIndex(index)
+        assert settings._gradient_color_space == 'hsl'
+        assert settings._gradient_color_space_rgb_suspended is False
+        assert config.get('settings.gradient_color_space') == 'hsl'
+        assert config.get('settings.gradient_color_space_rgb_suspended') is False
+        assert space_signals == ['hsl']
+        assert actions == [('change_gradient_color_space', {'color_space': 'hsl'})]
+
+        settings.set_gradient_mode('gradient')
+        assert settings._gradient_color_space == 'hsl'
+        assert settings._gradient_color_space_rgb_suspended is False
+        assert combo.currentData() == 'hsl'
+        assert space_signals == ['hsl']
+
+    @pytest.mark.ui
+    @pytest.mark.parametrize(
+        'mode,color_space,suspended,expected_space,expected_suspended',
+        [
+            ('gradient', 'hsb', True, 'hsb', False),
+            ('gradient', 'rgb', True, 'rgb', False),
+            ('three_color', 'rgb', True, 'rgb', False),
+            ('shade', 'hsl', True, 'hsl', False),
+            ('shade', 'lab', True, 'lab', False),
+            ('shade', 'hsb', True, 'hsb', True),
+            ('shade', 'rgb', True, 'hsb', True),
+            ('gradient', 'rgb', False, 'rgb', False),
+        ],
+    )
+    def test_startup_normalization(
+        self, make_settings, config, mode, color_space, suspended,
+        expected_space, expected_suspended,
+    ):
+        config.set('settings.gradient_mode', mode)
+        config.set('settings.gradient_color_space', color_space)
+        config.set('settings.gradient_color_space_rgb_suspended', suspended)
+        settings = make_settings()
+        assert settings._gradient_color_space == expected_space
+        assert settings._gradient_color_space_rgb_suspended is expected_suspended
+        assert config.get('settings.gradient_color_space') == expected_space
+        assert config.get('settings.gradient_color_space_rgb_suspended') is expected_suspended
+        combo = settings.gradient_color_space_card.combo_box
+        assert combo.currentData() == expected_space
+
+    @pytest.mark.ui
+    def test_stale_suspension_does_not_restore_later(self, make_settings, config):
+        config.set('settings.gradient_mode', 'gradient')
+        config.set('settings.gradient_color_space', 'hsb')
+        config.set('settings.gradient_color_space_rgb_suspended', True)
+        settings = make_settings()
+        assert settings._gradient_color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is False
+
+        settings.set_gradient_mode('shade')
+        assert settings._gradient_color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is False
+        settings.set_gradient_mode('gradient')
+        assert settings._gradient_color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is False
+
+    @pytest.mark.ui
+    def test_shade_suspended_hsb_restores_rgb_on_leaving_shade(self, make_settings, config):
+        config.set('settings.gradient_mode', 'shade')
+        config.set('settings.gradient_color_space', 'hsb')
+        config.set('settings.gradient_color_space_rgb_suspended', True)
+        settings = make_settings()
+        space_signals = []
+        settings.gradient_color_space_changed.connect(space_signals.append)
+        assert settings._gradient_color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is True
+
+        settings.set_gradient_mode('gradient')
+        assert settings._gradient_color_space == 'rgb'
+        assert settings._gradient_color_space_rgb_suspended is False
+        assert space_signals == []
+        assert settings.gradient_color_space_card.combo_box.currentData() == 'rgb'
+        assert config.get('settings.gradient_color_space') == 'rgb'
+        assert config.get('settings.gradient_color_space_rgb_suspended') is False
+
+
+# ==================== 面板与设置页联动 ====================
+
+class TestModeSyncHarness:
+    """按主窗口接线方式验证面板菜单与设置页双向同步"""
+
+    @pytest.mark.integration
+    def test_panel_menu_through_settings_generates_once_and_logs_once(
+        self, make_harness, config, actions,
+    ):
+        config.set('settings.gradient_mode', 'gradient')
+        config.set('settings.gradient_color_space', 'rgb')
+        config.set('settings.gradient_color_space_rgb_suspended', False)
+        settings, panel = make_harness()
+        calls = []
+        original = panel._generate_gradient
+
+        def spy():
+            calls.append(1)
+            original()
+
+        panel._generate_gradient = spy
+        actions.clear()
+
+        menu_actions = panel._create_mode_menu().actions()
+        assert [action.isChecked() for action in menu_actions] == [True, False, False]
+        menu_actions[2].trigger()
+        assert len(calls) == 1
+        assert settings._gradient_mode == 'shade'
+        assert panel._gradient_mode == 'shade'
+        assert settings.gradient_mode_card.combo_box.currentData() == 'shade'
+        assert settings._gradient_color_space == 'hsb'
+        assert panel._color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is True
+        assert actions == [('change_gradient_mode', {'mode': 'shade'})]
+        assert _menu_checked(panel) == [False, False, True]
+
+        menu_actions = panel._create_mode_menu().actions()
+        menu_actions[0].trigger()
+        assert len(calls) == 2
+        assert panel._gradient_mode == 'gradient'
+        assert settings.gradient_mode_card.combo_box.currentData() == 'gradient'
+        assert settings._gradient_color_space == 'rgb'
+        assert panel._color_space == 'rgb'
+        assert settings._gradient_color_space_rgb_suspended is False
+        assert actions == [
+            ('change_gradient_mode', {'mode': 'shade'}),
+            ('change_gradient_mode', {'mode': 'gradient'}),
+        ]
+        assert _menu_checked(panel) == [True, False, False]
+
+    @pytest.mark.integration
+    def test_settings_combo_syncs_panel_and_manual_color_space_wins(
+        self, make_harness, config, actions,
+    ):
+        config.set('settings.gradient_mode', 'gradient')
+        config.set('settings.gradient_color_space', 'rgb')
+        config.set('settings.gradient_color_space_rgb_suspended', False)
+        settings, panel = make_harness()
+        actions.clear()
+
+        mode_combo = settings.gradient_mode_card.combo_box
+        mode_combo.setCurrentIndex(mode_combo.findData('shade'))
+        assert panel._gradient_mode == 'shade'
+        assert panel._color_space == 'hsb'
+        assert settings._gradient_color_space_rgb_suspended is True
+
+        space_combo = settings.gradient_color_space_card.combo_box
+        space_combo.setCurrentIndex(space_combo.findData('hsl'))
+        assert settings._gradient_color_space == 'hsl'
+        assert panel._color_space == 'hsl'
+        assert settings._gradient_color_space_rgb_suspended is False
+
+        menu_actions = panel._create_mode_menu().actions()
+        menu_actions[0].trigger()
+        assert panel._gradient_mode == 'gradient'
+        assert settings._gradient_color_space == 'hsl'
+        assert panel._color_space == 'hsl'
+        assert settings._gradient_color_space_rgb_suspended is False
+
+        space_logs = [name for name, _ in actions if name == 'change_gradient_color_space']
+        mode_logs = [name for name, _ in actions if name == 'change_gradient_mode']
+        assert space_logs == ['change_gradient_color_space']
+        assert mode_logs == ['change_gradient_mode', 'change_gradient_mode']
+
+
+class TestMainWindowWiring:
+    """使用主窗口真实接线方法验证初始配置应用"""
+
+    @pytest.mark.integration
+    def test_connect_settings_signals_applies_normalized_gradient_color_space(
+        self, qtbot, monkeypatch, config,
+    ):
+        """面板先于设置页创建时，接线末尾应按设置页归一化后的色彩空间同步面板"""
+        config.set('settings.gradient_mode', 'shade')
+        config.set('settings.gradient_color_space', 'rgb')
+        config.set('settings.gradient_color_space_rgb_suspended', True)
+        monkeypatch.setattr(gradient_module, 'get_config_manager', lambda: config)
+        monkeypatch.setattr(settings_module, 'get_config_manager', lambda: config)
+
+        panel = GradientGenerationInterface()
+        settings = SettingsInterface()
+        qtbot.addWidget(panel)
+        qtbot.addWidget(settings)
+
+        class FakeMainWindow:
+            """只提供设置信号接线所需的最小属性"""
+
+            def __init__(self):
+                self._config_manager = config
+                self._interfaces = {'gradientGeneration': panel}
+
+            def _get_interface(self, interface_id):
+                if interface_id not in self._interfaces:
+                    self._interfaces[interface_id] = MagicMock()
+                return self._interfaces[interface_id]
+
+            def __getattr__(self, name):
+                if name.startswith('_on_'):
+                    return lambda *args, **kwargs: None
+                raise AttributeError(name)
+
+        MainWindow._connect_settings_signals(FakeMainWindow(), settings)
+
+        assert settings._gradient_color_space == 'hsb'
+        assert config.get('settings.gradient_color_space') == 'hsb'
+        assert panel._color_space == 'hsb'
+        assert panel._gradient_mode == 'shade'

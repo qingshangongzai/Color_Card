@@ -69,6 +69,9 @@ class SettingsInterface(QWidget):
         self._color_wheel_labels_visible = self._config_manager.get('settings.color_wheel_labels_visible', True)
         self._gradient_color_space = self._config_manager.get('settings.gradient_color_space', 'lab')
         self._gradient_mode = self._config_manager.get('settings.gradient_mode', 'gradient')
+        self._gradient_color_space_rgb_suspended = self._config_manager.get(
+            'settings.gradient_color_space_rgb_suspended', False
+        )
         self._luminance_default_grayscale = self._config_manager.get('settings.luminance_default_grayscale', False)
         self._histogram_sampling_mode = self._config_manager.get('settings.histogram_sampling_mode', 'fast')
         self._dominant_color_algorithm = self._config_manager.get('settings.dominant_color_algorithm', 'mmcq')
@@ -77,6 +80,7 @@ class SettingsInterface(QWidget):
         self._close_action = self._config_manager.get('settings.close_action', CLOSE_ACTION_ASK)
         self._language = self._config_manager.get('settings.language', 'HY_JT')
         self._update_service = UpdateService()
+        self._normalize_gradient_color_space_suspension()
         self.setup_ui()
         self._update_styles()
         self._update_color_space_availability(self._gradient_mode)
@@ -973,23 +977,53 @@ class SettingsInterface(QWidget):
 
         self.gradient_mode_changed.emit(mode)
 
-    def _update_color_space_availability(self, gradient_mode: str):
-        """根据渐变模式更新颜色空间选项可用性
+    def _normalize_gradient_color_space_suspension(self):
+        """开机归一化 RGB 暂挂标志
 
-        单色明度梯度模式下，RGB插值不适用（无法固定色相和饱和度）
+        模式已不是单色，或单色下当前色彩空间已被手动改成 HSL/LAB 时，
+        暂挂标志无效：清标志并保存，不改变当前色彩空间。
+        """
+        if not self._gradient_color_space_rgb_suspended:
+            return
+        is_shade = self._gradient_mode == 'shade'
+        manually_chosen = self._gradient_color_space in ('hsl', 'lab')
+        if is_shade and not manually_chosen:
+            return
+        self._gradient_color_space_rgb_suspended = False
+        self._config_manager.set('settings.gradient_color_space_rgb_suspended', False)
+        self._config_manager.save()
+
+    def _update_color_space_availability(self, gradient_mode: str):
+        """根据渐变模式更新颜色空间选项，并维护 RGB 暂挂状态
+
+        单色明度梯度模式下，RGB 插值不适用（无法固定色相和饱和度）。
+        从 RGB 切入单色时暂挂 RGB 并自动改用 HSB；离开单色且仍处于暂挂时恢复 RGB。
+        自动调整由随后的 gradient_mode_changed 驱动面板读取最终色彩空间，
+        因此这里不单独发 gradient_color_space_changed。
 
         Args:
-            gradient_mode: 渐变模式 ('gradient' 或 'shade')
+            gradient_mode: 渐变模式 ('gradient'、'three_color' 或 'shade')
         """
         combo_box = self.gradient_color_space_card.combo_box
         is_shade = gradient_mode == 'shade'
+        color_space_changed = False
 
-        # 如果当前选中的是RGB且切换到单色模式，自动切换为HSB
         if is_shade and self._gradient_color_space == 'rgb':
             self._gradient_color_space = 'hsb'
-            self._config_manager.set('settings.gradient_color_space', 'hsb')
+            self._gradient_color_space_rgb_suspended = True
+            color_space_changed = True
+        elif not is_shade and self._gradient_color_space_rgb_suspended:
+            self._gradient_color_space = 'rgb'
+            self._gradient_color_space_rgb_suspended = False
+            color_space_changed = True
+
+        if color_space_changed:
+            self._config_manager.set('settings.gradient_color_space', self._gradient_color_space)
+            self._config_manager.set(
+                'settings.gradient_color_space_rgb_suspended',
+                self._gradient_color_space_rgb_suspended
+            )
             self._config_manager.save()
-            self.gradient_color_space_changed.emit('hsb')
 
         # 重建下拉框选项
         current_data = self._gradient_color_space
@@ -1040,11 +1074,13 @@ class SettingsInterface(QWidget):
         return card
 
     def _on_gradient_color_space_changed(self, index):
-        """渐变颜色空间改变"""
+        """渐变颜色空间改变（用户手动选择，清除 RGB 暂挂）"""
         combo_box = self.gradient_color_space_card.combo_box
         mode = combo_box.itemData(index)
         self._gradient_color_space = mode
+        self._gradient_color_space_rgb_suspended = False
         self._config_manager.set('settings.gradient_color_space', mode)
+        self._config_manager.set('settings.gradient_color_space_rgb_suspended', False)
         self._config_manager.save()
         log_user_action("change_gradient_color_space", {"color_space": mode})
         self.gradient_color_space_changed.emit(mode)
@@ -1053,7 +1089,7 @@ class SettingsInterface(QWidget):
         """设置渐变模式
 
         Args:
-            mode: 'gradient' 或 'shade'
+            mode: 'gradient'、'three_color' 或 'shade'
         """
         self._gradient_mode = mode
         if hasattr(self.gradient_mode_card, 'combo_box'):

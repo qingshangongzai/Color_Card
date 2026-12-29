@@ -1,27 +1,69 @@
 # 标准库导入
+import math
 import uuid
 from datetime import datetime
 
 
 # 第三方库导入
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSplitter, QVBoxLayout, QWidget
 )
 from qfluentwidgets import (
-    FluentIcon, InfoBar, InfoBarPosition, PushButton, Slider, qconfig, ScrollArea, ScrollBarHandleDisplayMode
+    Action, CheckableMenu, FluentIcon, InfoBar, InfoBarPosition, PushButton, Slider, ToolButton,
+    qconfig, ScrollArea, ScrollBarHandleDisplayMode
 )
 
 # 项目模块导入
 from core import generate_gradient, generate_random_gradient, generate_lightness_shades, generate_random_lightness_shade, generate_three_color_gradient, generate_random_three_color_gradient, get_color_info
 from core import get_config_manager
 from core.logger import get_logger, log_user_action
+from core.palette_tuning import parse_hex_input
 from ui.cards import ColorCard
 from utils import tr, get_locale_manager, calculate_grid_columns
 from utils.theme_colors import get_border_color, get_text_color
 
 logger = get_logger("gradient_generation")
+
+PREVIEW_MIN_HEIGHT = 150
+SAVE_DEBOUNCE_MS = 800  # 配置防抖保存间隔，与 ui/palette_tuning.py 的 SAVE_DEBOUNCE_MS 保持一致
+
+# 面板状态默认值与校验范围
+DEFAULT_START_COLOR = "#FF5733"
+DEFAULT_MID_COLOR = "#C8B943"
+DEFAULT_END_COLOR = "#33FF57"
+DEFAULT_MID_POSITION = 0.5
+DEFAULT_MODE_STEPS = {'gradient': 2, 'three_color': 2, 'shade': 5}
+MODE_STEPS_RANGES = {'gradient': (1, 10), 'three_color': (1, 10), 'shade': (3, 12)}
+
+
+def parse_color_setting(value: object, default: str) -> str:
+    """解析配置中的颜色值，缺失或非法时回落默认颜色"""
+    parsed = parse_hex_input(value) if isinstance(value, str) else None
+    return parsed if parsed is not None else default
+
+
+def normalize_mid_position(value: object) -> float:
+    """解析配置中的中间色位置，夹在 0–1，缺失或非法时回落默认位置"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return DEFAULT_MID_POSITION
+    if not math.isfinite(value):
+        return DEFAULT_MID_POSITION
+    return min(1.0, max(0.0, float(value)))
+
+
+def normalize_mode_steps(value: object) -> dict[str, int]:
+    """解析配置中的各模式数量，按模式范围夹取，缺失或非法时回落默认值"""
+    steps = dict(DEFAULT_MODE_STEPS)
+    if not isinstance(value, dict):
+        return steps
+    for mode, (min_steps, max_steps) in MODE_STEPS_RANGES.items():
+        raw = value.get(mode)
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            continue
+        steps[mode] = max(min_steps, min(max_steps, raw))
+    return steps
 
 
 class ColorDot(QWidget):
@@ -86,7 +128,7 @@ class GradientPreviewWidget(QWidget):
         self._colors: list[tuple[int, int, int]] = []
         self._mid_position: float | None = None
         self._dragging = False
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(PREVIEW_MIN_HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.setMouseTracking(True)
@@ -101,11 +143,7 @@ class GradientPreviewWidget(QWidget):
         """
         self._colors = colors
         self._mid_position = mid_position
-        # 三色渐变时增加30px高度
-        if mid_position is not None:
-            self.setMinimumHeight(180)
-        else:
-            self.setMinimumHeight(150)
+        self.setMinimumHeight(PREVIEW_MIN_HEIGHT)
         self.update()
 
     def paintEvent(self, event):
@@ -349,6 +387,7 @@ class GradientGenerationInterface(QWidget):
     """渐变生成界面"""
 
     favorite_requested = Signal(dict)  # 收藏请求信号
+    gradient_mode_requested = Signal(str)  # 模式切换请求，由设置页作为唯一状态源处理
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -356,14 +395,31 @@ class GradientGenerationInterface(QWidget):
         self._config_manager = get_config_manager()
         self._color_space = self._config_manager.get('settings.gradient_color_space', 'lab')
         self._gradient_mode = self._config_manager.get('settings.gradient_mode', 'gradient')
-        self._start_color = "#FF5733"
-        self._mid_color = "#C8B943"
-        self._mid_position = 0.5
-        self._end_color = "#33FF57"
-        self._steps = 2
+        self._start_color = parse_color_setting(
+            self._config_manager.get('settings.gradient_start_color'), DEFAULT_START_COLOR
+        )
+        self._mid_color = parse_color_setting(
+            self._config_manager.get('settings.gradient_mid_color'), DEFAULT_MID_COLOR
+        )
+        self._end_color = parse_color_setting(
+            self._config_manager.get('settings.gradient_end_color'), DEFAULT_END_COLOR
+        )
+        self._mid_position = normalize_mid_position(
+            self._config_manager.get('settings.gradient_mid_position')
+        )
+        self._mode_steps = normalize_mode_steps(
+            self._config_manager.get('settings.gradient_mode_steps')
+        )
+        self._steps = self._mode_steps.get(self._gradient_mode, DEFAULT_MODE_STEPS['gradient'])
+
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
+        self._save_timer.timeout.connect(self._save_state)
 
         self.setup_ui()
         self._update_styles()
+        self._update_top_height()
         self._apply_gradient_mode_ui()
         qconfig.themeChangedFinished.connect(self._update_styles)
         get_locale_manager().language_changed.connect(self._on_language_changed)
@@ -387,14 +443,17 @@ class GradientGenerationInterface(QWidget):
 
         # ========== 上半部分：控制区 + 渐变预览区 ==========
         top_widget = QWidget()
+        self._top_widget = top_widget
         top_layout = QHBoxLayout(top_widget)
         top_layout.setContentsMargins(0, 0, 0, 0)
         top_layout.setSpacing(15)
 
         # ---- 左侧：控制区 ----
         control_widget = QWidget()
+        self._control_widget = control_widget
         control_widget.setFixedWidth(240)
         control_layout = QVBoxLayout(control_widget)
+        self._control_layout = control_layout
         control_layout.setContentsMargins(0, 0, 0, 0)
         control_layout.setSpacing(15)
 
@@ -505,7 +564,8 @@ class GradientGenerationInterface(QWidget):
         self.gradient_preview.mid_position_changed.connect(self._on_preview_mid_position_changed)
         preview_layout.addWidget(self.gradient_preview)
 
-        top_layout.addWidget(preview_widget, stretch=1, alignment=Qt.AlignmentFlag.AlignBottom)
+        # 预览条不设对齐，随固定高度的顶部容器拉伸，避免容器多出的高度变成空白条
+        top_layout.addWidget(preview_widget, stretch=1)
 
         splitter.addWidget(top_widget)
 
@@ -525,6 +585,10 @@ class GradientGenerationInterface(QWidget):
         button_layout.addWidget(self.favorite_button)
 
         button_layout.addStretch()
+
+        self.mode_button = ToolButton(FluentIcon.BRUSH)
+        self.mode_button.clicked.connect(self._show_mode_menu)
+        button_layout.addWidget(self.mode_button)
         splitter.addWidget(button_widget)
 
         # ========== 下半部分：色卡排列区 ==========
@@ -573,6 +637,44 @@ class GradientGenerationInterface(QWidget):
         self.start_color_input.setStyleSheet(input_style)
         self.mid_color_input.setStyleSheet(input_style)
         self.end_color_input.setStyleSheet(input_style)
+
+    def _update_top_height(self):
+        """按三色控制区所需高度固定顶部容器，避免切换模式时下方内容跳动
+
+        容器固定后，预览条在容器内拉伸填满，控制区保持底部对齐。
+        """
+        self._control_widget.ensurePolished()
+        self._control_layout.activate()
+        height = max(self._control_widget.sizeHint().height(), PREVIEW_MIN_HEIGHT)
+        self._top_widget.setFixedHeight(height)
+
+    def _create_mode_menu(self) -> CheckableMenu:
+        """构建渐变模式菜单，当前模式带单选标记"""
+        menu = CheckableMenu(parent=self)
+        mode_keys = (
+            ('gradient', 'settings.gradient_mode_gradient'),
+            ('three_color', 'settings.gradient_mode_three_color'),
+            ('shade', 'settings.gradient_mode_shade'),
+        )
+        for mode, text_key in mode_keys:
+            action = Action(tr(text_key), menu)
+            action.setCheckable(True)
+            action.setChecked(mode == self._gradient_mode)
+            action.triggered.connect(
+                lambda checked=False, target=mode: self._request_gradient_mode(target)
+            )
+            menu.addAction(action)
+        menu.closedSignal.connect(menu.deleteLater)
+        return menu
+
+    def _show_mode_menu(self):
+        """弹出渐变模式菜单（面板只发出切换请求）"""
+        menu = self._create_mode_menu()
+        menu.exec(self.mode_button.mapToGlobal(QPoint(0, self.mode_button.height())))
+
+    def _request_gradient_mode(self, mode: str):
+        """发出模式切换请求，由设置页作为唯一状态源处理"""
+        self.gradient_mode_requested.emit(mode)
 
     def _on_language_changed(self, language_code):
         """语言切换回调"""
@@ -653,6 +755,7 @@ class GradientGenerationInterface(QWidget):
         dot_widget.set_color(text)
         log_user_action(action_name, {"color": text})
         self._generate_gradient()
+        self._mark_dirty()
         return text
 
     def _on_start_color_editing_finished(self):
@@ -703,6 +806,7 @@ class GradientGenerationInterface(QWidget):
 
                 self._generate_gradient()
                 log_user_action(action_name, {"color": hex_color, "source": "color_picker"})
+                self._mark_dirty()
 
     def _open_start_color_picker(self):
         """打开起始颜色选择器"""
@@ -740,15 +844,18 @@ class GradientGenerationInterface(QWidget):
     def _on_steps_changed(self, value: int):
         """中间色数量改变"""
         self._steps = value
+        self._mode_steps[self._gradient_mode] = value
         self.steps_value_label.setText(str(value))
         log_user_action("change_steps", {"steps": value})
         self._generate_gradient()
+        self._mark_dirty()
 
     def _on_preview_mid_position_changed(self, position: float):
         """渐变预览条拖拽中间色位置改变"""
         self._mid_position = position
         log_user_action("change_mid_position", {"position": round(position * 100)})
         self._generate_gradient()
+        self._mark_dirty()
 
     def _generate_gradient(self):
         """生成渐变色"""
@@ -781,6 +888,24 @@ class GradientGenerationInterface(QWidget):
             logger.debug(f"生成渐变成功: mode={self._gradient_mode}, start={self._start_color}, steps={self._steps}")
         except (ValueError, TypeError) as e:
             logger.error(f"生成渐变失败: mode={self._gradient_mode}, error={e}", exc_info=True)
+
+    def _mark_dirty(self):
+        """标记面板状态已变更，启动防抖保存"""
+        self._save_timer.start()
+
+    def _save_state(self):
+        """将颜色、位置与各模式数量写入配置并落盘"""
+        self._config_manager.set('settings.gradient_start_color', self._start_color)
+        self._config_manager.set('settings.gradient_mid_color', self._mid_color)
+        self._config_manager.set('settings.gradient_end_color', self._end_color)
+        self._config_manager.set('settings.gradient_mid_position', self._mid_position)
+        self._config_manager.set('settings.gradient_mode_steps', dict(self._mode_steps))
+        self._config_manager.save()
+
+    def flush_save(self):
+        """立即落盘（窗口关闭时调用）"""
+        self._save_timer.stop()
+        self._save_state()
 
     def _on_random_clicked(self):
         """随机按钮点击"""
@@ -825,6 +950,7 @@ class GradientGenerationInterface(QWidget):
             log_user_action("random_gradient", {"start": start_hex, "end": end_hex, "steps": self._steps})
 
         self.card_panel.set_colors(colors)
+        self._mark_dirty()
 
     def _on_favorite_clicked(self):
         """收藏按钮点击"""
@@ -886,28 +1012,33 @@ class GradientGenerationInterface(QWidget):
                 )
 
     def set_color_space(self, color_space: str):
-        """设置颜色空间
+        """设置颜色空间（设置页的下游同步入口，动作日志由设置页记录）
 
         Args:
-            color_space: 'rgb', 'hsb', 或 'lab'
+            color_space: 'rgb', 'hsb', 'hsl' 或 'lab'
         """
+        if color_space == self._color_space:
+            return
         self._color_space = color_space
-        log_user_action("change_color_space", {"color_space": color_space})
         self._generate_gradient()
 
     def set_gradient_mode(self, mode: str):
-        """设置渐变模式
+        """设置渐变模式（设置页的下游同步入口，动作日志由设置页记录）
+
+        应用模式前读取设置页写入的最终色彩空间，使自动 RGB↔HSB 调整
+        与模式切换合并为一次生成。
 
         Args:
             mode: 'gradient', 'three_color' 或 'shade'
         """
+        self._color_space = self._config_manager.get('settings.gradient_color_space', 'lab')
         self._gradient_mode = mode
         self._apply_gradient_mode_ui()
         self._generate_gradient()
-        log_user_action("change_gradient_mode", {"mode": mode})
+        self._mark_dirty()
 
     def _apply_gradient_mode_ui(self):
-        """根据当前渐变模式更新UI"""
+        """根据当前渐变模式更新UI，滑块恢复该模式记忆的数量"""
         is_shade = self._gradient_mode == 'shade'
         is_three_color = self._gradient_mode == 'three_color'
 
@@ -917,22 +1048,24 @@ class GradientGenerationInterface(QWidget):
         if is_shade:
             self.start_color_label.setText(tr('gradient_generation.base_color'))
             self.steps_label.setText(tr('gradient_generation.shade_count'))
-            self.steps_slider.setMinimum(3)
-            self.steps_slider.setMaximum(12)
-            default_steps = 5
         else:
             self.start_color_label.setText(tr('gradient_generation.start_color'))
             self.steps_label.setText(tr('gradient_generation.steps'))
-            self.steps_slider.setMinimum(1)
-            self.steps_slider.setMaximum(10)
-            default_steps = 2
 
-        # 断开槽函数，避免触发冗余日志和重复生成
-        self.steps_slider.valueChanged.disconnect(self._on_steps_changed)
-        self.steps_slider.setValue(default_steps)
-        self.steps_slider.valueChanged.connect(self._on_steps_changed)
-        self._steps = default_steps
-        self.steps_value_label.setText(str(default_steps))
+        min_steps, max_steps = MODE_STEPS_RANGES.get(self._gradient_mode, (1, 10))
+        steps = self._mode_steps.get(self._gradient_mode, DEFAULT_MODE_STEPS['gradient'])
+
+        # 修改范围与数值期间屏蔽信号，避免范围夹取触发 _on_steps_changed
+        # 把夹取值写入目标模式的记忆数量并产生多余日志与生成
+        self.steps_slider.blockSignals(True)
+        try:
+            self.steps_slider.setMinimum(min_steps)
+            self.steps_slider.setMaximum(max_steps)
+            self.steps_slider.setValue(steps)
+        finally:
+            self.steps_slider.blockSignals(False)
+        self._steps = steps
+        self.steps_value_label.setText(str(steps))
 
     def set_hex_visible(self, visible: bool):
         """设置16进制显示"""
