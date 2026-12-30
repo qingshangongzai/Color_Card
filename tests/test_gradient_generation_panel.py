@@ -2,7 +2,7 @@
 
 覆盖：配置默认值与非法值回落、按模式记忆数量、RGB 暂挂/恢复/手动选择优先、
 模式菜单与设置页同步、一次生成与动作日志、启动归一化与连接后同步、重启恢复
-与防抖保存、预览条与顶部容器高度稳定、HEX 输入、多语言布局、色点悬停与随机撤销。
+与防抖保存、预览条与顶部容器高度稳定、HEX 输入、多语言布局、颜色行对齐、色点悬停与随机撤销。
 """
 
 # 标准库导入
@@ -947,7 +947,7 @@ class TestGradientHexInput:
 # ==================== 多语言布局与色点 ====================
 
 class TestGradientPanelLayout:
-    """标签不自裁切、控制区自适应、色点尺寸与悬停"""
+    """标签不自裁切、颜色行对齐、控制区自适应、色点尺寸与悬停"""
 
     @pytest.mark.ui
     @pytest.mark.parametrize('language', SUPPORTED_LANGUAGES)
@@ -986,6 +986,72 @@ class TestGradientPanelLayout:
             assert panel.undo_button.x() < panel.random_button.x() < panel.mode_button.x()
         finally:
             manager.set_language(original)
+
+    @pytest.mark.ui
+    @pytest.mark.parametrize('language', SUPPORTED_LANGUAGES)
+    def test_color_rows_aligned_in_every_language(self, language, make_panel, qtbot):
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language(language) is True
+            panel = make_panel()
+            panel.set_gradient_mode('three_color')
+            panel.resize(1000, 650)
+            panel.show()
+            qtbot.wait(30)
+
+            rows = (
+                (panel.start_color_dot, panel.start_color_label, panel.start_color_input),
+                (panel.mid_color_dot, panel.mid_color_label, panel.mid_color_input),
+                (panel.end_color_dot, panel.end_color_label, panel.end_color_input),
+            )
+            for column in range(3):
+                assert len({
+                    row[column].mapTo(panel, QPoint(0, 0)).x() for row in rows
+                }) == 1
+            assert len({label.width() for _, label, _ in rows}) == 1
+            for _, label, _ in rows:
+                assert label.alignment() == (
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+            for row in rows:
+                centers = [
+                    widget.mapTo(panel, widget.rect().center()).y() for widget in row
+                ]
+                assert max(centers) - min(centers) <= 1
+        finally:
+            manager.set_language(original)
+
+    @pytest.mark.ui
+    def test_color_rows_visibility_and_alignment_across_modes(self, make_panel, qtbot):
+        panel = make_panel()
+        panel.resize(1000, 650)
+        panel.show()
+        qtbot.wait(30)
+
+        rows = {
+            'start': (panel.start_color_dot, panel.start_color_label, panel.start_color_input),
+            'mid': (panel.mid_color_dot, panel.mid_color_label, panel.mid_color_input),
+            'end': (panel.end_color_dot, panel.end_color_label, panel.end_color_input),
+        }
+        expected = {
+            'three_color': ('start', 'mid', 'end'),
+            'gradient': ('start', 'end'),
+            'shade': ('start',),
+        }
+        for mode, visible_names in expected.items():
+            panel.set_gradient_mode(mode)
+            qtbot.wait(30)
+            visible_rows = [
+                rows[name] for name in ('start', 'mid', 'end') if name in visible_names
+            ]
+            for name, row in rows.items():
+                for widget in row:
+                    assert widget.isVisible() is (name in visible_names)
+            for column in range(3):
+                assert len({
+                    row[column].mapTo(panel, QPoint(0, 0)).x() for row in visible_rows
+                }) == 1
 
     @pytest.mark.ui
     def test_long_language_expands_control_and_narrows_preview(

@@ -8,7 +8,15 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSplitter, QVBoxLayout, QWidget
+    QDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSizePolicy,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
 )
 from qfluentwidgets import (
     Action, CheckableMenu, FluentIcon, InfoBar, InfoBarPosition, PushButton, Slider, ToolButton,
@@ -526,9 +534,13 @@ class GradientGenerationInterface(QWidget):
         control_layout.setContentsMargins(0, 0, 0, 0)
         control_layout.setSpacing(15)
 
+        # 三个颜色行共享列网格，使圆点、标签与输入框跨行对齐
+        color_grid = QGridLayout()
+        color_grid.setContentsMargins(0, 0, 0, 0)
+        color_grid.setHorizontalSpacing(8)
+        color_grid.setVerticalSpacing(15)
+
         # 起始颜色选择
-        start_color_layout = QHBoxLayout()
-        start_color_layout.setSpacing(8)
         self.start_color_dot = ColorDot(self._start_color)
         self.start_color_label = QLabel(tr('gradient_generation.start_color'))
         self.start_color_input = GradientHexLineEdit(self._start_color)
@@ -540,18 +552,11 @@ class GradientGenerationInterface(QWidget):
         )
         self.start_color_input.editingFinished.connect(self._on_start_color_editing_finished)
         self.start_color_dot.clicked.connect(self._open_start_color_picker)
-        start_color_layout.addStretch()
-        start_color_layout.addWidget(self.start_color_dot)
-        start_color_layout.addWidget(self.start_color_label)
-        start_color_layout.addWidget(self.start_color_input)
-        start_color_layout.addStretch()
-        control_layout.addLayout(start_color_layout)
+        color_grid.addWidget(self.start_color_dot, 0, 0, Qt.AlignmentFlag.AlignVCenter)
+        color_grid.addWidget(self.start_color_label, 0, 1, Qt.AlignmentFlag.AlignVCenter)
+        color_grid.addWidget(self.start_color_input, 0, 2, Qt.AlignmentFlag.AlignVCenter)
 
         # 中间控制色选择（三色模式）
-        self.mid_color_widget = QWidget()
-        mid_color_inner_layout = QHBoxLayout(self.mid_color_widget)
-        mid_color_inner_layout.setContentsMargins(0, 0, 0, 0)
-        mid_color_inner_layout.setSpacing(8)
         self.mid_color_dot = ColorDot(self._mid_color)
         self.mid_color_label = QLabel(tr('gradient_generation.mid_color'))
         self.mid_color_input = GradientHexLineEdit(self._mid_color)
@@ -563,18 +568,11 @@ class GradientGenerationInterface(QWidget):
         )
         self.mid_color_input.editingFinished.connect(self._on_mid_color_editing_finished)
         self.mid_color_dot.clicked.connect(self._open_mid_color_picker)
-        mid_color_inner_layout.addStretch()
-        mid_color_inner_layout.addWidget(self.mid_color_dot)
-        mid_color_inner_layout.addWidget(self.mid_color_label)
-        mid_color_inner_layout.addWidget(self.mid_color_input)
-        mid_color_inner_layout.addStretch()
-        control_layout.addWidget(self.mid_color_widget)
+        color_grid.addWidget(self.mid_color_dot, 1, 0, Qt.AlignmentFlag.AlignVCenter)
+        color_grid.addWidget(self.mid_color_label, 1, 1, Qt.AlignmentFlag.AlignVCenter)
+        color_grid.addWidget(self.mid_color_input, 1, 2, Qt.AlignmentFlag.AlignVCenter)
 
         # 结束颜色选择
-        self.end_color_widget = QWidget()
-        end_color_inner_layout = QHBoxLayout(self.end_color_widget)
-        end_color_inner_layout.setContentsMargins(0, 0, 0, 0)
-        end_color_inner_layout.setSpacing(8)
         self.end_color_dot = ColorDot(self._end_color)
         self.end_color_label = QLabel(tr('gradient_generation.end_color'))
         self.end_color_input = GradientHexLineEdit(self._end_color)
@@ -586,12 +584,22 @@ class GradientGenerationInterface(QWidget):
         )
         self.end_color_input.editingFinished.connect(self._on_end_color_editing_finished)
         self.end_color_dot.clicked.connect(self._open_end_color_picker)
-        end_color_inner_layout.addStretch()
-        end_color_inner_layout.addWidget(self.end_color_dot)
-        end_color_inner_layout.addWidget(self.end_color_label)
-        end_color_inner_layout.addWidget(self.end_color_input)
-        end_color_inner_layout.addStretch()
-        control_layout.addWidget(self.end_color_widget)
+        color_grid.addWidget(self.end_color_dot, 2, 0, Qt.AlignmentFlag.AlignVCenter)
+        color_grid.addWidget(self.end_color_label, 2, 1, Qt.AlignmentFlag.AlignVCenter)
+        color_grid.addWidget(self.end_color_input, 2, 2, Qt.AlignmentFlag.AlignVCenter)
+
+        for label in (
+            self.start_color_label, self.mid_color_label, self.end_color_label
+        ):
+            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        color_rows_layout = QHBoxLayout()
+        color_rows_layout.setContentsMargins(0, 0, 0, 0)
+        color_rows_layout.setSpacing(0)
+        color_rows_layout.addStretch()
+        color_rows_layout.addLayout(color_grid)
+        color_rows_layout.addStretch()
+        control_layout.addLayout(color_rows_layout)
 
         self._hex_inputs = {
             '_start_color': self.start_color_input,
@@ -1201,8 +1209,14 @@ class GradientGenerationInterface(QWidget):
         is_shade = self._gradient_mode == 'shade'
         is_three_color = self._gradient_mode == 'three_color'
 
-        self.end_color_widget.setVisible(not is_shade)
-        self.mid_color_widget.setVisible(is_three_color)
+        for widget in (
+            self.end_color_dot, self.end_color_label, self.end_color_input
+        ):
+            widget.setVisible(not is_shade)
+        for widget in (
+            self.mid_color_dot, self.mid_color_label, self.mid_color_input
+        ):
+            widget.setVisible(is_three_color)
 
         if is_shade:
             self.start_color_label.setText(tr('gradient_generation.base_color'))
