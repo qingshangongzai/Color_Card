@@ -10,6 +10,7 @@ from PySide6.QtGui import (
     QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import (
     Action, CheckableMenu, FluentIcon, InfoBar, InfoBarPosition, PushButton, Slider, ToolButton,
-    qconfig, ScrollArea, ScrollBarHandleDisplayMode
+    qconfig, RoundMenu, ScrollArea, ScrollBarHandleDisplayMode
 )
 
 # 项目模块导入
@@ -92,6 +93,23 @@ def normalize_mode_steps(value: object) -> dict[str, int]:
             continue
         steps[mode] = max(min_steps, min(max_steps, raw))
     return steps
+
+
+def build_css_gradient(hex_colors: list[str]) -> str:
+    """按等距色标生成 CSS 线性渐变声明
+
+    Args:
+        hex_colors: 大写 #RRGGBB 颜色列表，按渐变从左到右的顺序
+
+    Returns:
+        str: `background: linear-gradient(90deg, #FF0000 0%, #00FF00 100%);` 形式
+    """
+    last_index = max(len(hex_colors) - 1, 1)
+    stops = []
+    for index, color in enumerate(hex_colors):
+        percent = f"{index / last_index * 100:.2f}".rstrip('0').rstrip('.')
+        stops.append(f"{color} {percent}%")
+    return f"background: linear-gradient(90deg, {', '.join(stops)});"
 
 
 class ColorDot(QWidget):
@@ -751,6 +769,10 @@ class GradientGenerationInterface(QWidget):
         self.mode_button = ToolButton(FluentIcon.BRUSH)
         self.mode_button.clicked.connect(self._show_mode_menu)
         button_layout.addWidget(self.mode_button)
+
+        self.copy_button = ToolButton(FluentIcon.COPY)
+        self.copy_button.clicked.connect(self._show_copy_menu)
+        button_layout.addWidget(self.copy_button)
         splitter.addWidget(button_widget)
 
         # ========== 下半部分：色卡排列区 ==========
@@ -838,6 +860,61 @@ class GradientGenerationInterface(QWidget):
     def _request_gradient_mode(self, mode: str):
         """发出模式切换请求，由设置页作为唯一状态源处理"""
         self.gradient_mode_requested.emit(mode)
+
+    def _create_copy_menu(self) -> RoundMenu:
+        """构建整组复制菜单，打开时按当前语言生成条目"""
+        menu = RoundMenu(parent=self)
+        menu.addAction(
+            Action(tr('gradient_generation.copy_all'), triggered=self._copy_all_colors)
+        )
+        menu.addAction(
+            Action(tr('gradient_generation.copy_css'), triggered=self._copy_css_gradient)
+        )
+        menu.closedSignal.connect(menu.deleteLater)
+        return menu
+
+    def _show_copy_menu(self):
+        """弹出整组复制菜单"""
+        menu = self._create_copy_menu()
+        menu.exec(self.copy_button.mapToGlobal(QPoint(0, self.copy_button.height())))
+
+    def _current_hex_values(self) -> list[str]:
+        """按色卡顺序返回当前全部颜色的大写 HEX 值"""
+        return [info['hex'] for info in self.card_panel.get_colors()]
+
+    def _copy_all_colors(self):
+        """复制当前全部色值为空格分隔的大写 HEX"""
+        hex_values = self._current_hex_values()
+        if not hex_values:
+            return
+
+        QApplication.clipboard().setText(' '.join(hex_values))
+        InfoBar.success(
+            title=tr('messages.copy_success.title'),
+            content=tr('palette_management.palette_copied', count=len(hex_values)),
+            orient=Qt.Orientation.Horizontal,
+            isClosable=True,
+            position=InfoBarPosition.TOP,
+            duration=2000,
+            parent=self.window()
+        )
+
+    def _copy_css_gradient(self):
+        """复制当前全部生成色的 CSS 线性渐变"""
+        hex_values = self._current_hex_values()
+        if not hex_values:
+            return
+
+        QApplication.clipboard().setText(build_css_gradient(hex_values))
+        InfoBar.success(
+            title=tr('messages.copy_success.title'),
+            content=tr('gradient_generation.css_copied'),
+            orient=Qt.Orientation.Horizontal,
+            isClosable=True,
+            position=InfoBarPosition.TOP,
+            duration=2000,
+            parent=self.window()
+        )
 
     def _on_language_changed(self, language_code):
         """语言切换回调"""

@@ -7,6 +7,7 @@
 
 # 标准库导入
 import json
+import re
 import tomllib
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -16,7 +17,7 @@ import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtWidgets import QDialog
-from qfluentwidgets import qconfig
+from qfluentwidgets import RoundMenu, qconfig
 
 # 项目模块导入
 import ui.cards as cards_module
@@ -37,6 +38,7 @@ from ui.gradient_generation import (
     GradientGenerationInterface,
     GradientHexLineEdit,
     GradientPreviewWidget,
+    build_css_gradient,
     normalize_mid_position,
     normalize_mode_steps,
     parse_color_setting,
@@ -1744,6 +1746,194 @@ class TestGradientPreviewStyle:
         assert received
         assert received[-1] == pytest.approx(0.75)
         assert preview._mid_position == pytest.approx(0.75)
+
+
+class TestGradientCopyOutput:
+    """整组复制：复制全部色值与复制 CSS 渐变"""
+
+    @pytest.fixture
+    def infobar_calls(self, monkeypatch):
+        """记录复制成功提示的参数"""
+        calls = []
+        monkeypatch.setattr(
+            gradient_module.InfoBar, 'success', lambda **kwargs: calls.append(kwargs)
+        )
+        return calls
+
+    @pytest.fixture
+    def clipboard(self, monkeypatch):
+        """替换剪贴板写入目标，避免原生 Windows 剪贴板被其他进程临时占用导致偶发失败"""
+        recorder = MagicMock()
+        monkeypatch.setattr(
+            gradient_module, 'QApplication', MagicMock(clipboard=lambda: recorder)
+        )
+        return recorder
+
+    @staticmethod
+    def _card_hex_values(panel) -> list[str]:
+        return [info['hex'] for info in panel.card_panel.get_colors()]
+
+    @pytest.mark.ui
+    def test_copy_button_sits_right_of_mode_button(self, make_panel, qtbot, monkeypatch):
+        panel = make_panel()
+        panel.show()
+        assert panel.copy_button.isVisible()
+        assert panel.copy_button.x() > panel.mode_button.x()
+        menu = panel._create_copy_menu()
+        assert isinstance(menu, RoundMenu)
+        assert [action.text() for action in menu.actions()] == [
+            tr('gradient_generation.copy_all'),
+            tr('gradient_generation.copy_css'),
+        ]
+        shown = []
+        monkeypatch.setattr(
+            RoundMenu, 'exec',
+            lambda self, pos: shown.append([action.text() for action in self.actions()]),
+        )
+        qtbot.mouseClick(panel.copy_button, Qt.MouseButton.LeftButton)
+        assert shown == [[
+            tr('gradient_generation.copy_all'),
+            tr('gradient_generation.copy_css'),
+        ]]
+
+    @pytest.mark.ui
+    def test_copy_all_colors_matches_cards(self, make_panel, clipboard, infobar_calls):
+        panel = make_panel()
+        expected = self._card_hex_values(panel)
+        assert len(expected) >= 2
+        assert all(re.fullmatch(r'#[0-9A-F]{6}', value) for value in expected)
+
+        panel._copy_all_colors()
+
+        clipboard.setText.assert_called_once_with(' '.join(expected))
+        assert infobar_calls[-1]['title'] == tr('messages.copy_success.title')
+        assert infobar_calls[-1]['content'] == tr(
+            'palette_management.palette_copied', count=len(expected)
+        )
+
+    @pytest.mark.ui
+    @pytest.mark.parametrize('mode', ['gradient', 'three_color', 'shade'])
+    def test_copy_css_gradient_covers_every_mode(
+        self, make_panel, clipboard, infobar_calls, mode
+    ):
+        panel = make_panel()
+        panel.set_gradient_mode(mode)
+        expected = self._card_hex_values(panel)
+        assert len(expected) >= 2
+
+        panel._copy_css_gradient()
+
+        clipboard.setText.assert_called_once()
+        css = clipboard.setText.call_args.args[0]
+        assert css == build_css_gradient(expected)
+        stops = css[len('background: linear-gradient(90deg, '):-2].split(', ')
+        assert len(stops) == len(expected)
+        for index, (stop, hex_value) in enumerate(zip(stops, expected)):
+            color, percent = stop.rsplit(' ', 1)
+            assert re.fullmatch(r'#[0-9A-F]{6}', color)
+            assert color == hex_value.upper()
+            expected_percent = index / (len(expected) - 1) * 100
+            # 百分比按两位小数输出，允许舍入误差
+            assert float(percent.rstrip('%')) == pytest.approx(expected_percent, abs=0.01)
+        assert infobar_calls[-1]['title'] == tr('messages.copy_success.title')
+        assert infobar_calls[-1]['content'] == tr('gradient_generation.css_copied')
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize('count,percentages', [
+        (2, ['0%', '100%']),
+        (3, ['0%', '50%', '100%']),
+        (4, ['0%', '33.33%', '66.67%', '100%']),
+        (6, ['0%', '20%', '40%', '60%', '80%', '100%']),
+    ])
+    def test_css_builder_trims_percent_decimals(self, count, percentages):
+        colors = [f'#{(index * 11):02X}0000' for index in range(count)]
+        css = build_css_gradient(colors)
+        assert css.startswith('background: linear-gradient(90deg, ')
+        assert css.endswith(');')
+        stops = css[len('background: linear-gradient(90deg, '):-2].split(', ')
+        assert [stop.rsplit(' ', 1)[1] for stop in stops] == percentages
+
+    @pytest.mark.ui
+    def test_copy_keeps_panel_state_and_skips_empty(
+        self, make_panel, clipboard, infobar_calls
+    ):
+        panel = make_panel()
+        before = self._card_hex_values(panel)
+        panel._copy_all_colors()
+        panel._copy_css_gradient()
+        assert self._card_hex_values(panel) == before
+        assert panel._gradient_mode == 'gradient'
+        assert panel._undo_stack == []
+        assert clipboard.setText.call_count == 2
+
+        calls_after_copy = len(infobar_calls)
+        clipboard.setText.reset_mock()
+        panel.card_panel.set_colors([])
+        panel._copy_all_colors()
+        panel._copy_css_gradient()
+        clipboard.setText.assert_not_called()
+        assert len(infobar_calls) == calls_after_copy
+
+    @pytest.mark.ui
+    @pytest.mark.parametrize('language', SUPPORTED_LANGUAGES)
+    def test_copy_menu_and_message_follow_language(
+        self, make_panel, clipboard, infobar_calls, language
+    ):
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language(language) is True
+            panel = make_panel()
+            menu_labels = [
+                action.text() for action in panel._create_copy_menu().actions()
+            ]
+            assert menu_labels == [
+                tr('gradient_generation.copy_all'),
+                tr('gradient_generation.copy_css'),
+            ]
+            assert menu_labels[0] != 'gradient_generation.copy_all'
+            panel._copy_css_gradient()
+            assert infobar_calls[-1]['content'] == tr('gradient_generation.css_copied')
+            assert infobar_calls[-1]['content'] != 'gradient_generation.css_copied'
+        finally:
+            manager.set_language(original)
+
+
+@pytest.mark.unit
+def test_copy_text_present_in_all_locales():
+    """六个语言包均登记整组输出的三条文案"""
+    expected = {
+        'HY_JT': ('复制全部色值', '复制 CSS 渐变', 'CSS 渐变已复制到剪贴板'),
+        'HY_FT': ('複製全部色值', '複製 CSS 漸變', 'CSS 漸變已複製到剪貼簿'),
+        'EN_US': (
+            'Copy All HEX Values',
+            'Copy CSS Gradient',
+            'CSS gradient copied to clipboard',
+        ),
+        'JA_JP': (
+            'すべての色値をコピー',
+            'CSS グラデーションをコピー',
+            'CSS グラデーションをクリップボードにコピーしました',
+        ),
+        'FR_FR': (
+            'Copier toutes les valeurs HEX',
+            'Copier le dégradé CSS',
+            'Dégradé CSS copié dans le presse-papiers',
+        ),
+        'RU_RU': (
+            'Копировать все значения HEX',
+            'Копировать CSS-градиент',
+            'CSS-градиент скопирован в буфер обмена',
+        ),
+    }
+    locales_dir = Path(__file__).resolve().parents[1] / 'locales'
+    for language, texts in expected.items():
+        with (locales_dir / f'{language}.toml').open('rb') as file:
+            data = tomllib.load(file)
+        section = data['gradient_generation']
+        assert (
+            section['copy_all'], section['copy_css'], section['css_copied']
+        ) == texts
 
 
 @pytest.mark.unit
