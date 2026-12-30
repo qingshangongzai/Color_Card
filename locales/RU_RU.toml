@@ -43,6 +43,7 @@ base_color = "Базовый цвет"
 steps = "Промежуточные цвета"
 shade_count = "Количество оттенков"
 random = "Случайный"
+undo = "Отменить"
 favorite = "Сохр."
 select_color = "Выбрать цвет"
 

@@ -43,6 +43,7 @@ base_color = "Couleur de base"
 steps = "Couleurs intermédiaires"
 shade_count = "Nombre de nuances"
 random = "Aléatoire"
+undo = "Annuler"
 favorite = "Enregistrer"
 select_color = "Sélectionner la couleur"
 

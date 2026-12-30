@@ -1,17 +1,20 @@
-"""渐变生成面板状态与 HEX 输入测试
+"""渐变生成面板状态、交互与撤销测试
 
 覆盖：配置默认值与非法值回落、按模式记忆数量、RGB 暂挂/恢复/手动选择优先、
 模式菜单与设置页同步、一次生成与动作日志、启动归一化与连接后同步、重启恢复
-与防抖保存、预览条与顶部容器高度稳定、HEX 输入。
+与防抖保存、预览条与顶部容器高度稳定、HEX 输入与随机撤销。
 """
 
 # 标准库导入
 import json
+import tomllib
+from pathlib import Path
 from unittest.mock import MagicMock
 
 # 第三方库导入
 import pytest
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QDialog
 
 # 项目模块导入
 import ui.gradient_generation as gradient_module
@@ -41,6 +44,7 @@ MODE_TEXT_KEYS = (
     'settings.gradient_mode_three_color',
     'settings.gradient_mode_shade',
 )
+SUPPORTED_LANGUAGES = ('HY_JT', 'HY_FT', 'EN_US', 'JA_JP', 'FR_FR', 'RU_RU')
 
 
 # ==================== 夹具 ====================
@@ -127,6 +131,19 @@ def _focus_hex_input(qtbot, panel, input_widget):
     input_widget.setFocus()
     qtbot.waitUntil(input_widget.hasFocus, timeout=1000)
     qtbot.wait(10)
+
+
+def _add_random_snapshot(panel, monkeypatch):
+    """固定随机结果并保留一条待撤销快照"""
+    monkeypatch.setattr(
+        gradient_module,
+        'generate_random_gradient',
+        lambda steps, color_space: (
+            '#111111', '#222222', [(17, 17, 17), (34, 34, 34)]
+        ),
+    )
+    panel.random_button.click()
+    assert panel._undo_stack
 
 
 # ==================== 纯函数与默认配置 ====================
@@ -912,4 +929,227 @@ class TestGradientHexInput:
         assert input_widget not in panel._invalid_hex_inputs
         assert get_invalid_input_border_color().name() not in input_widget.styleSheet()
 
+    @pytest.mark.ui
+    def test_live_preview_clears_undo_stack(self, make_panel, qtbot, monkeypatch):
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        assert panel.undo_button.isEnabled()
+        _focus_hex_input(qtbot, panel, panel.start_color_input)
 
+        panel.start_color_input.setText('#123456')
+
+        assert panel._start_color == '#123456'
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+
+# ==================== 随机撤销 ====================
+
+class TestGradientUndo:
+    """随机撤销、连续回退、撤销栈清空与按钮状态"""
+
+    @pytest.mark.ui
+    def test_random_undo_restores_each_step(self, make_panel, monkeypatch, actions):
+        results = iter([
+            ('#111111', '#222222', [(17, 17, 17), (34, 34, 34)]),
+            ('#333333', '#444444', [(51, 51, 51), (68, 68, 68)]),
+        ])
+        monkeypatch.setattr(
+            gradient_module, 'generate_random_gradient',
+            lambda steps, color_space: next(results),
+        )
+        panel = make_panel()
+        assert not panel.undo_button.isEnabled()
+
+        panel.random_button.click()
+        assert panel._start_color == '#111111'
+        assert panel._end_color == '#222222'
+        assert panel.undo_button.isEnabled()
+        assert len(panel._undo_stack) == 1
+
+        panel.random_button.click()
+        assert panel._start_color == '#333333'
+        assert panel._end_color == '#444444'
+        assert len(panel._undo_stack) == 2
+
+        panel.undo_button.click()
+        assert panel._start_color == '#111111'
+        assert panel._end_color == '#222222'
+        assert panel.start_color_input.text() == '#111111'
+        assert panel.end_color_input.text() == '#222222'
+        assert panel.start_color_dot._color == '#111111'
+        assert panel.end_color_dot._color == '#222222'
+        assert panel.gradient_preview._colors[0] == (17, 17, 17)
+        assert panel.card_panel.get_colors()[0]['hex'] == '#111111'
+        assert panel.undo_button.isEnabled()
+        assert len(panel._undo_stack) == 1
+
+        panel.undo_button.click()
+        assert panel._start_color == DEFAULT_START_COLOR
+        assert panel._end_color == DEFAULT_END_COLOR
+        assert panel.start_color_input.text() == DEFAULT_START_COLOR
+        assert panel.end_color_input.text() == DEFAULT_END_COLOR
+        assert panel.undo_button.isEnabled() is False
+        assert panel._undo_stack == []
+        assert [name for name, _ in actions] == [
+            'random_gradient', 'random_gradient', 'undo_gradient', 'undo_gradient',
+        ]
+
+    @pytest.mark.ui
+    def test_undo_restores_three_color_mid_and_position(
+        self, make_panel, config, monkeypatch, actions,
+    ):
+        config.set('settings.gradient_mode', 'three_color')
+        config.set('settings.gradient_mid_color', '#445566')
+        config.set('settings.gradient_mid_position', 0.7)
+        colors = [(17, 17, 17), (34, 34, 34), (51, 51, 51)]
+        monkeypatch.setattr(
+            gradient_module, 'generate_random_three_color_gradient',
+            lambda steps, color_space: ('#111111', '#222222', '#333333', 0.3, colors),
+        )
+        panel = make_panel()
+        panel.random_button.click()
+        assert panel._mid_color == '#222222'
+        assert panel._mid_position == 0.3
+
+        panel.undo_button.click()
+
+        assert panel._start_color == DEFAULT_START_COLOR
+        assert panel._mid_color == '#445566'
+        assert panel._end_color == DEFAULT_END_COLOR
+        assert panel._mid_position == 0.7
+        assert panel.start_color_input.text() == DEFAULT_START_COLOR
+        assert panel.mid_color_input.text() == '#445566'
+        assert panel.end_color_input.text() == DEFAULT_END_COLOR
+        assert panel.mid_color_dot._color == '#445566'
+        assert panel.gradient_preview._mid_position == 0.7
+        assert actions[-1][0] == 'undo_gradient'
+
+    @pytest.mark.ui
+    def test_undo_after_focus_does_not_commit_random_text(
+        self, make_panel, qtbot, monkeypatch, actions,
+    ):
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        _focus_hex_input(qtbot, panel, panel.start_color_input)
+        actions.clear()
+
+        panel.undo_button.click()
+
+        assert panel._start_color == DEFAULT_START_COLOR
+        assert panel.start_color_input.text() == DEFAULT_START_COLOR
+        assert [name for name, _ in actions] == ['undo_gradient']
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+    @pytest.mark.ui
+    def test_hex_submit_clears_undo_stack(
+        self, make_panel, qtbot, monkeypatch,
+    ):
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        _focus_hex_input(qtbot, panel, panel.start_color_input)
+
+        panel.start_color_input.setText('#123')
+        qtbot.keyClick(panel.start_color_input, Qt.Key.Key_Return)
+
+        assert panel._start_color == '#112233'
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+    @pytest.mark.ui
+    def test_picker_clears_undo_stack(self, make_panel, qtbot, monkeypatch):
+        import dialogs
+
+        class FakeColorPickerDialog:
+            def __init__(self, rgb, parent):
+                pass
+
+            def exec(self):
+                return QDialog.DialogCode.Accepted
+
+            def get_color_info(self):
+                return {'hex': '#ABCDEF'}
+
+        monkeypatch.setattr(dialogs, 'ColorPickerDialog', FakeColorPickerDialog)
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        panel.show()
+        qtbot.wait(10)
+
+        qtbot.mouseClick(panel.start_color_dot, Qt.MouseButton.LeftButton)
+
+        assert panel._start_color == '#ABCDEF'
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+    @pytest.mark.ui
+    def test_steps_and_position_changes_clear_undo_stack(
+        self, make_panel, monkeypatch,
+    ):
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        panel.steps_slider.setValue(4)
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+        _add_random_snapshot(panel, monkeypatch)
+        panel._on_preview_mid_position_changed(0.75)
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+    @pytest.mark.ui
+    def test_mode_and_color_space_changes_clear_undo_stack(
+        self, make_panel, monkeypatch,
+    ):
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        panel.set_gradient_mode('three_color')
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+        _add_random_snapshot(panel, monkeypatch)
+        panel.set_color_space('hsl')
+        assert panel._undo_stack == []
+        assert not panel.undo_button.isEnabled()
+
+    @pytest.mark.ui
+    def test_undo_stack_not_persisted(self, make_panel, qtbot, monkeypatch):
+        panel = make_panel()
+        _add_random_snapshot(panel, monkeypatch)
+        panel.flush_save()
+
+        restored = make_panel()
+
+        assert restored._undo_stack == []
+        assert not restored.undo_button.isEnabled()
+
+    @pytest.mark.ui
+    def test_undo_button_text_follows_language(self, make_panel):
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        panel = make_panel()
+        try:
+            for language in SUPPORTED_LANGUAGES:
+                assert manager.set_language(language) is True
+                assert panel.undo_button.text() == tr('gradient_generation.undo')
+        finally:
+            manager.set_language(original)
+
+
+@pytest.mark.unit
+def test_undo_text_present_in_all_locales():
+    """六个语言包均登记渐变撤销文案"""
+    expected = {
+        'HY_JT': '撤销',
+        'HY_FT': '撤銷',
+        'EN_US': 'Undo',
+        'JA_JP': '元に戻す',
+        'FR_FR': 'Annuler',
+        'RU_RU': 'Отменить',
+    }
+    locales_dir = Path(__file__).resolve().parents[1] / 'locales'
+    for language, text in expected.items():
+        with (locales_dir / f'{language}.toml').open('rb') as file:
+            data = tomllib.load(file)
+        assert data['gradient_generation']['undo'] == text

@@ -465,6 +465,7 @@ class GradientGenerationInterface(QWidget):
             self._config_manager.get('settings.gradient_mode_steps')
         )
         self._steps = self._mode_steps.get(self._gradient_mode, DEFAULT_MODE_STEPS['gradient'])
+        self._undo_stack: list[tuple[str, str, str, float]] = []
         self._hex_snapshots: dict[str, str] = {}
         self._invalid_hex_inputs: set[GradientHexLineEdit] = set()
         self._updating_hex_input = False
@@ -646,6 +647,11 @@ class GradientGenerationInterface(QWidget):
         button_layout.setSpacing(15)
         button_layout.addStretch()
 
+        self.undo_button = PushButton(FluentIcon.RETURN, tr('gradient_generation.undo'))
+        self.undo_button.clicked.connect(self._on_undo_clicked)
+        self.undo_button.setEnabled(False)
+        button_layout.addWidget(self.undo_button)
+
         self.random_button = PushButton(FluentIcon.SYNC, tr('gradient_generation.random'))
         self.random_button.clicked.connect(self._on_random_clicked)
         button_layout.addWidget(self.random_button)
@@ -757,6 +763,7 @@ class GradientGenerationInterface(QWidget):
             self.steps_label.setText(tr('gradient_generation.steps'))
         self.mid_color_label.setText(tr('gradient_generation.mid_color'))
         self.end_color_label.setText(tr('gradient_generation.end_color'))
+        self.undo_button.setText(tr('gradient_generation.undo'))
         self.random_button.setText(tr('gradient_generation.random'))
         self.favorite_button.setText(tr('gradient_generation.favorite'))
 
@@ -797,7 +804,7 @@ class GradientGenerationInterface(QWidget):
         parsed = parse_hex_input(normalized)
         if parsed is None or parsed == getattr(self, color_attr):
             return
-        self._apply_color(color_attr, parsed, update_text=False)
+        self._apply_color(color_attr, parsed, clear_undo=True, update_text=False)
 
     def _set_hex_text(self, color_attr: str, text: str):
         """程序化写入 HEX 文本，避免触发即时预览并刷新聚焦快照"""
@@ -811,7 +818,7 @@ class GradientGenerationInterface(QWidget):
             self._hex_snapshots[color_attr] = text
 
     def _apply_color(self, color_attr: str, hex_color: str, *,
-                     update_text: bool = True) -> bool:
+                     clear_undo: bool = True, update_text: bool = True) -> bool:
         """应用颜色并刷新圆点、输入框、预览条与色卡
 
         Returns:
@@ -824,6 +831,8 @@ class GradientGenerationInterface(QWidget):
         if update_text:
             self._set_hex_text(color_attr, hex_color)
         self._generate_gradient()
+        if clear_undo:
+            self._clear_undo_stack()
         self._mark_dirty()
         return True
 
@@ -849,7 +858,7 @@ class GradientGenerationInterface(QWidget):
             self._flash_invalid_hex_input(color_attr)
             return
         if parsed != getattr(self, color_attr):
-            self._apply_color(color_attr, parsed, update_text=False)
+            self._apply_color(color_attr, parsed, clear_undo=True, update_text=False)
         if parsed != snapshot:
             log_user_action(self._color_action_names[color_attr], {"color": parsed})
         self._set_hex_text(color_attr, parsed)
@@ -858,7 +867,7 @@ class GradientGenerationInterface(QWidget):
         """恢复到进入输入框前的颜色，并写回规范 HEX 文本"""
         snapshot = self._hex_snapshots.get(color_attr)
         if snapshot is not None and snapshot != getattr(self, color_attr):
-            self._apply_color(color_attr, snapshot)
+            self._apply_color(color_attr, snapshot, clear_undo=False)
         self._set_hex_text(color_attr, getattr(self, color_attr))
 
     def _on_hex_escape(self, color_attr: str):
@@ -890,6 +899,11 @@ class GradientGenerationInterface(QWidget):
             self._invalid_hex_inputs.discard(input_widget)
             self._update_hex_input_style()
 
+    def _commit_pending_hex_input(self):
+        """执行随机或撤销前先提交焦点中的 HEX 输入"""
+        focus_widget = self.window().focusWidget()
+        if isinstance(focus_widget, GradientHexLineEdit) and self.isAncestorOf(focus_widget):
+            focus_widget.clearFocus()
 
     def _open_color_picker_for(self, current_color: str, color_attr: str, action_name: str):
         """打开颜色选择器并处理选择结果"""
@@ -903,7 +917,7 @@ class GradientGenerationInterface(QWidget):
             color_info = dialog.get_color_info()
             if color_info:
                 hex_color = color_info.get('hex', '')
-                self._apply_color(color_attr, hex_color)
+                self._apply_color(color_attr, hex_color, clear_undo=True)
                 log_user_action(action_name, {"color": hex_color, "source": "color_picker"})
 
     def _open_start_color_picker(self):
@@ -937,6 +951,7 @@ class GradientGenerationInterface(QWidget):
         self.steps_value_label.setText(str(value))
         log_user_action("change_steps", {"steps": value})
         self._generate_gradient()
+        self._clear_undo_stack()
         self._mark_dirty()
 
     def _on_preview_mid_position_changed(self, position: float):
@@ -944,6 +959,7 @@ class GradientGenerationInterface(QWidget):
         self._mid_position = position
         log_user_action("change_mid_position", {"position": round(position * 100)})
         self._generate_gradient()
+        self._clear_undo_stack()
         self._mark_dirty()
 
     def _generate_gradient(self):
@@ -996,9 +1012,23 @@ class GradientGenerationInterface(QWidget):
         self._save_timer.stop()
         self._save_state()
 
+    def _snapshot_state(self) -> tuple[str, str, str, float]:
+        """随机前保存起止色、中间色与中间色位置"""
+        return self._start_color, self._mid_color, self._end_color, self._mid_position
+
+    def _update_undo_button(self):
+        """按撤销栈是否为空更新按钮可用状态"""
+        self.undo_button.setEnabled(bool(self._undo_stack))
+
+    def _clear_undo_stack(self):
+        """清空随机撤销栈并禁用撤销按钮"""
+        self._undo_stack.clear()
+        self._update_undo_button()
 
     def _on_random_clicked(self):
         """随机按钮点击"""
+        self._commit_pending_hex_input()
+        self._undo_stack.append(self._snapshot_state())
         if self._gradient_mode == 'shade':
             base_hex, colors = generate_random_lightness_shade(self._steps, self._color_space)
             self._start_color = base_hex
@@ -1044,7 +1074,33 @@ class GradientGenerationInterface(QWidget):
             })
 
         self.card_panel.set_colors(colors)
+        self._update_undo_button()
+        self._mark_dirty()
 
+    def _on_undo_clicked(self):
+        """撤销上一次随机，恢复起止色、中间色与中间色位置"""
+        self._commit_pending_hex_input()
+        if not self._undo_stack:
+            self._update_undo_button()
+            return
+        start_hex, mid_hex, end_hex, mid_position = self._undo_stack.pop()
+        self._start_color = start_hex
+        self._mid_color = mid_hex
+        self._end_color = end_hex
+        self._mid_position = mid_position
+        for color_attr, color in (
+            ('_start_color', start_hex),
+            ('_mid_color', mid_hex),
+            ('_end_color', end_hex),
+        ):
+            self._color_dots[color_attr].set_color(color)
+            self._set_hex_text(color_attr, color)
+        self._generate_gradient()
+        self._mark_dirty()
+        self._update_undo_button()
+        log_user_action("undo_gradient", {
+            "start": start_hex, "mid": mid_hex, "end": end_hex, "position": mid_position
+        })
 
     def _on_favorite_clicked(self):
         """收藏按钮点击"""
@@ -1115,6 +1171,7 @@ class GradientGenerationInterface(QWidget):
             return
         self._color_space = color_space
         self._generate_gradient()
+        self._clear_undo_stack()
 
     def set_gradient_mode(self, mode: str):
         """设置渐变模式（设置页的下游同步入口，动作日志由设置页记录）
@@ -1129,6 +1186,7 @@ class GradientGenerationInterface(QWidget):
         self._gradient_mode = mode
         self._apply_gradient_mode_ui()
         self._generate_gradient()
+        self._clear_undo_stack()
         self._mark_dirty()
 
     def _apply_gradient_mode_ui(self):

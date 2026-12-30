@@ -43,6 +43,7 @@ base_color = "基準顏色"
 steps = "中間色數量"
 shade_count = "色階數量"
 random = "隨機"
+undo = "撤銷"
 favorite = "收藏"
 select_color = "選擇顏色"
 

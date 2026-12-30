@@ -43,6 +43,7 @@ base_color = "ベース色"
 steps = "中間色数"
 shade_count = "色階数"
 random = "ランダム"
+undo = "元に戻す"
 favorite = "保存"
 select_color = "色を選択"
 

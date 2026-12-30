@@ -43,6 +43,7 @@ base_color = "Base Color"
 steps = "Middle Colors"
 shade_count = "Shade Count"
 random = "Random"
+undo = "Undo"
 favorite = "Save"
 select_color = "Select Color"
 
