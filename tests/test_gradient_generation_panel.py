@@ -13,13 +13,18 @@ from unittest.mock import MagicMock
 
 # 第三方库导入
 import pytest
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtWidgets import QDialog
+from qfluentwidgets import qconfig
 
 # 项目模块导入
+import ui.cards as cards_module
 import ui.gradient_generation as gradient_module
 import ui.settings as settings_module
+from core import get_color_info
 from core.config import ConfigManager
+from ui.cards import ColorCard
 from ui.gradient_generation import (
     DEFAULT_END_COLOR,
     DEFAULT_MID_COLOR,
@@ -28,6 +33,7 @@ from ui.gradient_generation import (
     DEFAULT_START_COLOR,
     MODE_STEPS_RANGES,
     ColorDot,
+    GradientCardPanel,
     GradientGenerationInterface,
     GradientHexLineEdit,
     GradientPreviewWidget,
@@ -37,8 +43,12 @@ from ui.gradient_generation import (
 )
 from ui.main_window import MainWindow
 from ui.settings import SettingsInterface
-from utils import get_locale_manager, tr
-from utils.theme_colors import get_invalid_input_border_color
+from utils import calculate_grid_columns, get_locale_manager, tr
+from utils.theme_colors import (
+    get_accent_color,
+    get_border_color,
+    get_invalid_input_border_color,
+)
 
 MODE_TEXT_KEYS = (
     'settings.gradient_mode_gradient',
@@ -123,6 +133,19 @@ def _saved_settings(config) -> dict:
 
 def _menu_checked(panel) -> list[bool]:
     return [action.isChecked() for action in panel._create_mode_menu().actions()]
+
+
+def _card_rows(panel) -> list[list]:
+    """按行返回 GradientCardPanel 中的卡片列表"""
+    rows = []
+    for row_index in range(panel.cards_rows_layout.count()):
+        row_layout = panel.cards_rows_layout.itemAt(row_index).layout()
+        assert row_layout is not None
+        rows.append([
+            row_layout.itemAt(index).widget()
+            for index in range(row_layout.count())
+        ])
+    return rows
 
 
 def _focus_hex_input(qtbot, panel, input_widget):
@@ -1303,6 +1326,398 @@ class TestGradientUndo:
                 assert panel.undo_button.text() == tr('gradient_generation.undo')
         finally:
             manager.set_language(original)
+
+
+# ==================== 色卡复用与视觉标记 ====================
+
+class TestGradientCardPanelReuse:
+    """色卡复用、增删差额、行式重排与居中/滚动"""
+
+    @pytest.mark.ui
+    def test_same_count_reuses_card_instances(self, qtbot):
+        panel = GradientCardPanel()
+        qtbot.addWidget(panel)
+        panel.set_colors([(255, 0, 0), (0, 255, 0), (0, 0, 255)])
+        cards = list(panel._cards)
+
+        second = [(10, 20, 30), (40, 50, 60), (70, 80, 90)]
+        panel.set_colors(second)
+
+        assert len(panel._cards) == len(cards)
+        assert all(current is old for current, old in zip(panel._cards, cards))
+        assert [info['rgb'] for info in panel.get_colors()] == second
+
+    @pytest.mark.ui
+    def test_count_changes_add_and_remove_only_difference(self, qtbot):
+        panel = GradientCardPanel()
+        qtbot.addWidget(panel)
+        panel.set_colors([(i, i, i) for i in range(1, 4)])
+        original = list(panel._cards)
+
+        panel.set_colors([(i, i, i) for i in range(1, 8)])
+        assert len(panel._cards) == 7
+        assert all(panel._cards[i] is original[i] for i in range(3))
+        columns = calculate_grid_columns(7)
+        rows = _card_rows(panel)
+        assert [len(row) for row in rows] == [columns, 7 - columns]
+        assert [card for row in rows for card in row] == panel._cards
+        assert [info['rgb'] for info in panel.get_colors()] == [
+            (i, i, i) for i in range(1, 8)
+        ]
+
+        remaining = list(panel._cards)
+        panel.set_colors([(i, i, i) for i in range(1, 6)])
+        assert len(panel._cards) == 5
+        assert all(panel._cards[i] is remaining[i] for i in range(5))
+        for removed in remaining[5:]:
+            assert removed not in panel._cards
+            assert not hasattr(removed, '_theme_connection')
+
+    @pytest.mark.ui
+    def test_rows_follow_column_count(self, qtbot):
+        panel = GradientCardPanel()
+        qtbot.addWidget(panel)
+        panel.set_colors([(i, i, i) for i in range(12)])
+        assert [len(row) for row in _card_rows(panel)] == [6, 6]
+
+        panel.set_colors([(i, i, i) for i in range(5)])
+        rows = _card_rows(panel)
+        assert [len(row) for row in rows] == [5]
+        assert rows[0] == panel._cards
+
+    @pytest.mark.ui
+    def test_last_row_cards_stretch_to_fill_width(self, qtbot):
+        panel = GradientCardPanel()
+        qtbot.addWidget(panel)
+        panel.resize(900, 500)
+        panel.show()
+        panel.set_colors([(i, i, i) for i in range(8)])
+        qtbot.wait(30)
+
+        rows = _card_rows(panel)
+        assert [len(row) for row in rows] == [5, 3]
+        assert rows[1][0].width() > rows[0][0].width()
+        first_total = sum(card.width() for card in rows[0]) + 4 * 10
+        last_total = sum(card.width() for card in rows[1]) + 2 * 10
+        assert abs(first_total - last_total) <= 2
+
+    @pytest.mark.ui
+    def test_new_cards_inherit_hex_and_mode_settings(self, qtbot):
+        panel = GradientCardPanel()
+        qtbot.addWidget(panel)
+        panel.set_colors([(1, 2, 3), (4, 5, 6)])
+        panel.set_hex_visible(False)
+        panel.set_color_modes(['HSL', 'RGB'])
+
+        panel.set_colors([(1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12)])
+
+        assert len(panel._cards) == 4
+        for card in panel._cards:
+            assert card.hex_container.isHidden()
+            assert card._color_modes == ['HSL', 'RGB']
+            assert card.mode_container_1._mode == 'HSL'
+            assert card.mode_container_2._mode == 'RGB'
+
+    @pytest.mark.ui
+    def test_rows_centered_when_short_and_scrolls_when_overflow(self, qtbot):
+        panel = GradientCardPanel()
+        qtbot.addWidget(panel)
+        panel.resize(700, 700)
+        panel.show()
+        panel.set_colors([(i, i, i) for i in range(3)])
+        qtbot.wait(30)
+
+        rows = _card_rows(panel)
+        top_gap = rows[0][0].mapTo(panel.cards_container, QPoint(0, 0)).y()
+        last_card = rows[-1][0]
+        last_bottom = last_card.mapTo(
+            panel.cards_container, QPoint(0, last_card.height())
+        ).y()
+        bottom_gap = panel.cards_container.height() - last_bottom
+        assert top_gap > 0
+        assert abs(top_gap - bottom_gap) <= 2
+
+        panel.resize(700, 260)
+        panel.set_colors([(i, i, i) for i in range(12)])
+        qtbot.wait(30)
+        assert panel.scroll_area.verticalScrollBar().maximum() > 0
+
+
+class TestColorCardBaseMarkerAndCopy:
+    """基准色描边样式与复制成功提示本地化"""
+
+    @pytest.mark.ui
+    def test_base_marker_style_persists_and_clears(self, qtbot):
+        card = ColorCard(0)
+        qtbot.addWidget(card)
+        assert card._base_marker is False
+        assert 'border:' not in card.color_block.styleSheet()
+
+        card.set_color(get_color_info(255, 0, 0))
+        assert 'border:' not in card.color_block.styleSheet()
+
+        accent = get_accent_color().name()
+        card.set_base_marker(True)
+        assert f'border: 2px solid {accent}' in card.color_block.styleSheet()
+
+        card.set_color(get_color_info(0, 255, 0))
+        assert f'border: 2px solid {accent}' in card.color_block.styleSheet()
+
+        qconfig.themeChangedFinished.emit()
+        assert f'border: 2px solid {accent}' in card.color_block.styleSheet()
+
+        card.clear()
+        style = card.color_block.styleSheet()
+        assert f'border: 2px solid {accent}' in style
+        assert 'background-color' in style
+
+        card.set_base_marker(False)
+        assert 'border:' not in card.color_block.styleSheet()
+
+    @pytest.mark.ui
+    @pytest.mark.parametrize('language', SUPPORTED_LANGUAGES)
+    def test_copy_success_follows_language(self, qtbot, monkeypatch, qapp, language):
+        calls = {}
+
+        def fake_success(**kwargs):
+            calls.update(kwargs)
+
+        monkeypatch.setattr(cards_module.InfoBar, 'success', fake_success)
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language(language) is True
+            card = ColorCard(0)
+            qtbot.addWidget(card)
+            card.set_color(get_color_info(255, 0, 0))
+
+            card._copy_hex_to_clipboard()
+
+            assert qapp.clipboard().text() == '#FF0000'
+            assert calls['title'] == tr('messages.copy_success.title')
+            assert calls['content'] == tr(
+                'messages.copy_success.content', value='#FF0000'
+            )
+            assert calls['title'] != 'messages.copy_success.title'
+            if language == 'EN_US':
+                assert '已复制' not in calls['title']
+                assert '已复制' not in calls['content']
+        finally:
+            manager.set_language(original)
+
+
+class TestGradientShadeBaseMarker:
+    """单色基准色标记随颜色/随机/主题变化，其他模式清除"""
+
+    @staticmethod
+    def _assert_single_marker(panel):
+        cards = panel.card_panel._cards
+        marked = [
+            index for index, card in enumerate(cards) if card._base_marker
+        ]
+        assert len(marked) == 1
+        marked_index = marked[0]
+        assert cards[marked_index]._hex_value == panel._start_color.upper()
+        accent = get_accent_color().name()
+        for index, card in enumerate(cards):
+            style = card.color_block.styleSheet()
+            if index == marked_index:
+                assert f'border: 2px solid {accent}' in style
+            else:
+                assert 'border:' not in style
+
+    @pytest.mark.ui
+    def test_shade_marker_tracks_base_and_other_modes_clear(self, make_panel):
+        panel = make_panel()
+        panel.set_gradient_mode('shade')
+        self._assert_single_marker(panel)
+
+        panel._apply_color('_start_color', '#00FF00')
+        self._assert_single_marker(panel)
+
+        for mode in ('gradient', 'three_color'):
+            panel.set_gradient_mode(mode)
+            assert not any(card._base_marker for card in panel.card_panel._cards)
+
+        panel.set_gradient_mode('shade')
+        self._assert_single_marker(panel)
+
+    @pytest.mark.ui
+    def test_random_shade_marks_new_base(self, make_panel, monkeypatch):
+        base_hex = '#ABCDEF'
+        base_rgb = tuple(int(base_hex[i:i + 2], 16) for i in (1, 3, 5))
+        colors = [(1, 2, 3), (4, 5, 6), base_rgb, (7, 8, 9)]
+        monkeypatch.setattr(
+            gradient_module, 'generate_random_lightness_shade',
+            lambda steps, color_space: (base_hex, colors),
+        )
+        panel = make_panel()
+        panel.set_gradient_mode('shade')
+
+        panel.random_button.click()
+
+        marked = [
+            index for index, card in enumerate(panel.card_panel._cards)
+            if card._base_marker
+        ]
+        assert marked == [2]
+        assert panel._current_colors == colors
+
+    @pytest.mark.ui
+    def test_marker_survives_reuse_and_theme_refresh(self, make_panel):
+        panel = make_panel()
+        panel.set_gradient_mode('shade')
+        cards = list(panel.card_panel._cards)
+
+        panel._apply_color('_start_color', '#123456')
+
+        assert len(panel.card_panel._cards) == len(cards)
+        assert all(
+            current is old for current, old in zip(panel.card_panel._cards, cards)
+        )
+        self._assert_single_marker(panel)
+        qconfig.themeChangedFinished.emit()
+        self._assert_single_marker(panel)
+
+
+class TestGradientPreviewStyle:
+    """预览条圆角、边框、握把及悬停/拖拽状态"""
+
+    @staticmethod
+    def _show_preview(qtbot, colors, mid_position):
+        preview = GradientPreviewWidget()
+        qtbot.addWidget(preview)
+        preview.resize(300, 160)
+        preview.set_colors(colors, mid_position=mid_position)
+        preview.show()
+        qtbot.wait(20)
+        return preview
+
+    @staticmethod
+    def _pixel(image, preview, x, y):
+        """按设备像素比把逻辑坐标换算为图像物理像素"""
+        scale = preview.devicePixelRatioF()
+        return image.pixelColor(round(x * scale), round(y * scale))
+
+    @staticmethod
+    def _send_mouse(qapp, widget, event_type, pos, *,
+                    button=Qt.MouseButton.NoButton,
+                    buttons=Qt.MouseButton.NoButton):
+        event = QMouseEvent(
+            event_type,
+            QPointF(pos),
+            QPointF(widget.mapToGlobal(pos)),
+            button,
+            buttons,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        qapp.sendEvent(widget, event)
+
+    @pytest.mark.ui
+    def test_rounded_border_and_grip_rendering(self, qtbot, qapp):
+        preview = self._show_preview(
+            qtbot, [(255, 0, 0), (0, 255, 0), (0, 0, 255)], 0.5
+        )
+        qapp.sendEvent(preview, QEvent(QEvent.Type.Leave))
+        image = preview.grab().toImage()
+
+        assert self._pixel(image, preview, 150, 0) == get_border_color()
+        assert self._pixel(image, preview, 0, 80) == get_border_color()
+        corner = self._pixel(image, preview, 0, 0)
+        inner = self._pixel(image, preview, 3, 3)
+        assert corner != inner
+        assert inner.red() > 200
+
+        assert self._pixel(image, preview, 150, 10) == QColor(255, 255, 255)
+        assert self._pixel(image, preview, 150, 2) != QColor(255, 255, 255)
+
+    @pytest.mark.ui
+    def test_hover_and_drag_feedback(self, qtbot, qapp):
+        preview = self._show_preview(
+            qtbot, [(255, 0, 0), (0, 255, 0), (0, 0, 255)], 0.5
+        )
+        qapp.sendEvent(preview, QEvent(QEvent.Type.Leave))
+        normal = preview.grab().toImage()
+        indicator_x = preview._get_indicator_x()
+
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseMove, QPoint(indicator_x, 80)
+        )
+        assert preview._hovering
+        assert preview.cursor().shape() == Qt.CursorShape.SizeHorCursor
+        hover = preview.grab().toImage()
+        assert hover != normal
+
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseMove, QPoint(indicator_x + 40, 80)
+        )
+        assert not preview._hovering
+        assert preview.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseMove, QPoint(indicator_x, 80)
+        )
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseButtonPress, QPoint(indicator_x, 80),
+            button=Qt.MouseButton.LeftButton, buttons=Qt.MouseButton.LeftButton,
+        )
+        assert preview._dragging
+        drag = preview.grab().toImage()
+        assert drag != hover
+        assert self._pixel(drag, preview, indicator_x, 10) == get_accent_color()
+
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseButtonRelease, QPoint(indicator_x, 80),
+            button=Qt.MouseButton.LeftButton,
+        )
+        assert not preview._dragging
+        assert preview._hovering
+        qapp.sendEvent(preview, QEvent(QEvent.Type.Leave))
+        assert not preview._hovering
+
+    @pytest.mark.ui
+    def test_hit_area_snapping_and_signal_unchanged(self, qtbot, qapp):
+        preview = self._show_preview(
+            qtbot,
+            [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 255, 255)],
+            0.25,
+        )
+        indicator_x = preview._get_indicator_x()
+        assert indicator_x == 75
+        assert preview._is_on_indicator(QPoint(indicator_x + 15, 120))
+        assert not preview._is_on_indicator(QPoint(indicator_x + 16, 120))
+
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseButtonPress,
+            QPoint(indicator_x + 16, 120),
+            button=Qt.MouseButton.LeftButton, buttons=Qt.MouseButton.LeftButton,
+        )
+        assert not preview._dragging
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseButtonRelease,
+            QPoint(indicator_x + 16, 120),
+            button=Qt.MouseButton.LeftButton,
+        )
+
+        received = []
+        preview.mid_position_changed.connect(received.append)
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseButtonPress, QPoint(indicator_x, 120),
+            button=Qt.MouseButton.LeftButton, buttons=Qt.MouseButton.LeftButton,
+        )
+        assert preview._dragging
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseMove, QPoint(indicator_x * 3, 120),
+            buttons=Qt.MouseButton.LeftButton,
+        )
+        self._send_mouse(
+            qapp, preview, QEvent.Type.MouseButtonRelease,
+            QPoint(indicator_x * 3, 120),
+            button=Qt.MouseButton.LeftButton,
+        )
+        assert received
+        assert received[-1] == pytest.approx(0.75)
+        assert preview._mid_position == pytest.approx(0.75)
 
 
 @pytest.mark.unit

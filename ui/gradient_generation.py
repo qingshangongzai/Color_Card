@@ -5,8 +5,10 @@ from datetime import datetime
 
 
 # 第三方库导入
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
+)
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -32,13 +34,28 @@ from ui.cards import ColorCard
 from ui.palette_tuning import HEX_INVALID_FLASH_MS, INFOBAR_DURATION_MS
 from utils import tr, get_locale_manager, calculate_grid_columns
 from utils.theme_colors import (
-    get_accent_color, get_border_color, get_invalid_input_border_color, get_text_color
+    get_accent_color,
+    get_border_color,
+    get_gradient_grip_border_color,
+    get_gradient_grip_fill_color,
+    get_invalid_input_border_color,
+    get_text_color,
 )
 
 logger = get_logger("gradient_generation")
 
 PREVIEW_MIN_HEIGHT = 150
 SAVE_DEBOUNCE_MS = 800  # 配置防抖保存间隔，与 ui/palette_tuning.py 的 SAVE_DEBOUNCE_MS 保持一致
+PREVIEW_CORNER_RADIUS = 6
+PREVIEW_BORDER_WIDTH = 1
+GRIP_WIDTH = 14
+GRIP_HEIGHT = 22
+GRIP_RADIUS = 7
+GRIP_TOP_MARGIN = 4
+GRIP_HOVER_WIDTH = 16
+GRIP_HOVER_HEIGHT = 24
+GRIP_BORDER_WIDTH = 1.5
+GRIP_DRAG_BORDER_WIDTH = 2.0
 
 # 面板状态默认值与校验范围
 DEFAULT_START_COLOR = "#FF5733"
@@ -201,6 +218,7 @@ class GradientPreviewWidget(QWidget):
         self._colors: list[tuple[int, int, int]] = []
         self._mid_position: float | None = None
         self._dragging = False
+        self._hovering = False
         self.setMinimumHeight(PREVIEW_MIN_HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -216,6 +234,8 @@ class GradientPreviewWidget(QWidget):
         """
         self._colors = colors
         self._mid_position = mid_position
+        if mid_position is None:
+            self._hovering = False
         self.setMinimumHeight(PREVIEW_MIN_HEIGHT)
         self.update()
 
@@ -235,11 +255,25 @@ class GradientPreviewWidget(QWidget):
         for i, (r, g, b) in enumerate(self._colors):
             gradient.setColorAt(i / (color_count - 1), QColor(r, g, b))
 
+        background_path = QPainterPath()
+        background_path.addRoundedRect(
+            QRectF(0, 0, width, height), PREVIEW_CORNER_RADIUS, PREVIEW_CORNER_RADIUS
+        )
+        painter.save()
+        painter.setClipPath(background_path)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.fillRect(0, 0, width, height, QBrush(gradient))
+        painter.restore()
+
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(get_border_color(), PREVIEW_BORDER_WIDTH))
+        painter.drawRoundedRect(
+            QRectF(0.5, 0.5, width - 1, height - 1),
+            PREVIEW_CORNER_RADIUS, PREVIEW_CORNER_RADIUS
+        )
 
         if self._mid_position is not None:
-            self._draw_mid_indicator(painter)
+            self._draw_mid_grip(painter)
 
     def _get_mid_block_index(self) -> int:
         """获取中间控制色在色卡序列中的索引
@@ -257,28 +291,32 @@ class GradientPreviewWidget(QWidget):
         block_index = self._get_mid_block_index()
         return round(self.width() * block_index / (len(self._colors) - 1))
 
-    def _draw_mid_indicator(self, painter: QPainter):
-        """绘制中间色位置指示器"""
-        from PySide6.QtGui import QPolygonF
-        from PySide6.QtCore import QPointF
-
-        indicator_color = get_text_color()
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(indicator_color)
-
-        color_count = len(self._colors)
-        if color_count < 2:
+    def _draw_mid_grip(self, painter: QPainter):
+        """绘制中间色握把，悬停与拖拽使用不同尺寸和配色反馈"""
+        if len(self._colors) < 2:
             return
 
-        x = self._get_indicator_x()
-        triangle_size = 8
+        if self._dragging:
+            width, height = GRIP_HOVER_WIDTH, GRIP_HOVER_HEIGHT
+            fill_color = get_accent_color()
+            border_color = get_gradient_grip_border_color(dragging=True)
+            border_width = GRIP_DRAG_BORDER_WIDTH
+        elif self._hovering:
+            width, height = GRIP_HOVER_WIDTH, GRIP_HOVER_HEIGHT
+            fill_color = get_gradient_grip_fill_color()
+            border_color = get_accent_color()
+            border_width = GRIP_BORDER_WIDTH
+        else:
+            width, height = GRIP_WIDTH, GRIP_HEIGHT
+            fill_color = get_gradient_grip_fill_color()
+            border_color = get_gradient_grip_border_color()
+            border_width = GRIP_BORDER_WIDTH
 
-        triangle = QPolygonF([
-            QPointF(x, 0),
-            QPointF(x - triangle_size, triangle_size + 2),
-            QPointF(x + triangle_size, triangle_size + 2)
-        ])
-        painter.drawPolygon(triangle)
+        x = self._get_indicator_x()
+        grip_rect = QRectF(x - width / 2, GRIP_TOP_MARGIN, width, height)
+        painter.setPen(QPen(border_color, border_width))
+        painter.setBrush(fill_color)
+        painter.drawRoundedRect(grip_rect, GRIP_RADIUS, GRIP_RADIUS)
 
     def _get_block_index_from_x(self, x: int) -> int:
         """根据鼠标X坐标吸附到最近的色标索引（限制在起始和结束颜色之间）"""
@@ -305,33 +343,66 @@ class GradientPreviewWidget(QWidget):
 
     def mousePressEvent(self, event):
         """鼠标按下事件"""
-        if event.button() == Qt.MouseButton.LeftButton and self._is_on_indicator(event.pos()):
+        pos = event.position().toPoint()
+        if event.button() == Qt.MouseButton.LeftButton and self._is_on_indicator(pos):
             self._dragging = True
+            self._hovering = True
             self.setCursor(Qt.CursorShape.SizeHorCursor)
+            self.update()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
         """鼠标移动事件"""
+        pos = event.position().toPoint()
         if self._dragging and self._mid_position is not None:
-            block_index = self._get_block_index_from_x(event.pos().x())
+            block_index = self._get_block_index_from_x(pos.x())
             new_position = self._get_position_from_block_index(block_index)
             if abs(new_position - self._mid_position) > 0.001:
                 self._mid_position = new_position
                 self.mid_position_changed.emit(new_position)
                 self.update()
-        elif self._mid_position is not None:
-            if self._is_on_indicator(event.pos()):
-                self.setCursor(Qt.CursorShape.SizeHorCursor)
-            else:
-                self.setCursor(Qt.CursorShape.ArrowCursor)
+        else:
+            self._update_hover(pos)
+            if self._mid_position is not None:
+                cursor = (
+                    Qt.CursorShape.SizeHorCursor if self._is_on_indicator(pos)
+                    else Qt.CursorShape.ArrowCursor
+                )
+                self.setCursor(cursor)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
         """鼠标释放事件"""
+        pos = event.position().toPoint()
         if event.button() == Qt.MouseButton.LeftButton and self._dragging:
             self._dragging = False
-            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self._update_hover(pos)
+            cursor = (
+                Qt.CursorShape.SizeHorCursor if self._hovering
+                else Qt.CursorShape.ArrowCursor
+            )
+            self.setCursor(cursor)
+            self.update()
         super().mouseReleaseEvent(event)
+
+    def enterEvent(self, event):
+        """鼠标进入预览条时按当前位置更新握把悬停状态"""
+        self._update_hover(event.position().toPoint())
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        """鼠标离开预览条时移除握把悬停状态"""
+        if self._hovering:
+            self._hovering = False
+            self.update()
+        super().leaveEvent(event)
+
+    def _update_hover(self, pos):
+        """按命中区域更新握把悬停状态并重绘"""
+        hovering = self._is_on_indicator(pos)
+        if hovering != self._hovering:
+            self._hovering = hovering
+            self.update()
 
 
 class GradientCardPanel(QWidget):
@@ -366,20 +437,28 @@ class GradientCardPanel(QWidget):
         self.cards_container.setStyleSheet("background: transparent;")
         self.cards_layout = QVBoxLayout(self.cards_container)
         self.cards_layout.setContentsMargins(0, 0, 10, 0)
-        self.cards_layout.setSpacing(10)
+        self.cards_layout.setSpacing(0)
+
+        # 上下拉伸空白包围卡片行，内容少时垂直居中，内容多时随滚动区滚动
+        self.cards_layout.addStretch()
+        self.cards_rows_layout = QVBoxLayout()
+        self.cards_rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.cards_rows_layout.setSpacing(10)
+        self.cards_layout.addLayout(self.cards_rows_layout)
+        self.cards_layout.addStretch()
 
         self.scroll_area.setWidget(self.cards_container)
         self.main_layout.addWidget(self.scroll_area)
 
-    def set_colors(self, colors: list[tuple[int, int, int]]):
+    def set_colors(self, colors: list[tuple[int, int, int]], base_index: int | None = None):
         """设置颜色列表并更新显示
 
         Args:
             colors: RGB颜色列表 [(r, g, b), ...]
+            base_index: 基准色索引，仅单色模式传入
         """
-        # 清空现有卡片
-        self._clear_cards()
-
+        self._clear_row_layouts()
+        self._sync_card_count(len(colors))
         if not colors:
             return
 
@@ -387,51 +466,39 @@ class GradientCardPanel(QWidget):
         color_count = len(colors)
         columns = calculate_grid_columns(color_count)
 
-        # 按行创建卡片
         current_row_layout = None
-        for i, rgb in enumerate(colors):
-            # 每行开始时创建新的水平布局
+        for i, (card, rgb) in enumerate(zip(self._cards, colors)):
             if i % columns == 0:
                 current_row_layout = QHBoxLayout()
                 current_row_layout.setContentsMargins(0, 0, 0, 0)
                 current_row_layout.setSpacing(10)
-                self.cards_layout.addLayout(current_row_layout)
-
-            # 创建卡片
-            card = ColorCard(i)
-            card.set_hex_visible(self._hex_visible)
-            card.set_color_modes(self._color_modes)
-
-            # 设置颜色信息
+                self.cards_rows_layout.addLayout(current_row_layout)
             r, g, b = rgb
-            color_info = get_color_info(r, g, b)
-            card.set_color(color_info)
-
-            self._cards.append(card)
+            card.set_color(get_color_info(r, g, b))
+            card.set_base_marker(i == base_index)
             assert current_row_layout is not None
             current_row_layout.addWidget(card, stretch=1)
 
-        # 添加拉伸因子使卡片均匀分布
-        self.cards_layout.addStretch()
-
-    def _clear_cards(self):
-        """清空所有卡片"""
-        # 删除所有卡片前先触发 closeEvent 断开信号
-        for card in self._cards:
+    def _sync_card_count(self, count: int):
+        """按目标数量增删卡片，已有卡片保持实例不变"""
+        while len(self._cards) < count:
+            card = ColorCard(len(self._cards))
+            card.set_hex_visible(self._hex_visible)
+            card.set_color_modes(self._color_modes)
+            self._cards.append(card)
+        while len(self._cards) > count:
+            card = self._cards.pop()
             card.close()
             card.deleteLater()
-        self._cards.clear()
 
-        # 清空布局中的所有行
-        while self.cards_layout.count():
-            item = self.cards_layout.takeAt(0)
-            if item.layout():
-                # 删除行布局中的所有控件
-                while item.layout().count():
-                    child = item.layout().takeAt(0)
-                    if child.widget():
-                        child.widget().close()
-                        child.widget().deleteLater()
+    def _clear_row_layouts(self):
+        """只移除旧的行布局项，不删除复用的卡片"""
+        while self.cards_rows_layout.count():
+            item = self.cards_rows_layout.takeAt(0)
+            row_layout = item.layout()
+            if row_layout is not None:
+                while row_layout.count():
+                    row_layout.takeAt(0)
 
     def set_hex_visible(self, visible: bool):
         """设置16进制显示"""
@@ -980,10 +1047,12 @@ class GradientGenerationInterface(QWidget):
     def _generate_gradient(self):
         """生成渐变色"""
         try:
+            base_index = None
             if self._gradient_mode == 'shade':
                 colors = generate_lightness_shades(self._start_color, self._steps, self._color_space)
                 self._current_colors = colors
                 self.gradient_preview.set_colors(colors)
+                base_index = self._find_base_color_index(colors, self._start_color)
             elif self._gradient_mode == 'three_color':
                 colors = generate_three_color_gradient(
                     self._start_color,
@@ -1004,10 +1073,14 @@ class GradientGenerationInterface(QWidget):
                 )
                 self._current_colors = colors
                 self.gradient_preview.set_colors(colors)
-            self.card_panel.set_colors(colors)
+            self.card_panel.set_colors(colors, base_index=base_index)
             logger.debug(f"生成渐变成功: mode={self._gradient_mode}, start={self._start_color}, steps={self._steps}")
         except (ValueError, TypeError) as e:
             logger.error(f"生成渐变失败: mode={self._gradient_mode}, error={e}", exc_info=True)
+
+    def _find_base_color_index(self, colors: list[tuple[int, int, int]], base_hex: str) -> int:
+        """查找基准色 RGB 在生成色列表中的位置"""
+        return colors.index(self._hex_to_rgb(base_hex))
 
     def _mark_dirty(self):
         """标记面板状态已变更，启动防抖保存"""
@@ -1044,6 +1117,7 @@ class GradientGenerationInterface(QWidget):
         """随机按钮点击"""
         self._commit_pending_hex_input()
         self._undo_stack.append(self._snapshot_state())
+        base_index = None
         if self._gradient_mode == 'shade':
             base_hex, colors = generate_random_lightness_shade(self._steps, self._color_space)
             self._start_color = base_hex
@@ -1051,6 +1125,7 @@ class GradientGenerationInterface(QWidget):
             self._set_hex_text('_start_color', base_hex)
             self._current_colors = colors
             self.gradient_preview.set_colors(colors)
+            base_index = self._find_base_color_index(colors, base_hex)
             log_user_action("random_lightness_shade", {"base": base_hex, "count": self._steps})
         elif self._gradient_mode == 'three_color':
             start_hex, mid_hex, end_hex, mid_position, colors = (
@@ -1088,7 +1163,7 @@ class GradientGenerationInterface(QWidget):
                 "start": start_hex, "end": end_hex, "steps": self._steps
             })
 
-        self.card_panel.set_colors(colors)
+        self.card_panel.set_colors(colors, base_index=base_index)
         self._update_undo_button()
         self._mark_dirty()
 
