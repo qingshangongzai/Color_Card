@@ -837,9 +837,9 @@ class GradientGenerationInterface(QWidget):
         """构建渐变模式菜单，当前模式带单选标记"""
         menu = CheckableMenu(parent=self)
         mode_keys = (
+            ('shade', 'settings.gradient_mode_shade'),
             ('gradient', 'settings.gradient_mode_gradient'),
             ('three_color', 'settings.gradient_mode_three_color'),
-            ('shade', 'settings.gradient_mode_shade'),
         )
         for mode, text_key in mode_keys:
             action = Action(tr(text_key), menu)

@@ -53,9 +53,9 @@ from utils.theme_colors import (
 )
 
 MODE_TEXT_KEYS = (
+    'settings.gradient_mode_shade',
     'settings.gradient_mode_gradient',
     'settings.gradient_mode_three_color',
-    'settings.gradient_mode_shade',
 )
 SUPPORTED_LANGUAGES = ('HY_JT', 'HY_FT', 'EN_US', 'JA_JP', 'FR_FR', 'RU_RU')
 
@@ -384,9 +384,9 @@ class TestPanelModeBehavior:
             tr(key) for key in MODE_TEXT_KEYS
         ]
         assert all(action.isCheckable() for action in menu_actions)
-        assert [action.isChecked() for action in menu_actions] == [True, False, False]
+        assert [action.isChecked() for action in menu_actions] == [False, True, False]
         panel.set_gradient_mode('shade')
-        assert _menu_checked(panel) == [False, False, True]
+        assert _menu_checked(panel) == [True, False, False]
 
     @pytest.mark.ui
     def test_mode_menu_text_follows_language(self, make_panel):
@@ -693,8 +693,8 @@ class TestModeSyncHarness:
         actions.clear()
 
         menu_actions = panel._create_mode_menu().actions()
-        assert [action.isChecked() for action in menu_actions] == [True, False, False]
-        menu_actions[2].trigger()
+        assert [action.isChecked() for action in menu_actions] == [False, True, False]
+        menu_actions[0].trigger()
         assert len(calls) == 1
         assert settings._gradient_mode == 'shade'
         assert panel._gradient_mode == 'shade'
@@ -703,10 +703,10 @@ class TestModeSyncHarness:
         assert panel._color_space == 'hsb'
         assert settings._gradient_color_space_rgb_suspended is True
         assert actions == [('change_gradient_mode', {'mode': 'shade'})]
-        assert _menu_checked(panel) == [False, False, True]
+        assert _menu_checked(panel) == [True, False, False]
 
         menu_actions = panel._create_mode_menu().actions()
-        menu_actions[0].trigger()
+        menu_actions[1].trigger()
         assert len(calls) == 2
         assert panel._gradient_mode == 'gradient'
         assert settings.gradient_mode_card.combo_box.currentData() == 'gradient'
@@ -717,7 +717,7 @@ class TestModeSyncHarness:
             ('change_gradient_mode', {'mode': 'shade'}),
             ('change_gradient_mode', {'mode': 'gradient'}),
         ]
-        assert _menu_checked(panel) == [True, False, False]
+        assert _menu_checked(panel) == [False, True, False]
 
     @pytest.mark.integration
     def test_settings_combo_syncs_panel_and_manual_color_space_wins(
@@ -742,7 +742,7 @@ class TestModeSyncHarness:
         assert settings._gradient_color_space_rgb_suspended is False
 
         menu_actions = panel._create_mode_menu().actions()
-        menu_actions[0].trigger()
+        menu_actions[1].trigger()
         assert panel._gradient_mode == 'gradient'
         assert settings._gradient_color_space == 'hsl'
         assert panel._color_space == 'hsl'
@@ -752,6 +752,39 @@ class TestModeSyncHarness:
         mode_logs = [name for name, _ in actions if name == 'change_gradient_mode']
         assert space_logs == ['change_gradient_color_space']
         assert mode_logs == ['change_gradient_mode', 'change_gradient_mode']
+
+    @pytest.mark.ui
+    def test_mode_order_is_shade_gradient_three_color(self, make_harness, config):
+        """设置页下拉与面板菜单按单色、双色、三色展示，已有配置值仍能定位"""
+        config.set('settings.gradient_mode', 'three_color')
+        settings, panel = make_harness()
+        combo = settings.gradient_mode_card.combo_box
+        expected = (
+            ('shade', 'settings.gradient_mode_shade'),
+            ('gradient', 'settings.gradient_mode_gradient'),
+            ('three_color', 'settings.gradient_mode_three_color'),
+        )
+
+        assert [combo.itemData(i) for i in range(combo.count())] == [
+            mode for mode, _ in expected
+        ]
+        assert [combo.itemText(i) for i in range(combo.count())] == [
+            tr(key) for _, key in expected
+        ]
+        assert combo.currentData() == 'three_color'
+        assert panel._gradient_mode == 'three_color'
+        assert _menu_checked(panel) == [False, False, True]
+
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language('EN_US') is True
+            assert [combo.itemText(i) for i in range(combo.count())] == [
+                tr(key) for _, key in expected
+            ]
+            assert combo.currentData() == 'three_color'
+        finally:
+            manager.set_language(original)
 
 
 class TestMainWindowWiring:
