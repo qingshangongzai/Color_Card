@@ -1384,15 +1384,19 @@ class GradientGenerationInterface(QWidget):
         min_steps, max_steps = MODE_STEPS_RANGES.get(self._gradient_mode, (1, 10))
         steps = self._mode_steps.get(self._gradient_mode, DEFAULT_MODE_STEPS['gradient'])
 
-        # 修改范围与数值期间屏蔽信号，避免范围夹取触发 _on_steps_changed
-        # 把夹取值写入目标模式的记忆数量并产生多余日志与生成
-        self.steps_slider.blockSignals(True)
+        # 修改范围与数值期间只断开会写回记忆数量的槽，保留 Slider 内部
+        # valueChanged 到握把定位的连接，否则握把会停在上一个模式的位置
+        self.steps_slider.valueChanged.disconnect(self._on_steps_changed)
         try:
             self.steps_slider.setMinimum(min_steps)
             self.steps_slider.setMaximum(max_steps)
+            # 同值换范围时 setValue 不发 valueChanged，握把不会重定位；
+            # 先落到范围内另一个值，再设回目标值
+            nudge = min_steps if steps != min_steps else max_steps
+            self.steps_slider.setValue(nudge)
             self.steps_slider.setValue(steps)
         finally:
-            self.steps_slider.blockSignals(False)
+            self.steps_slider.valueChanged.connect(self._on_steps_changed)
         self._steps = steps
         self.steps_value_label.setText(str(steps))
 

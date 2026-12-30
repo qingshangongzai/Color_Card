@@ -313,6 +313,36 @@ class TestPanelModeBehavior:
         assert panel.steps_slider.value() == 9
 
     @pytest.mark.ui
+    def test_slider_handle_follows_restored_steps_on_mode_switch(self, make_panel, qtbot):
+        panel = make_panel()
+        panel.show()
+        qtbot.wait(10)
+
+        def assert_handle_at_value():
+            slider = panel.steps_slider
+            groove_length = slider.width() - slider.handle.width()
+            expected = int(
+                (slider.value() - slider.minimum())
+                / (slider.maximum() - slider.minimum()) * groove_length
+            )
+            assert slider.handle.x() == expected
+
+        assert_handle_at_value()
+        panel.set_gradient_mode('shade')
+        assert_handle_at_value()
+        panel.set_gradient_mode('gradient')
+        assert_handle_at_value()
+        panel.steps_slider.setValue(5)
+        panel.set_gradient_mode('three_color')
+        assert_handle_at_value()
+        panel.set_gradient_mode('gradient')
+        assert panel.steps_slider.value() == 5
+        assert_handle_at_value()
+        panel.set_gradient_mode('shade')
+        assert panel.steps_slider.value() == 5
+        assert_handle_at_value()
+
+    @pytest.mark.ui
     def test_mode_switch_generates_once_without_panel_logs(self, make_panel, actions):
         panel = make_panel()
         calls = []
