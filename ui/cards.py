@@ -7,9 +7,11 @@ from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, ToolButton, qconfig
 # 项目模块导入
+from utils import tr
 from utils.theme_colors import (
-    get_border_color, get_placeholder_color, get_secondary_text_color,
-    get_text_color, get_zone_background_color, get_zone_text_color
+    get_accent_color, get_border_color, get_placeholder_color,
+    get_secondary_text_color, get_text_color, get_zone_background_color,
+    get_zone_text_color
 )
 
 
@@ -280,6 +282,7 @@ class ColorCard(BaseCard):
         self._hex_value = "--"
         self._color_modes = ['HSB', 'LAB']
         self._current_color_info = None
+        self._base_marker = False
         super().__init__(index, parent)
         # 监听主题变化
         self._theme_connection = qconfig.themeChangedFinished.connect(
@@ -364,9 +367,16 @@ class ColorCard(BaseCard):
 
     def _update_placeholder_style(self):
         """更新占位符样式"""
-        placeholder_color = get_placeholder_color()
+        self._apply_color_block_background(get_placeholder_color().name())
+
+    def _apply_color_block_background(self, background: str):
+        """应用色块背景，基准色标记存在时额外绘制主题强调色描边"""
+        border = (
+            f" border: 2px solid {get_accent_color().name()};"
+            if self._base_marker else ""
+        )
         self.color_block.setStyleSheet(
-            f"background-color: {placeholder_color.name()}; border-radius: 4px;"
+            f"background-color: {background}; border-radius: 4px;{border}"
         )
 
     def _update_color_block_style(self):
@@ -374,10 +384,7 @@ class ColorCard(BaseCard):
         if self._current_color_info:
             # 有颜色时更新样式
             r, g, b = self._current_color_info['rgb']
-            color_str = f"rgb({r}, {g}, {b})"
-            self.color_block.setStyleSheet(
-                f"background-color: {color_str}; border-radius: 4px;"
-            )
+            self._apply_color_block_background(f"rgb({r}, {g}, {b})")
         else:
             # 无颜色时更新占位符样式
             self._update_placeholder_style()
@@ -410,8 +417,8 @@ class ColorCard(BaseCard):
             clipboard.setText(self._hex_value)
             # 显示复制成功提示
             InfoBar.success(
-                title="已复制",
-                content=f"颜色值 {self._hex_value} 已复制到剪贴板",
+                title=tr('messages.copy_success.title'),
+                content=tr('messages.copy_success.content', value=self._hex_value),
                 orient=Qt.Orientation.Horizontal,
                 isClosable=True,
                 position=InfoBarPosition.TOP,
@@ -437,11 +444,7 @@ class ColorCard(BaseCard):
         self._current_color_info = color_info
 
         # 更新颜色块
-        r, g, b = color_info['rgb']
-        color_str = f"rgb({r}, {g}, {b})"
-        self.color_block.setStyleSheet(
-            f"background-color: {color_str}; border-radius: 4px;"
-        )
+        self._update_color_block_style()
 
         # 更新色彩模式值
         self.update_color_display()
@@ -451,6 +454,14 @@ class ColorCard(BaseCard):
         self.hex_button.setText(self._hex_value)
         self.hex_button.setEnabled(True)
         self.copy_button.setEnabled(True)
+
+    def set_base_marker(self, flag: bool):
+        """设置基准色标记，为 True 时在色块边缘绘制主题强调色描边"""
+        flag = bool(flag)
+        if self._base_marker == flag:
+            return
+        self._base_marker = flag
+        self._update_color_block_style()
 
     def update_color_display(self):
         """根据当前模式更新颜色值显示"""

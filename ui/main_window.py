@@ -412,6 +412,11 @@ class MainWindow(FluentWindow):
             gradient_generation_interface.set_gradient_mode
         )
 
+        # 面板模式菜单只发切换请求，由设置页（唯一状态源）处理
+        gradient_generation_interface.gradient_mode_requested.connect(
+            settings_interface.set_gradient_mode
+        )
+
         # 连接直方图模式改变信号到色彩分析界面
         settings_interface.histogram_mode_changed.connect(
             self._on_histogram_mode_changed
@@ -523,6 +528,10 @@ class MainWindow(FluentWindow):
         brightness_threshold = self._config_manager.get('settings.brightness_threshold', 70)
         color_analysis_interface.set_brightness_threshold(brightness_threshold)
 
+        # 面板创建早于设置页；启动归一化可能改写色彩空间，连接后按最终配置补同步
+        gradient_color_space = self._config_manager.get('settings.gradient_color_space', 'lab')
+        gradient_generation_interface.set_color_space(gradient_color_space)
+
     def closeEvent(self, event):
         """窗口关闭事件：按配置询问、最小化到托盘或退出"""
         if self._app_quitting:
@@ -596,11 +605,16 @@ class MainWindow(FluentWindow):
         return super().eventFilter(obj, event)
 
     def _save_state(self):
-        """落盘色彩微调与窗口状态"""
+        """落盘色彩微调、渐变生成与窗口状态"""
         # 先落盘色彩微调状态（防抖计时器可能尚未触发）
         palette_tuning_interface = self._interfaces.get('paletteTuning')
         if palette_tuning_interface is not None:
             palette_tuning_interface.flush_save()
+
+        # 落盘渐变生成状态（防抖计时器可能尚未触发）
+        gradient_generation_interface = self._interfaces.get('gradientGeneration')
+        if gradient_generation_interface is not None:
+            gradient_generation_interface.flush_save()
 
         # 保存窗口状态（全屏和最大化需要区分保存）
         is_fullscreen = self.isFullScreen()

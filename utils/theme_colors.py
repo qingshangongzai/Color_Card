@@ -59,6 +59,16 @@ def get_picker_fill_color():
     return QColor(255, 255, 255)
 
 
+def get_gradient_grip_fill_color():
+    """获取渐变预览握把填充颜色 - 固定白色"""
+    return QColor(255, 255, 255)
+
+
+def get_gradient_grip_border_color(dragging=False):
+    """获取渐变预览握把描边颜色，拖拽态加深"""
+    return QColor(0, 0, 0, 160) if dragging else QColor(0, 0, 0, 130)
+
+
 def get_wheel_bg_color():
     """获取色轮背景颜色"""
     return QColor(42, 42, 42)
