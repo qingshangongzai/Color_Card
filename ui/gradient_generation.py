@@ -165,6 +165,7 @@ class GradientHexLineEdit(QLineEdit):
         self.focus_handler = None
         self.escape_handler = None
         self._select_all_on_release = False
+        self._mouse_focus_pending = False
         self.setMaxLength(7)
         self.setFixedHeight(28)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -174,15 +175,18 @@ class GradientHexLineEdit(QLineEdit):
     def focusInEvent(self, event):
         """聚焦时全选并记录进入前的颜色快照"""
         super().focusInEvent(event)
+        # 窗口已激活时 Qt 会在派发按下事件前先按鼠标给焦点，
+        # 此时按下的 hasFocus() 已为 True，需要记住这次焦点来自鼠标
+        self._mouse_focus_pending = event.reason() == Qt.FocusReason.MouseFocusReason
         self.selectAll()
         if self.focus_handler is not None:
             self.focus_handler()
 
     def mousePressEvent(self, event):
         """鼠标首次点击取得焦点时保持全选，已聚焦时按正常位置定位光标"""
-        self._select_all_on_release = (
-            event.button() == Qt.MouseButton.LeftButton and not self.hasFocus()
-        )
+        first_click = not self.hasFocus() or self._mouse_focus_pending
+        self._mouse_focus_pending = False
+        self._select_all_on_release = event.button() == Qt.MouseButton.LeftButton and first_click
         super().mousePressEvent(event)
         if self._select_all_on_release:
             self.selectAll()

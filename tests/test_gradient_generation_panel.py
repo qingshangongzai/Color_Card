@@ -826,6 +826,32 @@ class TestGradientHexInput:
         assert actions == []
 
     @pytest.mark.ui
+    def test_mouse_click_selects_all_when_focus_arrives_before_press(
+        self, make_panel, qtbot
+    ):
+        """窗口已激活时 Qt 先按鼠标给焦点再派发按下事件，首次点击仍须全选"""
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        panel.show()
+        panel.activateWindow()
+        qtbot.waitUntil(panel.isActiveWindow, timeout=1000)
+        input_widget.clearFocus()
+        input_widget.setFocus(Qt.FocusReason.MouseFocusReason)
+        qtbot.waitUntil(input_widget.hasFocus, timeout=1000)
+
+        qtbot.mouseClick(
+            input_widget, Qt.MouseButton.LeftButton,
+            pos=QPoint(30, input_widget.height() // 2),
+        )
+        assert input_widget.selectedText() == input_widget.text()
+
+        qtbot.mouseClick(
+            input_widget, Qt.MouseButton.LeftButton,
+            pos=QPoint(30, input_widget.height() // 2),
+        )
+        assert input_widget.selectedText() == ''
+
+    @pytest.mark.ui
     def test_paste_six_digit_applies_preview_without_log(
         self, make_panel, qtbot, qapp, actions,
     ):
