@@ -1,8 +1,8 @@
-"""渐变生成面板状态与模式切换测试
+"""渐变生成面板状态与 HEX 输入测试
 
 覆盖：配置默认值与非法值回落、按模式记忆数量、RGB 暂挂/恢复/手动选择优先、
 模式菜单与设置页同步、一次生成与动作日志、启动归一化与连接后同步、重启恢复
-与防抖保存、预览条与顶部容器高度稳定。
+与防抖保存、预览条与顶部容器高度稳定、HEX 输入。
 """
 
 # 标准库导入
@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 # 第三方库导入
 import pytest
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, Qt
 
 # 项目模块导入
 import ui.gradient_generation as gradient_module
@@ -25,6 +25,7 @@ from ui.gradient_generation import (
     DEFAULT_START_COLOR,
     MODE_STEPS_RANGES,
     GradientGenerationInterface,
+    GradientHexLineEdit,
     GradientPreviewWidget,
     normalize_mid_position,
     normalize_mode_steps,
@@ -33,6 +34,7 @@ from ui.gradient_generation import (
 from ui.main_window import MainWindow
 from ui.settings import SettingsInterface
 from utils import get_locale_manager, tr
+from utils.theme_colors import get_invalid_input_border_color
 
 MODE_TEXT_KEYS = (
     'settings.gradient_mode_gradient',
@@ -116,6 +118,15 @@ def _saved_settings(config) -> dict:
 
 def _menu_checked(panel) -> list[bool]:
     return [action.isChecked() for action in panel._create_mode_menu().actions()]
+
+
+def _focus_hex_input(qtbot, panel, input_widget):
+    """显示面板并将焦点切到指定 HEX 输入框"""
+    panel.show()
+    panel.activateWindow()
+    input_widget.setFocus()
+    qtbot.waitUntil(input_widget.hasFocus, timeout=1000)
+    qtbot.wait(10)
 
 
 # ==================== 纯函数与默认配置 ====================
@@ -712,3 +723,193 @@ class TestMainWindowWiring:
         assert config.get('settings.gradient_color_space') == 'hsb'
         assert panel._color_space == 'hsb'
         assert panel._gradient_mode == 'shade'
+
+
+# ==================== HEX 输入交互 ====================
+
+class TestGradientHexInput:
+    """HEX 输入：聚焦全选、即时预览、提交、取消与非法处理"""
+
+    @pytest.mark.ui
+    def test_programmatic_and_tab_focus_select_all(self, make_panel, qtbot):
+        panel = make_panel()
+        start_input = panel.start_color_input
+        end_input = panel.end_color_input
+        assert isinstance(start_input, GradientHexLineEdit)
+        assert start_input.maxLength() == 7
+        assert start_input.placeholderText() == '#RRGGBB'
+        assert start_input.contextMenuPolicy() == Qt.ContextMenuPolicy.NoContextMenu
+
+        _focus_hex_input(qtbot, panel, start_input)
+        assert start_input.selectedText() == start_input.text()
+
+        end_input.setFocus()
+        qtbot.waitUntil(end_input.hasFocus, timeout=1000)
+        qtbot.wait(10)
+        assert end_input.selectedText() == end_input.text()
+
+        _focus_hex_input(qtbot, panel, start_input)
+        qtbot.keyClick(start_input, Qt.Key.Key_Tab)
+        qtbot.waitUntil(end_input.hasFocus, timeout=1000)
+        assert end_input.selectedText() == end_input.text()
+
+    @pytest.mark.ui
+    def test_mouse_first_click_selects_all_and_second_click_positions_cursor(
+        self, make_panel, qtbot, actions,
+    ):
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        panel.show()
+        panel.activateWindow()
+        input_widget.clearFocus()
+        original = panel._start_color
+        actions.clear()
+
+        qtbot.mouseClick(
+            input_widget, Qt.MouseButton.LeftButton,
+            pos=QPoint(30, input_widget.height() // 2),
+        )
+        qtbot.waitUntil(input_widget.hasFocus, timeout=1000)
+        assert input_widget.selectedText() == input_widget.text()
+
+        qtbot.mouseClick(
+            input_widget, Qt.MouseButton.LeftButton,
+            pos=QPoint(30, input_widget.height() // 2),
+        )
+        assert input_widget.selectedText() == ''
+
+        input_widget.setText('#222222')
+        qtbot.keyClick(input_widget, Qt.Key.Key_Escape)
+        assert panel._start_color == original
+        assert input_widget.text() == original
+        assert actions == []
+
+    @pytest.mark.ui
+    def test_paste_six_digit_applies_preview_without_log(
+        self, make_panel, qtbot, qapp, actions,
+    ):
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        _focus_hex_input(qtbot, panel, input_widget)
+        actions.clear()
+        qapp.clipboard().setText('#A1B2C3')
+
+        qtbot.keyClick(input_widget, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        qtbot.wait(10)
+
+        assert panel._start_color == '#A1B2C3'
+        assert input_widget.text() == '#A1B2C3'
+        assert panel.start_color_dot._color == '#A1B2C3'
+        assert panel.gradient_preview._colors[0] == (161, 178, 195)
+        assert panel.card_panel.get_colors()[0]['hex'] == '#A1B2C3'
+        assert actions == []
+
+    @pytest.mark.ui
+    def test_six_digit_preview_normalizes_and_commit_logs_once(
+        self, make_panel, qtbot, actions,
+    ):
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        _focus_hex_input(qtbot, panel, input_widget)
+        actions.clear()
+
+        input_widget.setText('123456')
+
+        assert input_widget.text() == '#123456'
+        assert panel._start_color == '#123456'
+        assert panel.start_color_dot._color == '#123456'
+        assert panel.gradient_preview._colors[0] == (18, 52, 86)
+        assert panel.card_panel.get_colors()[0]['hex'] == '#123456'
+        assert panel._save_timer.isActive()
+        assert actions == []
+
+        qtbot.keyClick(input_widget, Qt.Key.Key_Return)
+        assert not input_widget.hasFocus()
+        assert actions == [('change_start_color', {'color': '#123456'})]
+
+    @pytest.mark.ui
+    def test_focus_out_commits(self, make_panel, qtbot, actions):
+        panel = make_panel()
+        start_input = panel.start_color_input
+        _focus_hex_input(qtbot, panel, start_input)
+        actions.clear()
+        start_input.setText('#654321')
+        panel.end_color_input.setFocus()
+        qtbot.waitUntil(panel.end_color_input.hasFocus, timeout=1000)
+
+        assert panel._start_color == '#654321'
+        assert actions == [('change_start_color', {'color': '#654321'})]
+
+    @pytest.mark.ui
+    def test_three_digit_submit_expands_and_logs(self, make_panel, qtbot, actions):
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        _focus_hex_input(qtbot, panel, input_widget)
+        actions.clear()
+        input_widget.setText('#f00')
+        assert panel._start_color == DEFAULT_START_COLOR
+
+        qtbot.keyClick(input_widget, Qt.Key.Key_Return)
+
+        assert panel._start_color == '#FF0000'
+        assert input_widget.text() == '#FF0000'
+        assert panel.start_color_dot._color == '#FF0000'
+        assert actions == [('change_start_color', {'color': '#FF0000'})]
+
+    @pytest.mark.ui
+    def test_escape_restores_snapshot_without_log(
+        self, make_panel, qtbot, actions,
+    ):
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        _focus_hex_input(qtbot, panel, input_widget)
+        original = panel._start_color
+        actions.clear()
+        input_widget.setText('#123456')
+        assert panel._start_color == '#123456'
+
+        qtbot.keyClick(input_widget, Qt.Key.Key_Escape)
+
+        assert panel._start_color == original
+        assert input_widget.text() == original
+        assert panel.start_color_dot._color == original
+        assert not input_widget.hasFocus()
+        assert actions == []
+
+    @pytest.mark.ui
+    def test_invalid_restores_snapshot_flashes_and_warns(
+        self, make_panel, qtbot, actions, monkeypatch,
+    ):
+        warnings = []
+        monkeypatch.setattr(
+            gradient_module, 'HEX_INVALID_FLASH_MS', 100
+        )
+        monkeypatch.setattr(
+            gradient_module.InfoBar, 'warning',
+            lambda **kwargs: warnings.append(kwargs),
+        )
+        panel = make_panel()
+        input_widget = panel.start_color_input
+        _focus_hex_input(qtbot, panel, input_widget)
+        original = panel._start_color
+        actions.clear()
+        input_widget.setText('#123456')
+        input_widget.setText('#12')
+        assert panel._start_color == '#123456'
+
+        qtbot.keyClick(input_widget, Qt.Key.Key_Return)
+
+        assert panel._start_color == original
+        assert input_widget.text() == original
+        assert panel.start_color_dot._color == original
+        assert actions == []
+        assert input_widget in panel._invalid_hex_inputs
+        assert get_invalid_input_border_color().name() in input_widget.styleSheet()
+        assert warnings[-1]['title'] == tr('palette_tuning.hex_invalid_title')
+        assert warnings[-1]['content'] == tr('palette_tuning.hex_invalid')
+
+        qtbot.wait(150)
+        assert input_widget not in panel._invalid_hex_inputs
+        assert get_invalid_input_border_color().name() not in input_widget.styleSheet()
+
+

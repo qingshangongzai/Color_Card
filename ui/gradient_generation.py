@@ -21,8 +21,11 @@ from core import get_config_manager
 from core.logger import get_logger, log_user_action
 from core.palette_tuning import parse_hex_input
 from ui.cards import ColorCard
+from ui.palette_tuning import HEX_INVALID_FLASH_MS, INFOBAR_DURATION_MS
 from utils import tr, get_locale_manager, calculate_grid_columns
-from utils.theme_colors import get_border_color, get_text_color
+from utils.theme_colors import (
+    get_accent_color, get_border_color, get_invalid_input_border_color, get_text_color
+)
 
 logger = get_logger("gradient_generation")
 
@@ -116,6 +119,57 @@ class ColorDot(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mousePressEvent(event)
+
+
+class GradientHexLineEdit(QLineEdit):
+    """渐变HEX输入框：聚焦全选、鼠标首次点击全选、Esc 取消"""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.focus_handler = None
+        self.escape_handler = None
+        self._select_all_on_release = False
+        self.setMaxLength(7)
+        self.setFixedHeight(28)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.setPlaceholderText("#RRGGBB")
+
+    def focusInEvent(self, event):
+        """聚焦时全选并记录进入前的颜色快照"""
+        super().focusInEvent(event)
+        self.selectAll()
+        if self.focus_handler is not None:
+            self.focus_handler()
+
+    def mousePressEvent(self, event):
+        """鼠标首次点击取得焦点时保持全选，已聚焦时按正常位置定位光标"""
+        self._select_all_on_release = (
+            event.button() == Qt.MouseButton.LeftButton and not self.hasFocus()
+        )
+        super().mousePressEvent(event)
+        if self._select_all_on_release:
+            self.selectAll()
+
+    def mouseReleaseEvent(self, event):
+        """释放后再全选，避免 QLineEdit 在释放时按点击位置取消全选"""
+        super().mouseReleaseEvent(event)
+        select_all = self._select_all_on_release
+        self._select_all_on_release = False
+        if select_all and self.hasFocus():
+            self.selectAll()
+
+    def keyPressEvent(self, event):
+        """Esc 取消编辑，回车提交（通过失焦触发 editingFinished）"""
+        if event.key() == Qt.Key.Key_Escape:
+            if self.escape_handler is not None:
+                self.escape_handler()
+            self.clearFocus()
+            return
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.clearFocus()
+            return
+        super().keyPressEvent(event)
 
 
 class GradientPreviewWidget(QWidget):
@@ -411,6 +465,9 @@ class GradientGenerationInterface(QWidget):
             self._config_manager.get('settings.gradient_mode_steps')
         )
         self._steps = self._mode_steps.get(self._gradient_mode, DEFAULT_MODE_STEPS['gradient'])
+        self._hex_snapshots: dict[str, str] = {}
+        self._invalid_hex_inputs: set[GradientHexLineEdit] = set()
+        self._updating_hex_input = False
 
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -463,14 +520,13 @@ class GradientGenerationInterface(QWidget):
         self.start_color_dot = ColorDot(self._start_color)
         self.start_color_label = QLabel(tr('gradient_generation.start_color'))
         self.start_color_label.setFixedWidth(56)
-        self.start_color_input = QLineEdit(self._start_color)
+        self.start_color_input = GradientHexLineEdit(self._start_color)
         self.start_color_input.setFixedWidth(105)
-        self.start_color_input.setFixedHeight(28)
-        self.start_color_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.start_color_input.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.start_color_input.setMaxLength(7)  # #RRGGBB 格式
-        self.start_color_input.setPlaceholderText("#RRGGBB")
-        self.start_color_input.textChanged.connect(self._on_start_color_text_changed)
+        self.start_color_input.focus_handler = lambda: self._on_hex_focus_in('_start_color')
+        self.start_color_input.escape_handler = lambda: self._on_hex_escape('_start_color')
+        self.start_color_input.textChanged.connect(
+            lambda text: self._on_hex_text_changed('_start_color', text)
+        )
         self.start_color_input.editingFinished.connect(self._on_start_color_editing_finished)
         self.start_color_dot.clicked.connect(self._open_start_color_picker)
         start_color_layout.addStretch()
@@ -488,14 +544,13 @@ class GradientGenerationInterface(QWidget):
         self.mid_color_dot = ColorDot(self._mid_color)
         self.mid_color_label = QLabel(tr('gradient_generation.mid_color'))
         self.mid_color_label.setFixedWidth(56)
-        self.mid_color_input = QLineEdit(self._mid_color)
+        self.mid_color_input = GradientHexLineEdit(self._mid_color)
         self.mid_color_input.setFixedWidth(105)
-        self.mid_color_input.setFixedHeight(28)
-        self.mid_color_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.mid_color_input.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.mid_color_input.setMaxLength(7)
-        self.mid_color_input.setPlaceholderText("#RRGGBB")
-        self.mid_color_input.textChanged.connect(self._on_mid_color_text_changed)
+        self.mid_color_input.focus_handler = lambda: self._on_hex_focus_in('_mid_color')
+        self.mid_color_input.escape_handler = lambda: self._on_hex_escape('_mid_color')
+        self.mid_color_input.textChanged.connect(
+            lambda text: self._on_hex_text_changed('_mid_color', text)
+        )
         self.mid_color_input.editingFinished.connect(self._on_mid_color_editing_finished)
         self.mid_color_dot.clicked.connect(self._open_mid_color_picker)
         mid_color_inner_layout.addStretch()
@@ -513,14 +568,13 @@ class GradientGenerationInterface(QWidget):
         self.end_color_dot = ColorDot(self._end_color)
         self.end_color_label = QLabel(tr('gradient_generation.end_color'))
         self.end_color_label.setFixedWidth(56)
-        self.end_color_input = QLineEdit(self._end_color)
+        self.end_color_input = GradientHexLineEdit(self._end_color)
         self.end_color_input.setFixedWidth(105)
-        self.end_color_input.setFixedHeight(28)
-        self.end_color_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.end_color_input.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.end_color_input.setMaxLength(7)  # #RRGGBB 格式
-        self.end_color_input.setPlaceholderText("#RRGGBB")
-        self.end_color_input.textChanged.connect(self._on_end_color_text_changed)
+        self.end_color_input.focus_handler = lambda: self._on_hex_focus_in('_end_color')
+        self.end_color_input.escape_handler = lambda: self._on_hex_escape('_end_color')
+        self.end_color_input.textChanged.connect(
+            lambda text: self._on_hex_text_changed('_end_color', text)
+        )
         self.end_color_input.editingFinished.connect(self._on_end_color_editing_finished)
         self.end_color_dot.clicked.connect(self._open_end_color_picker)
         end_color_inner_layout.addStretch()
@@ -529,6 +583,22 @@ class GradientGenerationInterface(QWidget):
         end_color_inner_layout.addWidget(self.end_color_input)
         end_color_inner_layout.addStretch()
         control_layout.addWidget(self.end_color_widget)
+
+        self._hex_inputs = {
+            '_start_color': self.start_color_input,
+            '_mid_color': self.mid_color_input,
+            '_end_color': self.end_color_input,
+        }
+        self._color_dots = {
+            '_start_color': self.start_color_dot,
+            '_mid_color': self.mid_color_dot,
+            '_end_color': self.end_color_dot,
+        }
+        self._color_action_names = {
+            '_start_color': 'change_start_color',
+            '_mid_color': 'change_mid_color',
+            '_end_color': 'change_end_color',
+        }
 
         # 中间色数量控制
         steps_layout = QVBoxLayout()
@@ -616,27 +686,28 @@ class GradientGenerationInterface(QWidget):
         self._update_hex_input_style()
 
     def _update_hex_input_style(self):
-        """更新16进制输入框样式（与配色管理一致）"""
+        """更新16进制输入框样式，非法边框与聚焦边框复用主题色"""
         primary_color = get_text_color(secondary=False)
-        border_color = get_border_color()
-
-        input_style = f"""
-            QLineEdit {{
-                font-size: 12px;
-                font-weight: bold;
-                color: {primary_color.name()};
-                background-color: transparent;
-                border: 1px solid {border_color.name()};
-                border-radius: 4px;
-                padding: 4px 8px;
-            }}
-            QLineEdit:focus {{
-                border: 2px solid #0078d4;
-            }}
-        """
-        self.start_color_input.setStyleSheet(input_style)
-        self.mid_color_input.setStyleSheet(input_style)
-        self.end_color_input.setStyleSheet(input_style)
+        for input_widget in self._hex_inputs.values():
+            border_color = (
+                get_invalid_input_border_color()
+                if input_widget in self._invalid_hex_inputs
+                else get_border_color()
+            )
+            input_widget.setStyleSheet(f"""
+                QLineEdit {{
+                    font-size: 12px;
+                    font-weight: bold;
+                    color: {primary_color.name()};
+                    background-color: transparent;
+                    border: 1px solid {border_color.name()};
+                    border-radius: 4px;
+                    padding: 4px 8px;
+                }}
+                QLineEdit:focus {{
+                    border: 2px solid {get_accent_color().name()};
+                }}
+            """)
 
     def _update_top_height(self):
         """按三色控制区所需高度固定顶部容器，避免切换模式时下方内容跳动
@@ -710,74 +781,115 @@ class GradientGenerationInterface(QWidget):
             new_pos = min(len(filtered_text), cursor_pos + (1 if not text.startswith('#') else 0))
             input_widget.setCursorPosition(new_pos)
 
-    def _on_start_color_text_changed(self, text: str):
-        """起始颜色文本变化处理"""
-        self._format_hex_input(text, self.start_color_input)
+    def _on_hex_focus_in(self, color_attr: str):
+        """记录输入框获得焦点时的颜色快照"""
+        self._hex_snapshots[color_attr] = getattr(self, color_attr)
 
-    def _on_mid_color_text_changed(self, text: str):
-        """中间色文本变化处理"""
-        self._format_hex_input(text, self.mid_color_input)
+    def _on_hex_text_changed(self, color_attr: str, text: str):
+        """格式化输入，完整 6 位 HEX 时即时预览（不写提交日志）"""
+        if self._updating_hex_input:
+            return
+        input_widget = self._hex_inputs[color_attr]
+        self._format_hex_input(text, input_widget)
+        normalized = input_widget.text()
+        if len(normalized) != 7:
+            return
+        parsed = parse_hex_input(normalized)
+        if parsed is None or parsed == getattr(self, color_attr):
+            return
+        self._apply_color(color_attr, parsed, update_text=False)
 
-    def _on_end_color_text_changed(self, text: str):
-        """结束颜色文本变化处理"""
-        self._format_hex_input(text, self.end_color_input)
+    def _set_hex_text(self, color_attr: str, text: str):
+        """程序化写入 HEX 文本，避免触发即时预览并刷新聚焦快照"""
+        input_widget = self._hex_inputs[color_attr]
+        self._updating_hex_input = True
+        try:
+            input_widget.setText(text)
+        finally:
+            self._updating_hex_input = False
+        if input_widget.hasFocus():
+            self._hex_snapshots[color_attr] = text
 
-    def _handle_color_editing_finished(self, input_widget: QLineEdit, dot_widget: ColorDot,
-                                        current_color: str, color_attr: str, action_name: str) -> str | None:
-        """处理颜色编辑完成
-
-        Args:
-            input_widget: 输入框控件
-            dot_widget: 颜色圆点控件
-            current_color: 当前颜色值
-            color_attr: 颜色属性名（'_start_color', '_mid_color', '_end_color'）
-            action_name: 日志动作名称
+    def _apply_color(self, color_attr: str, hex_color: str, *,
+                     update_text: bool = True) -> bool:
+        """应用颜色并刷新圆点、输入框、预览条与色卡
 
         Returns:
-            新颜色值（如果有效且发生变化），否则返回None
+            bool: 颜色是否发生变化
         """
-        text = input_widget.text().strip().upper()
-
-        if not text:
-            return None
-
-        if not text.startswith('#'):
-            text = '#' + text
-
-        if not self._is_valid_hex(text):
-            input_widget.setText(current_color)
-            return None
-
-        if text == current_color:
-            return None
-
-        setattr(self, color_attr, text)
-        dot_widget.set_color(text)
-        log_user_action(action_name, {"color": text})
+        if getattr(self, color_attr) == hex_color:
+            return False
+        setattr(self, color_attr, hex_color)
+        self._color_dots[color_attr].set_color(hex_color)
+        if update_text:
+            self._set_hex_text(color_attr, hex_color)
         self._generate_gradient()
         self._mark_dirty()
-        return text
+        return True
 
     def _on_start_color_editing_finished(self):
         """起始颜色编辑完成处理"""
-        self._handle_color_editing_finished(
-            self.start_color_input, self.start_color_dot,
-            self._start_color, '_start_color', 'change_start_color'
-        )
+        self._commit_hex_color('_start_color')
 
     def _on_mid_color_editing_finished(self):
         """中间色编辑完成处理"""
-        self._handle_color_editing_finished(
-            self.mid_color_input, self.mid_color_dot,
-            self._mid_color, '_mid_color', 'change_mid_color'
-        )
+        self._commit_hex_color('_mid_color')
 
     def _on_end_color_editing_finished(self):
         """结束颜色编辑完成处理"""
-        self._handle_color_editing_finished(
-            self.end_color_input, self.end_color_dot,
-            self._end_color, '_end_color', 'change_end_color'
+        self._commit_hex_color('_end_color')
+
+    def _commit_hex_color(self, color_attr: str):
+        """回车或失焦提交 HEX，3 位输入在此展开，非法时恢复快照并提示"""
+        input_widget = self._hex_inputs[color_attr]
+        snapshot = self._hex_snapshots.get(color_attr, getattr(self, color_attr))
+        parsed = parse_hex_input(input_widget.text())
+        if parsed is None:
+            self._restore_hex_snapshot(color_attr)
+            self._flash_invalid_hex_input(color_attr)
+            return
+        if parsed != getattr(self, color_attr):
+            self._apply_color(color_attr, parsed, update_text=False)
+        if parsed != snapshot:
+            log_user_action(self._color_action_names[color_attr], {"color": parsed})
+        self._set_hex_text(color_attr, parsed)
+
+    def _restore_hex_snapshot(self, color_attr: str):
+        """恢复到进入输入框前的颜色，并写回规范 HEX 文本"""
+        snapshot = self._hex_snapshots.get(color_attr)
+        if snapshot is not None and snapshot != getattr(self, color_attr):
+            self._apply_color(color_attr, snapshot)
+        self._set_hex_text(color_attr, getattr(self, color_attr))
+
+    def _on_hex_escape(self, color_attr: str):
+        """Esc 取消本次 HEX 编辑"""
+        self._restore_hex_snapshot(color_attr)
+
+    def _flash_invalid_hex_input(self, color_attr: str):
+        """非法 HEX 红框闪烁并显示提示"""
+        input_widget = self._hex_inputs[color_attr]
+        self._invalid_hex_inputs.add(input_widget)
+        self._update_hex_input_style()
+        QTimer.singleShot(
+            HEX_INVALID_FLASH_MS,
+            lambda widget=input_widget: self._clear_invalid_hex_input(widget),
         )
+        InfoBar.warning(
+            title=tr('palette_tuning.hex_invalid_title'),
+            content=tr('palette_tuning.hex_invalid'),
+            orient=Qt.Orientation.Horizontal,
+            isClosable=True,
+            position=InfoBarPosition.TOP,
+            duration=INFOBAR_DURATION_MS,
+            parent=self.window(),
+        )
+
+    def _clear_invalid_hex_input(self, input_widget: GradientHexLineEdit):
+        """非法 HEX 红框闪烁结束"""
+        if input_widget in self._invalid_hex_inputs:
+            self._invalid_hex_inputs.discard(input_widget)
+            self._update_hex_input_style()
+
 
     def _open_color_picker_for(self, current_color: str, color_attr: str, action_name: str):
         """打开颜色选择器并处理选择结果"""
@@ -791,22 +903,8 @@ class GradientGenerationInterface(QWidget):
             color_info = dialog.get_color_info()
             if color_info:
                 hex_color = color_info.get('hex', '')
-                setattr(self, color_attr, hex_color)
-
-                # 更新对应的UI控件
-                if color_attr == '_start_color':
-                    self.start_color_dot.set_color(hex_color)
-                    self.start_color_input.setText(hex_color)
-                elif color_attr == '_mid_color':
-                    self.mid_color_dot.set_color(hex_color)
-                    self.mid_color_input.setText(hex_color)
-                elif color_attr == '_end_color':
-                    self.end_color_dot.set_color(hex_color)
-                    self.end_color_input.setText(hex_color)
-
-                self._generate_gradient()
+                self._apply_color(color_attr, hex_color)
                 log_user_action(action_name, {"color": hex_color, "source": "color_picker"})
-                self._mark_dirty()
 
     def _open_start_color_picker(self):
         """打开起始颜色选择器"""
@@ -831,15 +929,6 @@ class GradientGenerationInterface(QWidget):
         """
         hex_color = hex_color.lstrip('#')
         return tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
-
-    def _is_valid_hex(self, text: str) -> bool:
-        """检查是否为有效的HEX颜色值"""
-        if not text:
-            return False
-        text = text.strip()
-        if text.startswith('#'):
-            text = text[1:]
-        return len(text) == 6 and all(c in '0123456789ABCDEFabcdef' for c in text)
 
     def _on_steps_changed(self, value: int):
         """中间色数量改变"""
@@ -907,19 +996,22 @@ class GradientGenerationInterface(QWidget):
         self._save_timer.stop()
         self._save_state()
 
+
     def _on_random_clicked(self):
         """随机按钮点击"""
         if self._gradient_mode == 'shade':
             base_hex, colors = generate_random_lightness_shade(self._steps, self._color_space)
             self._start_color = base_hex
             self.start_color_dot.set_color(base_hex)
-            self.start_color_input.setText(base_hex)
+            self._set_hex_text('_start_color', base_hex)
             self._current_colors = colors
             self.gradient_preview.set_colors(colors)
             log_user_action("random_lightness_shade", {"base": base_hex, "count": self._steps})
         elif self._gradient_mode == 'three_color':
-            start_hex, mid_hex, end_hex, mid_position, colors = generate_random_three_color_gradient(
-                self._steps, self._color_space
+            start_hex, mid_hex, end_hex, mid_position, colors = (
+                generate_random_three_color_gradient(
+                    self._steps, self._color_space
+                )
             )
             self._start_color = start_hex
             self._mid_color = mid_hex
@@ -928,9 +1020,9 @@ class GradientGenerationInterface(QWidget):
             self.start_color_dot.set_color(start_hex)
             self.mid_color_dot.set_color(mid_hex)
             self.end_color_dot.set_color(end_hex)
-            self.start_color_input.setText(start_hex)
-            self.mid_color_input.setText(mid_hex)
-            self.end_color_input.setText(end_hex)
+            self._set_hex_text('_start_color', start_hex)
+            self._set_hex_text('_mid_color', mid_hex)
+            self._set_hex_text('_end_color', end_hex)
             self._current_colors = colors
             self.gradient_preview.set_colors(colors, mid_position=mid_position)
             log_user_action("random_three_color_gradient", {
@@ -943,14 +1035,16 @@ class GradientGenerationInterface(QWidget):
             self._end_color = end_hex
             self.start_color_dot.set_color(start_hex)
             self.end_color_dot.set_color(end_hex)
-            self.start_color_input.setText(start_hex)
-            self.end_color_input.setText(end_hex)
+            self._set_hex_text('_start_color', start_hex)
+            self._set_hex_text('_end_color', end_hex)
             self._current_colors = colors
             self.gradient_preview.set_colors(colors)
-            log_user_action("random_gradient", {"start": start_hex, "end": end_hex, "steps": self._steps})
+            log_user_action("random_gradient", {
+                "start": start_hex, "end": end_hex, "steps": self._steps
+            })
 
         self.card_panel.set_colors(colors)
-        self._mark_dirty()
+
 
     def _on_favorite_clicked(self):
         """收藏按钮点击"""
