@@ -2,7 +2,7 @@
 
 覆盖：配置默认值与非法值回落、按模式记忆数量、RGB 暂挂/恢复/手动选择优先、
 模式菜单与设置页同步、一次生成与动作日志、启动归一化与连接后同步、重启恢复
-与防抖保存、预览条与顶部容器高度稳定、HEX 输入、多语言布局与随机撤销。
+与防抖保存、预览条与顶部容器高度稳定、HEX 输入、多语言布局、色点悬停与随机撤销。
 """
 
 # 标准库导入
@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 # 第三方库导入
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtWidgets import QDialog
 
 # 项目模块导入
@@ -27,6 +27,7 @@ from ui.gradient_generation import (
     DEFAULT_MODE_STEPS,
     DEFAULT_START_COLOR,
     MODE_STEPS_RANGES,
+    ColorDot,
     GradientGenerationInterface,
     GradientHexLineEdit,
     GradientPreviewWidget,
@@ -946,7 +947,7 @@ class TestGradientHexInput:
 # ==================== 多语言布局与色点 ====================
 
 class TestGradientPanelLayout:
-    """标签不自裁切、控制区自适应"""
+    """标签不自裁切、控制区自适应、色点尺寸与悬停"""
 
     @pytest.mark.ui
     @pytest.mark.parametrize('language', SUPPORTED_LANGUAGES)
@@ -1016,6 +1017,32 @@ class TestGradientPanelLayout:
             assert preview_left > control_right
         finally:
             manager.set_language(original)
+
+    @pytest.mark.ui
+    def test_color_dot_size_hover_and_click(self, qtbot, qapp):
+        dot = ColorDot('#FF0000')
+        qtbot.addWidget(dot)
+        dot.show()
+        qtbot.wait(10)
+
+        assert dot.width() == 28
+        assert dot.height() == 28
+        assert dot.toolTip() == ''
+        assert dot.cursor().shape() == Qt.CursorShape.PointingHandCursor
+        qapp.sendEvent(dot, QEvent(QEvent.Type.Leave))
+        assert not dot._hovering
+        normal_image = dot.grab().toImage()
+
+        qapp.sendEvent(dot, QEvent(QEvent.Type.Enter))
+        assert dot._hovering
+        hover_image = dot.grab().toImage()
+        assert hover_image != normal_image
+
+        qapp.sendEvent(dot, QEvent(QEvent.Type.Leave))
+        assert not dot._hovering
+
+        with qtbot.waitSignal(dot.clicked, timeout=1000):
+            qtbot.mouseClick(dot, Qt.MouseButton.LeftButton)
 
 
 # ==================== 随机撤销 ====================

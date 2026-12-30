@@ -6,7 +6,7 @@ from datetime import datetime
 
 # 第三方库导入
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSplitter, QVBoxLayout, QWidget
 )
@@ -77,32 +77,44 @@ class ColorDot(QWidget):
     def __init__(self, initial_color: str = "#FF0000", parent=None):
         super().__init__(parent)
         self._color = initial_color
-        self._radius = 12
-        self.setFixedSize(24, 24)
+        self._hovering = False
+        self.setFixedSize(28, 28)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._update_styles()
         qconfig.themeChangedFinished.connect(self._update_styles)
 
     def _update_styles(self):
         """更新样式以适配主题"""
-        border_color = get_border_color()
-        self.setStyleSheet(f"""
-            ColorDot {{
-                background-color: {self._color};
-                border: 2px solid {border_color.name()};
-                border-radius: {self._radius}px;
-            }}
-        """)
+        self.update()
 
     def paintEvent(self, event):
         """绘制颜色圆"""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(self._color))
-        # 留出1像素边距，避免边缘被截断
-        painter.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
+        if self._hovering:
+            painter.setPen(QPen(get_accent_color(), 1.5))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
+
+        fill_color = QColor(self._color)
+        if self._hovering:
+            fill_color = fill_color.lighter(115)
+        painter.setPen(QPen(get_border_color(), 2))
+        painter.setBrush(fill_color)
+        painter.drawEllipse(self.rect().adjusted(3, 3, -3, -3))
+
+    def enterEvent(self, event):
+        """鼠标进入时显示悬停反馈"""
+        self._hovering = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        """鼠标离开时移除悬停反馈"""
+        self._hovering = False
+        self.update()
+        super().leaveEvent(event)
 
     def set_color(self, hex_color: str):
         """设置颜色
@@ -111,7 +123,6 @@ class ColorDot(QWidget):
             hex_color: HEX颜色值，如"#FF0000"
         """
         self._color = hex_color
-        self._update_styles()
         self.update()
 
     def mousePressEvent(self, event):
