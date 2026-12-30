@@ -1,8 +1,8 @@
-"""渐变生成面板状态、交互与撤销测试
+"""渐变生成面板状态、交互与布局测试
 
 覆盖：配置默认值与非法值回落、按模式记忆数量、RGB 暂挂/恢复/手动选择优先、
 模式菜单与设置页同步、一次生成与动作日志、启动归一化与连接后同步、重启恢复
-与防抖保存、预览条与顶部容器高度稳定、HEX 输入与随机撤销。
+与防抖保存、预览条与顶部容器高度稳定、HEX 输入、多语言布局与随机撤销。
 """
 
 # 标准库导入
@@ -941,6 +941,81 @@ class TestGradientHexInput:
         assert panel._start_color == '#123456'
         assert panel._undo_stack == []
         assert not panel.undo_button.isEnabled()
+
+
+# ==================== 多语言布局与色点 ====================
+
+class TestGradientPanelLayout:
+    """标签不自裁切、控制区自适应"""
+
+    @pytest.mark.ui
+    @pytest.mark.parametrize('language', SUPPORTED_LANGUAGES)
+    def test_color_and_steps_labels_fully_visible(self, language, make_panel, qtbot):
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language(language) is True
+            panel = make_panel()
+            panel.set_gradient_mode('three_color')
+            panel.resize(1000, 650)
+            panel.show()
+            qtbot.wait(30)
+
+            for label in (
+                panel.start_color_label,
+                panel.mid_color_label,
+                panel.end_color_label,
+                panel.steps_label,
+            ):
+                assert label.isVisible()
+                assert label.minimumWidth() == 0
+                assert label.width() >= label.sizeHint().width()
+            assert panel._control_widget.minimumWidth() == 240
+            assert panel._control_widget.maximumWidth() > 240
+            assert panel._control_widget.width() >= 240
+            control_right = panel._control_widget.mapTo(
+                panel._top_widget,
+                QPoint(panel._control_widget.width(), 0),
+            ).x()
+            preview_left = panel.gradient_preview.mapTo(
+                panel._top_widget, QPoint(0, 0)
+            ).x()
+            assert preview_left > control_right
+            assert panel.undo_button.isVisible()
+            assert panel.undo_button.x() < panel.random_button.x() < panel.mode_button.x()
+        finally:
+            manager.set_language(original)
+
+    @pytest.mark.ui
+    def test_long_language_expands_control_and_narrows_preview(
+        self, make_panel, qtbot,
+    ):
+        manager = get_locale_manager()
+        original = manager.get_current_language()
+        try:
+            assert manager.set_language('HY_JT') is True
+            panel = make_panel()
+            panel.resize(1000, 650)
+            panel.show()
+            qtbot.wait(30)
+            chinese_control_width = panel._control_widget.width()
+            chinese_preview_width = panel.gradient_preview.width()
+
+            assert manager.set_language('RU_RU') is True
+            qtbot.wait(50)
+
+            assert panel._control_widget.width() > chinese_control_width
+            assert panel.gradient_preview.width() < chinese_preview_width
+            control_right = panel._control_widget.mapTo(
+                panel._top_widget,
+                QPoint(panel._control_widget.width(), 0),
+            ).x()
+            preview_left = panel.gradient_preview.mapTo(
+                panel._top_widget, QPoint(0, 0)
+            ).x()
+            assert preview_left > control_right
+        finally:
+            manager.set_language(original)
 
 
 # ==================== 随机撤销 ====================

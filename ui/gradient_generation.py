@@ -509,7 +509,7 @@ class GradientGenerationInterface(QWidget):
         # ---- 左侧：控制区 ----
         control_widget = QWidget()
         self._control_widget = control_widget
-        control_widget.setFixedWidth(240)
+        control_widget.setMinimumWidth(240)
         control_layout = QVBoxLayout(control_widget)
         self._control_layout = control_layout
         control_layout.setContentsMargins(0, 0, 0, 0)
@@ -520,7 +520,6 @@ class GradientGenerationInterface(QWidget):
         start_color_layout.setSpacing(8)
         self.start_color_dot = ColorDot(self._start_color)
         self.start_color_label = QLabel(tr('gradient_generation.start_color'))
-        self.start_color_label.setFixedWidth(56)
         self.start_color_input = GradientHexLineEdit(self._start_color)
         self.start_color_input.setFixedWidth(105)
         self.start_color_input.focus_handler = lambda: self._on_hex_focus_in('_start_color')
@@ -544,7 +543,6 @@ class GradientGenerationInterface(QWidget):
         mid_color_inner_layout.setSpacing(8)
         self.mid_color_dot = ColorDot(self._mid_color)
         self.mid_color_label = QLabel(tr('gradient_generation.mid_color'))
-        self.mid_color_label.setFixedWidth(56)
         self.mid_color_input = GradientHexLineEdit(self._mid_color)
         self.mid_color_input.setFixedWidth(105)
         self.mid_color_input.focus_handler = lambda: self._on_hex_focus_in('_mid_color')
@@ -568,7 +566,6 @@ class GradientGenerationInterface(QWidget):
         end_color_inner_layout.setSpacing(8)
         self.end_color_dot = ColorDot(self._end_color)
         self.end_color_label = QLabel(tr('gradient_generation.end_color'))
-        self.end_color_label.setFixedWidth(56)
         self.end_color_input = GradientHexLineEdit(self._end_color)
         self.end_color_input.setFixedWidth(105)
         self.end_color_input.focus_handler = lambda: self._on_hex_focus_in('_end_color')
@@ -606,7 +603,6 @@ class GradientGenerationInterface(QWidget):
         steps_header_layout = QHBoxLayout()
         steps_header_layout.setSpacing(8)
         self.steps_label = QLabel(tr('gradient_generation.steps'))
-        self.steps_label.setFixedWidth(80)
         self.steps_value_label = QLabel(str(self._steps))
         self.steps_value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         steps_header_layout.addStretch()
