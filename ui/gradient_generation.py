@@ -574,6 +574,7 @@ class GradientGenerationInterface(QWidget):
         )
         self._steps = self._mode_steps.get(self._gradient_mode, DEFAULT_MODE_STEPS['gradient'])
         self._undo_stack: list[tuple[str, str, str, float]] = []
+        self._redo_stack: list[tuple[str, str, str, float]] = []
         self._hex_snapshots: dict[str, str] = {}
         self._invalid_hex_inputs: set[GradientHexLineEdit] = set()
         self._updating_hex_input = False
@@ -756,6 +757,11 @@ class GradientGenerationInterface(QWidget):
         self.undo_button.setEnabled(False)
         button_layout.addWidget(self.undo_button)
 
+        self.redo_button = PushButton(FluentIcon.RIGHT_ARROW, tr('gradient_generation.redo'))
+        self.redo_button.clicked.connect(self._on_redo_clicked)
+        self.redo_button.setEnabled(False)
+        button_layout.addWidget(self.redo_button)
+
         self.random_button = PushButton(FluentIcon.SYNC, tr('gradient_generation.random'))
         self.random_button.clicked.connect(self._on_random_clicked)
         button_layout.addWidget(self.random_button)
@@ -927,6 +933,7 @@ class GradientGenerationInterface(QWidget):
         self.mid_color_label.setText(tr('gradient_generation.mid_color'))
         self.end_color_label.setText(tr('gradient_generation.end_color'))
         self.undo_button.setText(tr('gradient_generation.undo'))
+        self.redo_button.setText(tr('gradient_generation.redo'))
         self.random_button.setText(tr('gradient_generation.random'))
         self.favorite_button.setText(tr('gradient_generation.favorite'))
 
@@ -995,7 +1002,7 @@ class GradientGenerationInterface(QWidget):
             self._set_hex_text(color_attr, hex_color)
         self._generate_gradient()
         if clear_undo:
-            self._clear_undo_stack()
+            self._clear_history()
         self._mark_dirty()
         return True
 
@@ -1114,7 +1121,7 @@ class GradientGenerationInterface(QWidget):
         self.steps_value_label.setText(str(value))
         log_user_action("change_steps", {"steps": value})
         self._generate_gradient()
-        self._clear_undo_stack()
+        self._clear_history()
         self._mark_dirty()
 
     def _on_preview_mid_position_changed(self, position: float):
@@ -1122,7 +1129,7 @@ class GradientGenerationInterface(QWidget):
         self._mid_position = position
         log_user_action("change_mid_position", {"position": round(position * 100)})
         self._generate_gradient()
-        self._clear_undo_stack()
+        self._clear_history()
         self._mark_dirty()
 
     def _generate_gradient(self):
@@ -1185,19 +1192,22 @@ class GradientGenerationInterface(QWidget):
         """随机前保存起止色、中间色与中间色位置"""
         return self._start_color, self._mid_color, self._end_color, self._mid_position
 
-    def _update_undo_button(self):
-        """按撤销栈是否为空更新按钮可用状态"""
+    def _update_history_buttons(self):
+        """按撤销与重做栈是否为空更新按钮可用状态"""
         self.undo_button.setEnabled(bool(self._undo_stack))
+        self.redo_button.setEnabled(bool(self._redo_stack))
 
-    def _clear_undo_stack(self):
-        """清空随机撤销栈并禁用撤销按钮"""
+    def _clear_history(self):
+        """清空随机撤销与重做历史并禁用对应按钮"""
         self._undo_stack.clear()
-        self._update_undo_button()
+        self._redo_stack.clear()
+        self._update_history_buttons()
 
     def _on_random_clicked(self):
         """随机按钮点击"""
         self._commit_pending_hex_input()
         self._undo_stack.append(self._snapshot_state())
+        self._redo_stack.clear()
         base_index = None
         if self._gradient_mode == 'shade':
             base_hex, colors = generate_random_lightness_shade(self._steps, self._color_space)
@@ -1245,16 +1255,12 @@ class GradientGenerationInterface(QWidget):
             })
 
         self.card_panel.set_colors(colors, base_index=base_index)
-        self._update_undo_button()
+        self._update_history_buttons()
         self._mark_dirty()
 
-    def _on_undo_clicked(self):
-        """撤销上一次随机，恢复起止色、中间色与中间色位置"""
-        self._commit_pending_hex_input()
-        if not self._undo_stack:
-            self._update_undo_button()
-            return
-        start_hex, mid_hex, end_hex, mid_position = self._undo_stack.pop()
+    def _restore_snapshot(self, snapshot: tuple[str, str, str, float]):
+        """恢复随机前保存的起止色、中间色与中间色位置"""
+        start_hex, mid_hex, end_hex, mid_position = snapshot
         self._start_color = start_hex
         self._mid_color = mid_hex
         self._end_color = end_hex
@@ -1268,8 +1274,33 @@ class GradientGenerationInterface(QWidget):
             self._set_hex_text(color_attr, color)
         self._generate_gradient()
         self._mark_dirty()
-        self._update_undo_button()
+        self._update_history_buttons()
+
+    def _on_undo_clicked(self):
+        """撤销上一次随机，恢复起止色、中间色与中间色位置"""
+        self._commit_pending_hex_input()
+        if not self._undo_stack:
+            self._update_history_buttons()
+            return
+        self._redo_stack.append(self._snapshot_state())
+        snapshot = self._undo_stack.pop()
+        self._restore_snapshot(snapshot)
+        start_hex, mid_hex, end_hex, mid_position = snapshot
         log_user_action("undo_gradient", {
+            "start": start_hex, "mid": mid_hex, "end": end_hex, "position": mid_position
+        })
+
+    def _on_redo_clicked(self):
+        """重做上一次被撤销的随机，恢复其起止色、中间色与中间色位置"""
+        self._commit_pending_hex_input()
+        if not self._redo_stack:
+            self._update_history_buttons()
+            return
+        self._undo_stack.append(self._snapshot_state())
+        snapshot = self._redo_stack.pop()
+        self._restore_snapshot(snapshot)
+        start_hex, mid_hex, end_hex, mid_position = snapshot
+        log_user_action("redo_gradient", {
             "start": start_hex, "mid": mid_hex, "end": end_hex, "position": mid_position
         })
 
@@ -1342,7 +1373,7 @@ class GradientGenerationInterface(QWidget):
             return
         self._color_space = color_space
         self._generate_gradient()
-        self._clear_undo_stack()
+        self._clear_history()
 
     def set_gradient_mode(self, mode: str):
         """设置渐变模式（设置页的下游同步入口，动作日志由设置页记录）
@@ -1357,7 +1388,7 @@ class GradientGenerationInterface(QWidget):
         self._gradient_mode = mode
         self._apply_gradient_mode_ui()
         self._generate_gradient()
-        self._clear_undo_stack()
+        self._clear_history()
         self._mark_dirty()
 
     def _apply_gradient_mode_ui(self):
