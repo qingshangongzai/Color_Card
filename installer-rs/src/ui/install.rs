@@ -355,6 +355,8 @@ impl App {
             installed_version: self.installed_version.clone(),
             close_disabled: self.blocks_close(),
             warnings: Vec::new(),
+            uninstall_file_count: 0,
+            uninstall_total_bytes: 0,
         }
     }
 

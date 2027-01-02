@@ -100,6 +100,8 @@ pub struct UiSnap {
     pub installed_version: Option<String>,
     pub close_disabled: bool,
     pub warnings: Vec<String>,
+    pub uninstall_file_count: usize,
+    pub uninstall_total_bytes: u64,
 }
 
 pub struct Painter<'a> {

@@ -147,6 +147,8 @@ impl DialogApp {
             installed_version: None,
             close_disabled: false,
             warnings: Vec::new(),
+            uninstall_file_count: 0,
+            uninstall_total_bytes: 0,
         };
         let heading = self.heading.clone();
         let lines = self.lines.clone();

@@ -28,6 +28,8 @@ use crate::constants::{
     APP_EXE_NAME, AUMID_UNINSTALL, ERROR_LOG_FILE_NAME, WINDOW_CLASS_UNINSTALL,
     WINDOW_TITLE_UNINSTALL,
 };
+use crate::core::flow;
+use crate::core::install_fs;
 use crate::core::process::app_processes;
 use crate::core::registry::RegistryTarget;
 use crate::core::shell;
@@ -98,6 +100,9 @@ struct App {
     working: bool,
     warnings: Vec<String>,
     has_user_config: bool,
+    has_valid_manifest: bool,
+    uninstall_file_count: usize,
+    uninstall_total_bytes: u64,
     confirm_height: f32,
     drag: Option<(i32, i32, i32, i32)>,
     install_dir: Option<PathBuf>,
@@ -190,7 +195,25 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
         let has_user_config = shell::user_config_dir()
             .map(|path| path.exists())
             .unwrap_or(false);
-        let confirm_height = confirm_page_height(&mut text, has_user_config);
+        let (has_valid_manifest, uninstall_file_count, uninstall_total_bytes) =
+            match &install_dir {
+                Some(dir) => {
+                    let plan = uninstall::plan_uninstall(dir);
+                    (
+                        uninstall::has_valid_manifest(dir),
+                        plan.files.len(),
+                        plan.total_bytes,
+                    )
+                }
+                None => (true, 0, 0),
+            };
+        let confirm_height = confirm_page_height(
+            &mut text,
+            has_valid_manifest,
+            has_user_config,
+            uninstall_file_count,
+            uninstall_total_bytes,
+        );
 
         let dpi = GetDpiForSystem().max(96) as f32;
         let scale = dpi / 96.0;
@@ -241,6 +264,9 @@ fn run_uninstall_ui(install_dir: Option<PathBuf>) {
             has_user_config,
             confirm_height,
         ));
+        app.has_valid_manifest = has_valid_manifest;
+        app.uninstall_file_count = uninstall_file_count;
+        app.uninstall_total_bytes = uninstall_total_bytes;
         app.page = if app.install_dir.is_some() {
             UiPage::Confirm
         } else {
@@ -293,6 +319,9 @@ impl App {
             working: false,
             warnings: Vec::new(),
             has_user_config,
+            has_valid_manifest: true,
+            uninstall_file_count: 0,
+            uninstall_total_bytes: 0,
             confirm_height,
             drag: None,
             install_dir,
@@ -334,6 +363,8 @@ impl App {
             installed_version: None,
             close_disabled: self.working,
             warnings: self.warnings.clone(),
+            uninstall_file_count: self.uninstall_file_count,
+            uninstall_total_bytes: self.uninstall_total_bytes,
         }
     }
 
@@ -355,13 +386,14 @@ impl App {
         self.gfx.begin();
         let snap = self.snapshot();
         let has_user_config = self.has_user_config;
+        let has_valid_manifest = self.has_valid_manifest;
         let page = self.page;
         let mut p = Painter::new(&mut self.gfx, &mut self.text, snap);
         p.win_w = WIN_W;
         p.win_h = logical_h;
         p.draw_chrome();
         match page {
-            UiPage::Confirm => draw_confirm(&mut p, has_user_config),
+            UiPage::Confirm => draw_confirm(&mut p, has_valid_manifest, has_user_config),
             UiPage::Progress => draw_progress(&mut p),
             UiPage::NotFound => draw_not_found(&mut p),
         }
@@ -393,6 +425,10 @@ impl App {
         let Some(install_dir) = self.install_dir.clone() else {
             return;
         };
+        if let Err(error) = install_fs::ensure_no_reparse(&install_dir) {
+            dialog::alert(Some(self.hwnd), &DialogSpec::new(WINDOW_TITLE_UNINSTALL, &error));
+            return;
+        }
         if !app_processes(&install_dir, APP_EXE_NAME).is_empty() {
             let confirmed = dialog::confirm(
                 Some(self.hwnd),
@@ -655,7 +691,13 @@ impl App {
             .map(|path| path.exists())
             .unwrap_or(false);
         let has_user_config = self.has_user_config;
-        self.confirm_height = confirm_page_height(&mut self.text, has_user_config);
+        self.confirm_height = confirm_page_height(
+            &mut self.text,
+            self.has_valid_manifest,
+            has_user_config,
+            self.uninstall_file_count,
+            self.uninstall_total_bytes,
+        );
         self.progress_height = self.confirm_height;
         self.set_focus(None);
         self.gfx.reset();
@@ -951,12 +993,26 @@ fn spawn_worker(exe: &Path, args: &[String]) -> Result<u32, String> {
     Ok(status.code().unwrap_or(1) as u32)
 }
 
-fn confirm_body(has_user_config: bool) -> &'static str {
-    if has_user_config {
-        "卸载将删除程序文件、快捷方式和注册表项。用户配置和数据文件默认保留，勾选后将一并删除。"
+fn confirm_body(
+    has_valid_manifest: bool,
+    has_user_config: bool,
+    file_count: usize,
+    total_bytes: u64,
+) -> String {
+    let size = flow::format_mb(Some(total_bytes));
+    let mut body = if has_valid_manifest {
+        format!(
+            "将删除取色卡程序文件（{file_count} 个文件，约 {size}）、快捷方式和注册表项。安装目录中的其他文件会保留。"
+        )
     } else {
-        "卸载将删除程序文件、快捷方式和注册表项。"
+        format!(
+            "未找到安装清单，只删除已知的取色卡程序文件（{file_count} 个文件，约 {size}）、快捷方式和注册表项。安装目录中的其他文件会保留。"
+        )
+    };
+    if has_user_config {
+        body.push_str("用户配置和数据文件默认保留，勾选后将一并删除。");
     }
+    body
 }
 
 fn confirm_button_y(body_lines: usize, has_user_config: bool) -> f32 {
@@ -969,27 +1025,27 @@ fn confirm_button_y(body_lines: usize, has_user_config: bool) -> f32 {
     content_bottom + CONFIRM_ACTION_GAP
 }
 
-fn confirm_page_height(text: &mut Text, has_user_config: bool) -> f32 {
-    let lines = wrap_text(
-        text,
-        confirm_body(has_user_config),
-        CONFIRM_BODY_FONT,
-        CONFIRM_BODY_WIDTH,
-    )
-    .len()
-    .max(1);
+fn confirm_page_height(
+    text: &mut Text,
+    has_valid_manifest: bool,
+    has_user_config: bool,
+    file_count: usize,
+    total_bytes: u64,
+) -> f32 {
+    let body = confirm_body(has_valid_manifest, has_user_config, file_count, total_bytes);
+    let lines = wrap_text(text, &body, CONFIRM_BODY_FONT, CONFIRM_BODY_WIDTH)
+        .len()
+        .max(1);
     confirm_button_y(lines, has_user_config) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM
 }
 
-fn draw_confirm(p: &mut Painter, has_user_config: bool) {
+fn draw_confirm(p: &mut Painter, has_valid_manifest: bool, has_user_config: bool) {
     let pal = p.pal;
     p.text("确定要卸载 取色卡 吗？", 220.0, 42.0, 16.0, true, pal.fg, Align::Center);
-    let lines = wrap_text(
-        p.t,
-        confirm_body(has_user_config),
-        CONFIRM_BODY_FONT,
-        CONFIRM_BODY_WIDTH,
-    );
+    let file_count = p.snap.uninstall_file_count;
+    let total_bytes = p.snap.uninstall_total_bytes;
+    let body = confirm_body(has_valid_manifest, has_user_config, file_count, total_bytes);
+    let lines = wrap_text(p.t, &body, CONFIRM_BODY_FONT, CONFIRM_BODY_WIDTH);
     for (index, line) in lines.iter().enumerate() {
         p.text(
             line,
@@ -1136,16 +1192,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn confirm_layout_adapts_to_user_config_presence() {
-        assert_eq!(confirm_button_y(2, true), 182.0);
+    fn confirm_body_quantifies_plan_and_adapts_to_manifest_and_config() {
+        let size = flow::format_mb(Some(2 * 1024 * 1024));
         assert_eq!(
-            confirm_button_y(2, true) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM,
-            236.0
+            confirm_body(true, true, 3, 2 * 1024 * 1024),
+            format!(
+                "将删除取色卡程序文件（3 个文件，约 {size}）、快捷方式和注册表项。安装目录中的其他文件会保留。用户配置和数据文件默认保留，勾选后将一并删除。"
+            )
         );
-        assert_eq!(confirm_button_y(1, false), 126.0);
         assert_eq!(
-            confirm_button_y(1, false) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM,
-            180.0
+            confirm_body(true, false, 3, 2 * 1024 * 1024),
+            format!(
+                "将删除取色卡程序文件（3 个文件，约 {size}）、快捷方式和注册表项。安装目录中的其他文件会保留。"
+            )
+        );
+        assert_eq!(
+            confirm_body(false, true, 0, 0),
+            "未找到安装清单，只删除已知的取色卡程序文件（0 个文件，约 0.0 MB）、快捷方式和注册表项。安装目录中的其他文件会保留。用户配置和数据文件默认保留，勾选后将一并删除。"
+        );
+        assert_eq!(
+            confirm_body(false, false, 0, 0),
+            "未找到安装清单，只删除已知的取色卡程序文件（0 个文件，约 0.0 MB）、快捷方式和注册表项。安装目录中的其他文件会保留。"
+        );
+    }
+
+    #[test]
+    fn confirm_layout_adapts_to_user_config_presence() {
+        assert_eq!(confirm_button_y(4, true), 218.0);
+        assert_eq!(
+            confirm_button_y(4, true) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM,
+            272.0
+        );
+        assert_eq!(confirm_button_y(3, false), 162.0);
+        assert_eq!(
+            confirm_button_y(3, false) + CONFIRM_BUTTON_H + CONFIRM_BOTTOM,
+            216.0
         );
     }
 }
