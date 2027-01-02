@@ -48,6 +48,21 @@ pub(crate) fn fixture_bytes(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("读取夹具 {} 失败: {e}", path.display()))
 }
 
+pub(crate) fn create_junction(link: &Path, target: &Path) {
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .status()
+        .expect("启动 mklink 失败");
+    assert!(
+        status.success(),
+        "创建目录联接失败：{} -> {}",
+        link.display(),
+        target.display()
+    );
+}
+
 pub(crate) struct TestRegistry {
     base_key: String,
     software_key: String,

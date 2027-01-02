@@ -7,16 +7,21 @@ use crate::constants::{PAYLOAD_APP_PREFIX, PORTABLE_MARKER};
 pub const MISSING_PAYLOAD_ERROR: &str = "安装包不完整，请重新下载安装程序";
 const EXTRACT_ERROR: &str = "程序文件解压失败";
 
-struct Member {
-    index: usize,
-    relative: String,
-    size: u64,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayloadMember {
+    pub index: usize,
+    pub relative: String,
+    pub size: u64,
 }
 
 pub fn is_safe_member(name: &str) -> bool {
     let Some(relative) = name.strip_prefix(PAYLOAD_APP_PREFIX) else {
         return false;
     };
+    is_safe_relative_path(relative)
+}
+
+pub fn is_safe_relative_path(relative: &str) -> bool {
     if relative.is_empty() || relative.starts_with('/') || relative.starts_with('\\') {
         return false;
     }
@@ -49,6 +54,19 @@ pub fn payload_file_sizes(payload: &[u8]) -> Option<Vec<u64>> {
     Some(members.into_iter().map(|member| member.size).collect())
 }
 
+pub fn payload_members(payload: &[u8]) -> Result<Vec<PayloadMember>, String> {
+    if payload.is_empty() {
+        return Err(MISSING_PAYLOAD_ERROR.to_string());
+    }
+    let mut archive = zip::ZipArchive::new(Cursor::new(payload))
+        .map_err(|_| EXTRACT_ERROR.to_string())?;
+    let members = collect_members(&mut archive)?;
+    if members.is_empty() {
+        return Err(EXTRACT_ERROR.to_string());
+    }
+    Ok(members)
+}
+
 pub fn extract_payload(
     payload: &[u8],
     dst: &Path,
@@ -68,7 +86,7 @@ pub fn extract_payload(
 
 fn collect_members<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
-) -> Result<Vec<Member>, String> {
+) -> Result<Vec<PayloadMember>, String> {
     let mut members = Vec::new();
     for index in 0..archive.len() {
         let file = archive
@@ -87,7 +105,7 @@ fn collect_members<R: Read + Seek>(
         if relative == PORTABLE_MARKER || !is_safe_member(&name) {
             continue;
         }
-        members.push(Member {
+        members.push(PayloadMember {
             index,
             relative: relative.to_string(),
             size: file.size(),
@@ -98,7 +116,7 @@ fn collect_members<R: Read + Seek>(
 
 fn extract_members<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
-    members: &[Member],
+    members: &[PayloadMember],
     dst: &Path,
     progress: &dyn Fn(u32, &str),
 ) -> Result<(), String> {
@@ -295,6 +313,52 @@ mod tests {
         );
         assert_eq!(payload_file_sizes(b""), None);
         assert_eq!(payload_file_sizes(b"not a zip"), None);
+    }
+
+    #[test]
+    fn payload_members_match_extractable_entries() {
+        let members = payload_members(&fixture_bytes("payload_valid_lzma.zip")).unwrap();
+        let mut names: Vec<&str> = members.iter().map(|m| m.relative.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec!["Color Card.exe", "sub/data.txt", "sub/deep/empty.bin"]
+        );
+        let mut sizes: Vec<u64> = members.iter().map(|m| m.size).collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, vec![0, 12, 1152]);
+        assert_eq!(
+            payload_members(b""),
+            Err(MISSING_PAYLOAD_ERROR.to_string())
+        );
+        assert_eq!(
+            payload_members(b"not a zip"),
+            Err(EXTRACT_ERROR.to_string())
+        );
+        assert_eq!(
+            payload_members(&fixture_bytes("payload_only_marker_lzma.zip")),
+            Err(EXTRACT_ERROR.to_string())
+        );
+    }
+
+    #[test]
+    fn safe_relative_path_rejects_unsafe_entries_without_prefix() {
+        assert!(is_safe_relative_path("Color Card.exe"));
+        assert!(is_safe_relative_path("sub/data.txt"));
+        for bad in [
+            "",
+            "/rooted.txt",
+            "\\rooted.txt",
+            "C:/drive.txt",
+            "../escape.txt",
+            "sub/../escape.txt",
+            "sub//file.txt",
+            "sub/file:stream",
+            "CON",
+            "sub/COM1.log",
+        ] {
+            assert!(!is_safe_relative_path(bad), "应拒绝: {bad}");
+        }
     }
 
     fn fmt_path(base: &Path, name: &str) -> PathBuf {

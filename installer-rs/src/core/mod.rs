@@ -1,5 +1,6 @@
 pub mod flow;
 pub mod install_fs;
+pub mod manifest;
 pub mod payload;
 pub mod process;
 pub mod registry;
