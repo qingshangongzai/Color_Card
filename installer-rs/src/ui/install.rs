@@ -42,6 +42,7 @@ use crate::constants::{
 };
 use crate::core::flow::{self, InstallContext, InstallOptions};
 use crate::core::install_fs;
+use crate::core::install_path;
 use crate::core::payload;
 use crate::core::process::app_processes;
 use crate::core::registry::RegistryTarget;
@@ -420,8 +421,8 @@ impl App {
 
     fn request_install(&mut self, desktop: bool, start_menu: bool) {
         let raw = String::from_utf16_lossy(&self.input.text);
-        let install_path = match normalize_and_validate_path(&raw) {
-            Ok(path) => path,
+        let plan = match install_path::resolve_install_path(&raw) {
+            Ok(plan) => plan,
             Err(error) => {
                 dialog::alert(
                     Some(self.hwnd),
@@ -430,15 +431,9 @@ impl App {
                 return;
             }
         };
-        if let Err(error) = flow::ensure_space_available(&install_path, self.file_sizes.as_deref()) {
-            dialog::alert(
-                Some(self.hwnd),
-                &DialogSpec::new(WINDOW_TITLE_INSTALLER, &error),
-            );
-            return;
-        }
+        let install_dir = plan.path().to_path_buf();
         if let Err(error) =
-            flow::check_safe_to_clear(&install_path, &RegistryTarget::production())
+            flow::ensure_space_available(&install_dir, self.file_sizes.as_deref())
         {
             dialog::alert(
                 Some(self.hwnd),
@@ -447,7 +442,7 @@ impl App {
             return;
         }
 
-        if !app_processes(&install_path, APP_EXE_NAME).is_empty() {
+        if !app_processes(&install_dir, APP_EXE_NAME).is_empty() {
             let prompt = if self.updating {
                 "更新前需要关闭正在运行的取色卡，程序将被强制关闭，未保存的内容可能会丢失，是否继续？"
             } else {
@@ -462,7 +457,7 @@ impl App {
             }
         }
 
-        let needs_elevation = shell::requires_admin(&install_path) && !shell::is_elevated();
+        let needs_elevation = shell::requires_admin(&install_dir) && !shell::is_elevated();
         if needs_elevation {
             let prompt = if self.updating {
                 "更新到该位置需要管理员权限。\n点击「确定」后，Windows 将请求您的确认。"
@@ -478,12 +473,12 @@ impl App {
             }
         }
 
-        self.install_dir = Some(install_path.clone());
+        self.install_dir = Some(install_dir.clone());
         self.begin_progress();
         if needs_elevation {
-            self.start_elevated_install(install_path, desktop, start_menu);
+            self.start_elevated_install(install_dir, desktop, start_menu);
         } else {
-            self.start_local_install(install_path, desktop, start_menu);
+            self.start_local_install(install_dir, desktop, start_menu);
         }
     }
 

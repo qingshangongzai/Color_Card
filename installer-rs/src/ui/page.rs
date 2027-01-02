@@ -3,8 +3,13 @@
 
 use crate::core::version;
 use crate::ui::d2d::Rect;
-use crate::ui::text::Align;
-use crate::ui::widgets::{Id, Page, Painter, CONTENT_X, CONTENT_Y};
+use crate::ui::text::{Align, Text};
+use crate::ui::widgets::{wrap_text, Id, Page, Painter, CONTENT_X, CONTENT_Y};
+
+pub const FAILURE_MAX_LINES: usize = 7;
+const FAILURE_FONT_SIZE: f32 = 12.0;
+const FAILURE_LINE_HEIGHT: f32 = 18.0;
+const FAILURE_MAX_WIDTH: f32 = 460.0;
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::new(CONTENT_X + x, CONTENT_Y + y, w, h)
@@ -144,7 +149,12 @@ fn progress(p: &mut Painter) {
         let title = if p.snap.updating { "更新失败" } else { "安装失败" };
         p.text(title, tx(260.0), ty(138.0), 18.0, true, pal.fg, Align::Center);
         let status = p.snap.status.clone();
-        p.text_wrapped_center(&status, tx(260.0), ty(188.0), 460.0, 12.0, pal.fg, 18.0);
+        let lines = failure_status_lines(p.t, &status);
+        let mut y = ty(188.0);
+        for line in &lines {
+            p.text(line, tx(260.0), y, FAILURE_FONT_SIZE, false, pal.fg, Align::Center);
+            y += FAILURE_LINE_HEIGHT;
+        }
         p.button(Id::FailBack, r(155.0, 314.0, 100.0, 32.0), "返回", true, false);
         p.button(Id::FailClose, r(265.0, 314.0, 100.0, 32.0), "关闭", false, false);
         return;
@@ -164,6 +174,49 @@ fn progress(p: &mut Painter) {
     );
     let status = p.snap.status.clone();
     p.text(&status, tx(260.0), ty(245.0), 12.0, false, pal.fg, Align::Center);
+}
+
+pub fn failure_status_lines(t: &mut Text, status: &str) -> Vec<String> {
+    let mut logical = status.lines();
+    let Some(header) = logical.next() else {
+        return Vec::new();
+    };
+    let header_lines = wrap_text(t, header, FAILURE_FONT_SIZE, FAILURE_MAX_WIDTH);
+    if header_lines.len() >= FAILURE_MAX_LINES {
+        let mut lines = header_lines;
+        lines.truncate(FAILURE_MAX_LINES);
+        return lines;
+    }
+    let items: Vec<&str> = logical.filter(|line| !line.trim().is_empty()).collect();
+    if items.is_empty() {
+        return header_lines;
+    }
+    let wrapped: Vec<Vec<String>> = items
+        .iter()
+        .map(|item| wrap_text(t, item, FAILURE_FONT_SIZE, FAILURE_MAX_WIDTH))
+        .collect();
+    let total_item_lines: usize = wrapped.iter().map(Vec::len).sum();
+    if header_lines.len() + total_item_lines <= FAILURE_MAX_LINES {
+        let mut lines = header_lines;
+        for item_lines in wrapped {
+            lines.extend(item_lines);
+        }
+        return lines;
+    }
+    let item_budget = FAILURE_MAX_LINES - header_lines.len() - 1;
+    let mut lines = header_lines;
+    let mut used = 0usize;
+    let mut shown = 0usize;
+    for item_lines in &wrapped {
+        if used + item_lines.len() > item_budget {
+            break;
+        }
+        lines.extend(item_lines.iter().cloned());
+        used += item_lines.len();
+        shown += 1;
+    }
+    lines.push(format!("等 {} 项", items.len() - shown));
+    lines
 }
 
 fn finish(p: &mut Painter) {
@@ -215,5 +268,41 @@ mod tests {
         assert_eq!(version_notice(Some("1.2.0"), "1.3.0"), None);
         assert_eq!(version_notice(Some("dev"), "1.3.0"), None);
         assert_eq!(version_notice(None, "1.3.0"), None);
+    }
+
+    #[test]
+    fn failure_status_keeps_short_text_within_limit() {
+        let mut text = Text::new().unwrap();
+        let status = "程序文件已恢复原状，注册表与快捷方式未改动，可重新运行安装程序重试。";
+        let lines = failure_status_lines(&mut text, status);
+        assert!(!lines.is_empty());
+        assert!(lines.len() <= FAILURE_MAX_LINES);
+        assert!(lines.join("").contains("程序文件已恢复原状"));
+    }
+
+    #[test]
+    fn failure_status_truncates_long_conflict_list_with_remaining_count() {
+        let mut text = Text::new().unwrap();
+        let mut status = String::from("安装路径中存在与取色卡程序文件冲突的其他文件或目录，无法安装：");
+        for index in 0..30 {
+            status.push_str(&format!(
+                "\nC:\\Program Files\\取色卡\\nested-{index:02}\\file-{index:02}.bin"
+            ));
+        }
+
+        let lines = failure_status_lines(&mut text, &status);
+
+        assert_eq!(lines.len(), FAILURE_MAX_LINES);
+        let last = lines.last().unwrap();
+        assert!(last.starts_with("等 ") && last.ends_with(" 项"), "{last}");
+        let remaining: usize = last
+            .trim_start_matches("等 ")
+            .trim_end_matches(" 项")
+            .parse()
+            .unwrap();
+        assert!(remaining > 0);
+        let shown_items = lines[1..lines.len() - 1].len();
+        assert_eq!(shown_items + remaining, 30);
+        assert!(lines.join("").contains("无法安装"));
     }
 }

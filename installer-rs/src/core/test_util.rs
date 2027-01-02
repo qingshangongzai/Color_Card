@@ -1,22 +1,10 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
 use crate::core::registry::RegistryTarget;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-pub(crate) fn unique_suffix(prefix: &str) -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let counter = COUNTER.fetch_add(1, Ordering::SeqCst);
-    format!("{prefix}-{}-{nanos}-{counter}", std::process::id())
-}
+use crate::core::unique_suffix;
 
 pub(crate) struct TempDir {
     path: std::path::PathBuf,

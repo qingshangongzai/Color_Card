@@ -10,12 +10,18 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{
     GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
 };
-use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDiskFreeSpaceW};
+use windows::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetDiskFreeSpaceW, GetVolumePathNameW,
+};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Shell::{
     SHGetKnownFolderPath, FOLDERID_Desktop, FOLDERID_Profile, FOLDERID_Programs, KF_FLAG_DEFAULT,
 };
+
+use crate::core::unique_suffix;
+
+const PROBE_CREATE_ATTEMPTS: u32 = 8;
 
 pub fn normalize_install_dir(raw: &str) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
@@ -86,11 +92,27 @@ pub fn requires_admin(path: &Path) -> bool {
     if !probe_dir.exists() {
         return true;
     }
-    let probe_file = probe_dir.join(".write_test_temp_file");
-    if fs::File::create(&probe_file).is_err() {
+    let Some(probe_file) = create_probe_file(&probe_dir) else {
         return true;
-    }
+    };
     fs::remove_file(&probe_file).is_err()
+}
+
+fn create_probe_file(dir: &Path) -> Option<PathBuf> {
+    for _ in 0..PROBE_CREATE_ATTEMPTS {
+        let name = format!(".color-card-{}", unique_suffix("probe"));
+        let probe_file = dir.join(name);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe_file)
+        {
+            Ok(_) => return Some(probe_file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 pub fn free_space_bytes(path: &Path) -> Option<u64> {
@@ -101,6 +123,23 @@ pub fn free_space_bytes(path: &Path) -> Option<u64> {
         GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut available), None, None)
     };
     result.ok().map(|()| available)
+}
+
+pub fn same_volume(left: &Path, right: &Path) -> bool {
+    match (volume_root(left), volume_root(right)) {
+        (Some(left), Some(right)) => left.eq_ignore_ascii_case(&right),
+        _ => false,
+    }
+}
+
+fn volume_root(path: &Path) -> Option<String> {
+    let probe_dir = nearest_existing_dir(path);
+    let wide = to_wide(probe_dir.as_os_str());
+    let mut buffer = vec![0u16; 1024];
+    let result = unsafe { GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut buffer) };
+    result.ok()?;
+    let length = buffer.iter().position(|unit| *unit == 0).unwrap_or(0);
+    Some(String::from_utf16_lossy(&buffer[..length]))
 }
 
 pub fn cluster_size_bytes(path: &Path) -> Option<u64> {
@@ -280,12 +319,65 @@ mod tests {
         }
     }
 
+    fn entry_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
     #[test]
     fn requires_admin_false_for_writable_temp_and_nested_missing_path() {
         let temp = TempDir::new("admin-check");
         assert!(!requires_admin(temp.path()));
+        assert_eq!(entry_names(temp.path()), Vec::<String>::new());
         assert!(!requires_admin(&temp.path().join("not-yet").join("install")));
+        assert_eq!(entry_names(temp.path()), Vec::<String>::new());
         assert!(!temp.path().join(".write_test_temp_file").exists());
+    }
+
+    #[test]
+    fn requires_admin_ignores_preplaced_fixed_probe_dir_and_readonly_file() {
+        let temp = TempDir::new("admin-preplaced");
+        let preplaced_dir = temp.path().join(".write_test_temp_file");
+        fs::create_dir(&preplaced_dir).unwrap();
+        let readonly_dir = temp.path().join("readonly");
+        fs::create_dir(&readonly_dir).unwrap();
+        let readonly_file = readonly_dir.join(".write_test_temp_file");
+        fs::write(&readonly_file, b"lock").unwrap();
+        set_readonly_attr(&readonly_file, true);
+
+        let before = entry_names(&readonly_dir);
+        assert!(!requires_admin(&readonly_dir));
+        assert_eq!(entry_names(&readonly_dir), before);
+        assert!(!requires_admin(temp.path()));
+        assert_eq!(
+            entry_names(temp.path()),
+            vec![".write_test_temp_file".to_string(), "readonly".to_string()]
+        );
+
+        set_readonly_attr(&readonly_file, false);
+    }
+
+    fn set_readonly_attr(path: &Path, readonly: bool) {
+        let flag = if readonly { "+R" } else { "-R" };
+        let status = std::process::Command::new("attrib")
+            .arg(flag)
+            .arg(path)
+            .status()
+            .expect("启动 attrib 失败");
+        assert!(status.success(), "设置只读属性失败");
+    }
+
+    #[test]
+    fn same_volume_detects_matching_and_missing_paths() {
+        let temp = TempDir::new("same-volume");
+        let nested = temp.path().join("missing").join("install");
+        assert!(same_volume(temp.path(), &nested));
+        assert!(same_volume(temp.path(), temp.path()));
     }
 
     #[test]

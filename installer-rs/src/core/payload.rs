@@ -72,6 +72,15 @@ pub fn extract_payload(
     dst: &Path,
     progress: &dyn Fn(u32, &str),
 ) -> Result<(), String> {
+    extract_payload_checked(payload, dst, progress, &|_| Ok(()))
+}
+
+pub fn extract_payload_checked(
+    payload: &[u8],
+    dst: &Path,
+    progress: &dyn Fn(u32, &str),
+    before_write: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     if payload.is_empty() {
         return Err(MISSING_PAYLOAD_ERROR.to_string());
     }
@@ -81,7 +90,7 @@ pub fn extract_payload(
     if members.is_empty() {
         return Err(EXTRACT_ERROR.to_string());
     }
-    extract_members(&mut archive, &members, dst, progress)
+    extract_members(&mut archive, &members, dst, progress, before_write)
 }
 
 fn collect_members<R: Read + Seek>(
@@ -119,6 +128,7 @@ fn extract_members<R: Read + Seek>(
     members: &[PayloadMember],
     dst: &Path,
     progress: &dyn Fn(u32, &str),
+    before_write: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let total_bytes: u64 = members.iter().map(|member| member.size).sum();
     let mut extracted_bytes: u64 = 0;
@@ -129,6 +139,7 @@ fn extract_members<R: Read + Seek>(
             .by_index(member.index)
             .map_err(|_| EXTRACT_ERROR.to_string())?;
         let target = join_relative(dst, &member.relative);
+        before_write(&target)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|_| EXTRACT_ERROR.to_string())?;
         }
@@ -148,7 +159,7 @@ fn extract_members<R: Read + Seek>(
     Ok(())
 }
 
-fn join_relative(dst: &Path, relative: &str) -> PathBuf {
+pub(crate) fn join_relative(dst: &Path, relative: &str) -> PathBuf {
     let mut target = dst.to_path_buf();
     for component in relative.split(['/', '\\']) {
         target.push(component);
