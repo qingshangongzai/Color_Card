@@ -133,7 +133,7 @@ pub struct App {
     title: String,
     status: String,
     space_text: String,
-    show_clear_warning: bool,
+    path_preview: PathPreview,
     failed: bool,
     installing: bool,
     rx: Option<Receiver<UiEvent>>,
@@ -258,10 +258,25 @@ pub fn format_space_info(required: Option<u64>, available: Option<u64>) -> Strin
     .text()
 }
 
-pub fn clear_warning_for_path(raw_path: &str) -> bool {
-    match normalize_and_validate_path(raw_path) {
-        Ok(path) => install_fs::has_existing_entries(&path),
-        Err(_) => false,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathPreview {
+    pub line: String,
+    pub note: String,
+    pub error: bool,
+}
+
+pub fn path_preview(raw_path: &str) -> PathPreview {
+    match install_path::resolve_install_path(raw_path) {
+        Ok(plan) => PathPreview {
+            line: format!("将安装到：{}", plan.path().display()),
+            note: install_path::describe_plan(&plan),
+            error: false,
+        },
+        Err(error) => PathPreview {
+            line: error,
+            note: String::new(),
+            error: true,
+        },
     }
 }
 
@@ -322,7 +337,11 @@ impl App {
                 "准备安装...".to_string()
             },
             space_text: String::new(),
-            show_clear_warning: false,
+            path_preview: PathPreview {
+                line: String::new(),
+                note: String::new(),
+                error: false,
+            },
             failed: false,
             installing: false,
             rx: None,
@@ -348,7 +367,9 @@ impl App {
             caret_on: self.caret_on,
             status: self.status.clone(),
             space_text: self.space_text.clone(),
-            show_clear_warning: self.show_clear_warning,
+            path_preview: self.path_preview.line.clone(),
+            path_note: self.path_preview.note.clone(),
+            path_error: self.path_preview.error,
             failed: self.failed,
             title: self.title.clone(),
             updating: self.updating,
@@ -409,7 +430,7 @@ impl App {
     fn refresh_space_text(&mut self) {
         let text = String::from_utf16_lossy(&self.input.text);
         self.space_text = space_info_for_path(&text, self.file_sizes.as_deref());
-        self.show_clear_warning = clear_warning_for_path(&text);
+        self.path_preview = path_preview(&text);
     }
 
     fn set_input_text(&mut self, text: &str) {
@@ -1404,20 +1425,56 @@ mod tests {
     }
 
     #[test]
-    fn clear_warning_only_for_non_empty_target_dir() {
-        let temp = TempDir::new("clear-warning");
-        let missing = temp.path().join("missing");
+    fn path_preview_shows_final_path_and_note_or_error() {
+        let temp = TempDir::new("path-preview");
         let empty = temp.path().join("empty");
         std::fs::create_dir_all(&empty).unwrap();
-        let non_empty = temp.path().join("non-empty");
-        std::fs::create_dir_all(non_empty.join("nested")).unwrap();
 
-        assert!(!clear_warning_for_path("  "));
-        assert!(!clear_warning_for_path("."));
-        assert!(!clear_warning_for_path("C:\\"));
-        assert!(!clear_warning_for_path(&missing.to_string_lossy()));
-        assert!(!clear_warning_for_path(&empty.to_string_lossy()));
-        assert!(clear_warning_for_path(&non_empty.to_string_lossy()));
+        for target in [temp.path().join("missing"), empty] {
+            let preview = path_preview(&target.to_string_lossy());
+            assert!(!preview.error);
+            assert_eq!(preview.line, format!("将安装到：{}", target.display()));
+            assert_eq!(
+                preview.note,
+                "卸载时只删除取色卡自己的文件，该目录中的其他文件会保留"
+            );
+        }
+
+        let non_empty = temp.path().join("non-empty");
+        std::fs::create_dir_all(&non_empty).unwrap();
+        std::fs::write(non_empty.join("user.txt"), b"keep").unwrap();
+        let subdir_preview = path_preview(&non_empty.to_string_lossy());
+        assert!(!subdir_preview.error);
+        assert_eq!(
+            subdir_preview.line,
+            format!("将安装到：{}", non_empty.join(APP_NAME).display())
+        );
+        assert_eq!(
+            subdir_preview.note,
+            format!("该目录包含其他文件，将在其下新建「{APP_NAME}」文件夹")
+        );
+
+        let installed = temp.path().join("installed");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(APP_EXE_NAME), b"exe").unwrap();
+        std::fs::write(installed.join("user.txt"), b"keep").unwrap();
+        let update_preview = path_preview(&installed.to_string_lossy());
+        assert!(!update_preview.error);
+        assert_eq!(
+            update_preview.line,
+            format!("将安装到：{}", installed.display())
+        );
+        assert_eq!(
+            update_preview.note,
+            "将更新该目录中的取色卡，只替换取色卡自己的文件"
+        );
+
+        for invalid in ["  ", ".", "C:\\"] {
+            let error_preview = path_preview(invalid);
+            assert!(error_preview.error, "{invalid}");
+            assert!(error_preview.note.is_empty(), "{invalid}");
+            assert!(!error_preview.line.contains("将安装到："), "{invalid}");
+        }
     }
 
     #[test]

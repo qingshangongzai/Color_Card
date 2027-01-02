@@ -93,7 +93,9 @@ pub struct UiSnap {
     pub caret_on: bool,
     pub status: String,
     pub space_text: String,
-    pub show_clear_warning: bool,
+    pub path_preview: String,
+    pub path_note: String,
+    pub path_error: bool,
     pub failed: bool,
     pub title: String,
     pub updating: bool,
@@ -521,6 +523,27 @@ pub fn wrap_text(t: &mut Text, s: &str, size: f32, max_width: f32) -> Vec<String
     lines
 }
 
+/// 单行文本超出宽度时保留开头并追加省略号。
+pub fn truncate_with_ellipsis(t: &mut Text, s: &str, size: f32, max_width: f32) -> String {
+    let (width, _) = t.measure(s, size, false);
+    if width <= max_width {
+        return s.to_string();
+    }
+    let mut kept = String::new();
+    for ch in s.chars() {
+        let mut candidate = kept.clone();
+        candidate.push(ch);
+        candidate.push('…');
+        let (width, _) = t.measure(&candidate, size, false);
+        if width > max_width {
+            break;
+        }
+        kept.push(ch);
+    }
+    kept.push('…');
+    kept
+}
+
 fn button_colors(
     pal: &Palette,
     dark: bool,
@@ -581,5 +604,19 @@ mod tests {
         assert!(!Id::DeleteConfig.is_button());
         assert!(!Id::Field.is_button());
         assert!(!Id::Field.is_checkbox());
+    }
+
+    #[test]
+    fn truncate_with_ellipsis_keeps_short_text_and_clips_long_path() {
+        let mut text = Text::new().unwrap();
+        let short = "将安装到：D:\\Apps\\取色卡";
+        assert_eq!(truncate_with_ellipsis(&mut text, short, 12.0, 460.0), short);
+
+        let long = format!("将安装到：C:\\{}", "很长的目录名\\".repeat(20));
+        let clipped = truncate_with_ellipsis(&mut text, &long, 12.0, 460.0);
+        assert!(clipped.ends_with('…'), "{clipped}");
+        assert!(long.starts_with(clipped.trim_end_matches('…')));
+        let (width, _) = text.measure(&clipped, 12.0, false);
+        assert!(width <= 460.0, "width={width}");
     }
 }

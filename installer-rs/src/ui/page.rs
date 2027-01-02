@@ -4,12 +4,14 @@
 use crate::core::version;
 use crate::ui::d2d::Rect;
 use crate::ui::text::{Align, Text};
-use crate::ui::widgets::{wrap_text, Id, Page, Painter, CONTENT_X, CONTENT_Y};
+use crate::ui::widgets::{
+    truncate_with_ellipsis, wrap_text, Id, Page, Painter, CONTENT_X, CONTENT_Y,
+};
 
 pub const FAILURE_MAX_LINES: usize = 7;
 const FAILURE_FONT_SIZE: f32 = 12.0;
 const FAILURE_LINE_HEIGHT: f32 = 18.0;
-const FAILURE_MAX_WIDTH: f32 = 460.0;
+const PAGE_TEXT_MAX_WIDTH: f32 = 460.0;
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::new(CONTENT_X + x, CONTENT_Y + y, w, h)
@@ -71,8 +73,8 @@ fn update(p: &mut Painter) {
     p.text("更新时将会：", tx(30.0), ty(186.0), 13.0, false, pal.fg, Align::Left);
     let hints = [
         "• 关闭正在运行的取色卡",
-        "• 清空原安装目录后重新写入程序文件",
-        "• 保留已保存的配色与设置，不会删除您的数据",
+        "• 只替换取色卡自己的程序文件，该目录中的其他文件会保留",
+        "• 保留已保存的配色与设置（保存在您的用户目录中）",
     ];
     for (index, hint) in hints.iter().enumerate() {
         p.text(
@@ -126,19 +128,19 @@ fn path(p: &mut Painter) {
         p.pal.sub,
         Align::Left,
     );
-    if p.snap.show_clear_warning {
-        p.text(
-            "安装时会清空该目录中的原有文件",
-            tx(30.0),
-            ty(187.0),
-            12.0,
-            false,
-            p.pal.warning,
-            Align::Left,
-        );
+    let preview = truncate_with_ellipsis(p.t, &p.snap.path_preview, 12.0, PAGE_TEXT_MAX_WIDTH);
+    let preview_color = if p.snap.path_error {
+        p.pal.warning
+    } else {
+        p.pal.fg
+    };
+    p.text(&preview, tx(30.0), ty(187.0), 12.0, false, preview_color, Align::Left);
+    if !p.snap.path_note.is_empty() {
+        let note = truncate_with_ellipsis(p.t, &p.snap.path_note, 12.0, PAGE_TEXT_MAX_WIDTH);
+        p.text(&note, tx(30.0), ty(213.0), 12.0, false, p.pal.sub, Align::Left);
     }
-    p.check(Id::DesktopCheck, tx(30.0), ty(236.5), "创建桌面快捷方式", p.snap.checks[0]);
-    p.check(Id::StartMenuCheck, tx(30.0), ty(268.5), "创建开始菜单快捷方式", p.snap.checks[1]);
+    p.check(Id::DesktopCheck, tx(30.0), ty(248.5), "创建桌面快捷方式", p.snap.checks[0]);
+    p.check(Id::StartMenuCheck, tx(30.0), ty(280.5), "创建开始菜单快捷方式", p.snap.checks[1]);
     p.button(Id::Back, r(155.0, 324.0, 100.0, 32.0), "上一步", false, false);
     p.button(Id::Install, r(265.0, 324.0, 100.0, 32.0), "安装", true, false);
 }
@@ -181,7 +183,7 @@ pub fn failure_status_lines(t: &mut Text, status: &str) -> Vec<String> {
     let Some(header) = logical.next() else {
         return Vec::new();
     };
-    let header_lines = wrap_text(t, header, FAILURE_FONT_SIZE, FAILURE_MAX_WIDTH);
+    let header_lines = wrap_text(t, header, FAILURE_FONT_SIZE, PAGE_TEXT_MAX_WIDTH);
     if header_lines.len() >= FAILURE_MAX_LINES {
         let mut lines = header_lines;
         lines.truncate(FAILURE_MAX_LINES);
@@ -193,7 +195,7 @@ pub fn failure_status_lines(t: &mut Text, status: &str) -> Vec<String> {
     }
     let wrapped: Vec<Vec<String>> = items
         .iter()
-        .map(|item| wrap_text(t, item, FAILURE_FONT_SIZE, FAILURE_MAX_WIDTH))
+        .map(|item| wrap_text(t, item, FAILURE_FONT_SIZE, PAGE_TEXT_MAX_WIDTH))
         .collect();
     let total_item_lines: usize = wrapped.iter().map(Vec::len).sum();
     if header_lines.len() + total_item_lines <= FAILURE_MAX_LINES {
